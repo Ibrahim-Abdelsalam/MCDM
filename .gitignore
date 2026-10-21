@@ -34,3 +34,10 @@ app/data/results/*.csv
 Academic_Drafts_and_Notes/
 paper/
 papers/
+
+# Standalone services
+trystero-tracker/
+
+# WhatsApp Bot
+whatsapp-bot/node_modules/
+whatsapp-bot/auth_store/
