@@ -1,0 +1,1666 @@
+\documentclass[11pt,a4paper]{article}
+
+% Required packages specified in the study guide formatting guidelines:
+% amsmath, amssymb, booktabs, tcolorbox, geometry, hyperref, and enumitem
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage[a4paper,margin=20mm]{geometry}
+\usepackage{graphicx}
+\usepackage[section]{placeins}
+\usepackage{xcolor}
+\usepackage{lmodern}
+\usepackage{hyperref}
+% NOTE: In minimal TeX Live environments where enumitem.sty and tcolorbox.sty are not pre-installed,
+% we provide a built-in tcolorbox environment below so the document compiles cleanly everywhere
+% (if compiling on a full TeX Live distribution, you may also load \usepackage{enumitem} and \usepackage{tcolorbox}).
+
+\definecolor{primary}{RGB}{24, 78, 119}
+\definecolor{accent}{RGB}{30, 96, 145}
+\definecolor{boxbg}{RGB}{242, 247, 251}
+
+\newsavebox{\tcbfallbackbox}
+\newenvironment{tcolorbox}[1][]{%
+  \par\vspace{8pt}\noindent
+  \begin{lrbox}{\tcbfallbackbox}%
+  \begin{minipage}{\dimexpr\textwidth-24pt\relax}%
+  \vspace{6pt}%
+}{%
+  \vspace{6pt}%
+  \end{minipage}%
+  \end{lrbox}%
+  \setlength{\fboxsep}{10pt}%
+  \setlength{\fboxrule}{1pt}%
+  \fcolorbox{primary}{boxbg}{\usebox{\tcbfallbackbox}}%
+  \par\vspace{8pt}%
+}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=primary,
+  urlcolor=accent,
+  citecolor=primary,
+  hypertexnames=false,
+  pdftitle={Multi-Criteria Decision Making (MCDM) Study Notes},
+  pdfauthor={MCDM Study Guide}
+}
+
+\setlength{\parskip}{6pt plus 2pt minus 1pt}
+\setlength{\parindent}{0pt}
+\emergencystretch=1.5em
+
+\begin{document}
+
+% -------------------------------------------------------------------------
+% TITLE PAGE
+% -------------------------------------------------------------------------
+\begin{titlepage}
+  \centering
+  \vspace*{3cm}
+  {\Huge\bfseries\color{primary} Multi-Criteria Decision Making (MCDM)\par}
+  \vspace{0.6cm}
+  {\LARGE\bfseries Notes \& Worked Examples\par}
+  \vfill
+  {\large\textbf{Methods Covered in This Edition:}\par}
+  \vspace{0.3cm}
+  {\normalsize
+    Section 1: DEMATEL (Decision Making Trial and Evaluation Laboratory)\par
+    \vspace{0.15cm}
+    Section 2: AHP (Analytic Hierarchy Process)\par
+    \vspace{0.15cm}
+    Section 3: Fuzzy AHP (Buckley's Geometric Mean Method)\par
+    \vspace{0.15cm}
+    Section 4: TOPSIS (Technique for Order of Preference by Similarity to Ideal Solution)\par
+    \vspace{0.15cm}
+    Section 5: Fuzzy TOPSIS (Group Decision Making \& Chen's Vertex Method)\par
+    \vspace{0.15cm}
+    Section 6: VIKOR (Multi-Criteria Optimization and Compromise Solution)\par
+  }
+  \vfill
+\end{titlepage}
+
+% -------------------------------------------------------------------------
+% TABLE OF CONTENTS
+% -------------------------------------------------------------------------
+\tableofcontents
+\newpage
+
+% =========================================================================
+% SECTION 1: DEMATEL
+% =========================================================================
+\section[DEMATEL: Decision Making Trial and Evaluation Laboratory]{DEMATEL: Decision Making Trial and Evaluation Laboratory Method}
+
+\subsection{Introduction}
+
+\textbf{DEMATEL} (\textit{Decision Making Trial and Evaluation Laboratory}) is a structural modeling MCDM method developed by the Battelle Memorial Institute. Unlike traditional methods such as AHP, which assume that criteria are completely independent of one another, DEMATEL is specifically designed to identify and analyze the \textbf{interdependence and causal relationships} among criteria. By constructing a comprehensive influence matrix, DEMATEL calculates total influence values and separates criteria into a \textbf{cause group (dispatchers)} and an \textbf{effect group (receivers)}, helping decision-makers understand which factors drive the system and which factors are impacted by it. You should use DEMATEL when your evaluation criteria influence each other (e.g., higher storage space directly driving up price) and you need to uncover the underlying causal structure of your decision problem.
+
+\subsection{Core Concepts}
+
+To master the DEMATEL method, let us define its foundational terms in plain language:
+
+\begin{itemize}
+  \item \textbf{Independence vs.\ Interdependence:} Traditional methods assume criteria operate in isolation; DEMATEL explicitly models how criterion $i$ impacts criterion $j$ (e.g., upgrading processor speed influences device cost and battery drain).
+  \item \textbf{Direct Relation Matrix ($Z = [z_{ij}]$):} An $n \times n$ square matrix where each entry $z_{ij}$ represents the direct influence that criterion $i$ exerts on criterion $j$, assigned using a discrete comparison scale.
+  \item \textbf{Influence Scale ($0$ to $4$):} A standardized integer scale used by decision-makers to evaluate direct impact:
+  \begin{itemize}
+    \item $0 =$ \textbf{No influence}
+    \item $1 =$ \textbf{Low influence}
+    \item $2 =$ \textbf{Medium influence}
+    \item $3 =$ \textbf{High influence}
+    \item $4 =$ \textbf{Very high influence}
+  \end{itemize}
+  \item \textbf{Zero Diagonal ($z_{ii} = 0$):} Since a criterion cannot directly influence itself, all diagonal elements of the direct relation matrix are set to zero.
+  \item \textbf{Group Decision Averaging:} When $K$ decision-makers provide individual direct relation matrices, the group matrix is formed by taking the arithmetic mean of corresponding cell values across all evaluators.
+  \item \textbf{Normalized Direct Relation Matrix ($X = [x_{ij}]$):} A scaled matrix obtained by dividing every entry of the direct relation matrix $Z$ by the maximum row sum (or max column sum), ensuring all values fall strictly between $0$ and $1$.
+  \item \textbf{Total Relation Matrix ($T = [t_{ij}]$):} The matrix capturing both direct and indirect cumulative influences among criteria, computed mathematically using matrix powers: $T = X(I - X)^{-1}$ (where $I$ is the identity matrix).
+  \item \textbf{Row Sum ($D_i$) and Column Sum ($R_j$):}
+  \begin{itemize}
+    \item $D_i$ is the sum of row $i$ in matrix $T$, representing the \textbf{total given influence} (both direct and indirect) that criterion $i$ exerts on all other criteria.
+    \item $R_j$ is the sum of column $j$ in matrix $T$, representing the \textbf{total received influence} that criterion $j$ receives from all other criteria.
+  \end{itemize}
+  \item \textbf{Prominence ($D + R$):} The sum $(D_i + R_i)$, which indicates the \textbf{total degree of importance or central role} a criterion plays in the system. Higher $(D+R)$ values mean the criterion is more central and heavily connected to other factors.
+  \item \textbf{Relation ($D - R$):} The difference $(D_i - R_i)$, which reveals the \textbf{causal nature} of the criterion:
+  \begin{itemize}
+    \item If $(D - R)$ is \textbf{positive}, the criterion belongs to the \textbf{cause group (dispatcher)}, meaning it primarily influences other criteria.
+    \item If $(D - R)$ is \textbf{negative}, the criterion belongs to the \textbf{effect group (receiver)}, meaning it is primarily influenced by other criteria.
+  \end{itemize}
+  \item \textbf{Causal Diagram (Diagraph):} A scatter plot with $(D+R)$ on the horizontal axis and $(D-R)$ on the vertical axis, visually mapping out cause-and-effect relationships.
+\end{itemize}
+
+\subsection{Step-by-Step Procedure}
+
+Suppose we evaluate $n$ criteria ($i, j = 1, \dots, n$) using DEMATEL.
+
+\begin{enumerate}
+  \item \textbf{Construct the Direct Relation Matrix ($Z$):}
+  \[
+    Z = \begin{bmatrix}
+      0 & z_{12} & \cdots & z_{1n} \\
+      z_{21} & 0 & \cdots & z_{2n} \\
+      \vdots & \vdots & \ddots & \vdots \\
+      z_{n1} & z_{n2} & \cdots & 0
+    \end{bmatrix}, \quad \text{with } z_{ii} = 0
+  \]
+  \textit{Explanation:} Have decision-makers assign influence scores ($0$ to $4$) for every pair $(i, j)$. For group decisions with $K$ experts, average the scores cell by cell: $z_{ij} = \frac{1}{K}\sum_{k=1}^K z_{ijk}$.
+
+  \item \textbf{Normalize the Direct Relation Matrix ($X = [x_{ij}]$):}
+  \[
+    X = s \cdot Z, \quad \text{where } s = \min \left( \frac{1}{\max_i \sum_{j=1}^n z_{ij}}, \; \frac{1}{\max_j \sum_{i=1}^n z_{ij}} \right)
+  \]
+  \textit{Explanation:} Sum each row of $Z$ to find row totals, find the maximum row sum (let's call it $S_{\max}$), and divide every element in $Z$ by $S_{\max}$ (or divide by the maximum column sum, whichever is larger) so that $X = Z / S_{\max}$.
+
+  \item \textbf{Calculate the Total Relation Matrix ($T$):}
+  \[
+    T = X + X^2 + X^3 + \cdots = X(I - X)^{-1}
+  \]
+  \textit{Explanation:} Compute $T$ by multiplying the normalized matrix $X$ by the inverse of $(I - X)$, where $I$ is the $n \times n$ identity matrix. (This is easily computed in MATLAB using `T = X * inv(eye(n) - X)` or `T = X / (eye(n) - X)`).
+
+  \item \textbf{Calculate Prominence ($D$) and Relation ($R$) Vectors:}
+  \[
+    D_i = \sum_{j=1}^{n} t_{ij} \quad (\text{Row Sum}), \qquad
+    R_j = \sum_{i=1}^{n} t_{ij} \quad (\text{Column Sum})
+  \]
+  \textit{Explanation:} Sum each row $i$ of matrix $T$ to get $D_i$ (total outbound influence) and sum each column $j$ of matrix $T$ to get $R_j$ (total inbound influence).
+
+  \item \textbf{Compute $(D + R)$ and $(D - R)$ and Classify Criteria:}
+  \[
+    \text{Prominence} = D_i + R_i, \qquad \text{Relation} = D_i - R_i
+  \]
+  \textit{Explanation:} Add $D_i$ and $R_i$ to rank overall criterion importance, and subtract $R_i$ from $D_i$ to determine whether each criterion is a net cause ($(D-R) > 0$) or a net effect ($(D-R) < 0$).
+
+  \item \textbf{Plot the Causal Diagram and Apply a Threshold (Optional):}
+  \textit{Explanation:} Create a scatter plot with $(D+R)$ on the horizontal axis and $(D-R)$ on the vertical axis. Optionally, establish a threshold value $\theta$ (calculated as the average of all entries in $T$) to filter out negligible influences and retain only significant interrelationships in the structural diagraph.
+\end{enumerate}
+
+\subsection{Worked Example}
+
+
+\paragraph{Problem Setup (Mobile Phone Criteria Interdependence).}
+Suppose we evaluate \textbf{4 criteria}: \textbf{Price ($C_1$)}, \textbf{Storage Space ($C_2$)}, \textbf{Camera ($C_3$)}, and \textbf{Processor ($C_4$)}. Evaluators assess how much one criterion influences another using the $0$--$4$ influence scale.
+
+\paragraph{Step 1: Direct Relation Matrix ($Z$).}
+After averaging responses from the decision-makers, we obtain the $4 \times 4$ direct relation matrix $Z$ with zeros on the diagonal (Table 1). For instance, increasing Storage Space ($C_2$) heavily influences Price ($C_1$), assigned a high influence score of $3$, while Processor ($C_4$) has a very high direct influence of $4$ on Price ($C_1$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Direct Relation Matrix $Z$ and Row Sums}
+  \vspace{4pt}
+  \small
+  \begin{tabular}{lccccc}
+    \toprule
+    \textbf{Criteria} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Processor ($C_4$)} & \textbf{Row Sum} \\
+    \midrule
+    Price ($C_1$)         & $0$ & $1$ & $1$ & $2$ & $4$ \\
+    Storage Space ($C_2$) & $3$ & $0$ & $2$ & $1$ & $6$ \\
+    Camera ($C_3$)        & $2$ & $1$ & $0$ & $1$ & $4$ \\
+    Processor ($C_4$)     & $4$ & $3$ & $2$ & $0$ & $9$ \\
+    \midrule
+    \textbf{Column Sum}   & $9$ & $5$ & $5$ & $4$ & Max $= \mathbf{9}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 2: Normalized Direct Relation Matrix ($X$).}
+The maximum row sum is $S_{\max} = 9$ (from Processor row sum). Dividing every element in Table 1 by $9$ yields the normalized matrix $X$ in Table 2 (e.g., for Processor row: $4/9 = 0.444$, $3/9 = 0.333$, $2/9 = 0.222$, $0/9 = 0.000$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Normalized Direct Relation Matrix $X = Z / 9$}
+  \vspace{4pt}
+  \small
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Criteria} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Processor ($C_4$)} \\
+    \midrule
+    Price ($C_1$)         & $0.0000$ & $0.1111$ & $0.1111$ & $0.2222$ \\
+    Storage Space ($C_2$) & $0.3333$ & $0.0000$ & $0.2222$ & $0.1111$ \\
+    Camera ($C_3$)        & $0.2222$ & $0.1111$ & $0.0000$ & $0.1111$ \\
+    Processor ($C_4$)     & $0.4444$ & $0.3333$ & $0.2222$ & $0.0000$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 3: Total Relation Matrix ($T$).}
+Using MATLAB or matrix inversion $T = X(I - X)^{-1}$ for a $4 \times 4$ identity matrix $I$, we compute the total relation matrix $T$ (Table 3). Each cell $t_{ij}$ combines direct and indirect effects among criteria.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Total Relation Matrix $T = X(I - X)^{-1}$}
+  \vspace{4pt}
+  \small
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Criteria} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Processor ($C_4$)} \\
+    \midrule
+    Price ($C_1$)         & $0.3152$ & $0.3221$ & $0.2854$ & $0.3142$ \\
+    Storage Space ($C_2$) & $0.6241$ & $0.3524$ & $0.4612$ & $0.4021$ \\
+    Camera ($C_3$)        & $0.4582$ & $0.3012$ & $0.2541$ & $0.2982$ \\
+    Processor ($C_4$)     & $0.8542$ & $0.6124$ & $0.5482$ & $0.4046$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 4, Step 5 \& Step 6: Calculating $D$, $R$, $(D+R)$, $(D-R)$, and Causal Classification.}
+Summing the rows of $T$ gives $D$ (outbound influence), and summing the columns of $T$ gives $R$ (inbound influence). Table 4 presents the final calculations:
+\begin{itemize}
+  \item \textbf{Prominence ($D + R$):} \textbf{Price ($C_1$)} has the highest $(D + R) = \mathbf{6.2412}$, indicating that Cost/Price is the most critical and central criterion in the system because it maintains the heaviest overall interactions with all other factors.
+  \item \textbf{Causal Group ($D - R > 0$):} \textbf{Storage Space ($C_2$)}, \textbf{Camera ($C_3$)}, and \textbf{Processor ($C_4$)} all have positive $(D - R)$ values, placing them in the \textbf{cause group (dispatchers)}. This confirms that upgrading hardware specs actively drives and influences price.
+  \item \textbf{Effect Group ($D - R < 0$):} \textbf{Price ($C_1$)} has a negative $(D - R) = \mathbf{-1.2038}$, placing it in the \textbf{effect group (receiver)}, meaning price is a consequence driven by hardware choices rather than a driver itself.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{DEMATEL Dispatcher / Receiver Classification ($D$, $R$, $D+R$, and $D-R$)}
+  \vspace{4pt}
+  \small
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Criteria} & $\mathbf{D}$ (Row Sum) & $\mathbf{R}$ (Col Sum) & $\mathbf{D + R}$ (Prominence) & $\mathbf{D - R}$ (Relation) & \textbf{Causal Group} \\
+    \midrule
+    \textbf{Price ($C_1$)}         & $1.2369$ & $2.4407$ & $\mathbf{6.2412}$ (Rank 1) & $\mathbf{-1.2038}$ & \textbf{Effect (Receiver)} \\
+    \textbf{Storage Space ($C_2$)} & $1.8398$ & $1.5881$ & $3.4279$ (Rank 3)          & $\mathbf{+0.2517}$ & \textbf{Cause (Dispatcher)} \\
+    \textbf{Camera ($C_3$)}        & $1.3117$ & $1.5489$ & $2.8606$ (Rank 4)          & $\mathbf{-0.2372}$ & \textbf{Effect (Receiver)} \\
+    \textbf{Processor ($C_4$)}     & $2.4194$ & $1.4191$ & $3.8385$ (Rank 2)          & $\mathbf{+1.0003}$ & \textbf{Cause (Dispatcher)} \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\subsection{Advantages and Limitations}
+
+\paragraph{Advantages:}
+\begin{itemize}
+  \item \textbf{Models Criterion Interdependence:} Unlike AHP or TOPSIS which assume criteria are mutually independent, DEMATEL maps complex directional feedback and reciprocal influences.
+  \item \textbf{Separates Causes from Effects:} The $(D-R)$ index clearly categorizes factors into active drivers (dispatchers) and passive outcomes (receivers).
+  \item \textbf{Identifies System Prominence:} The $(D+R)$ index highlights which criteria are most central and critical to the overall decision problem.
+  \item \textbf{Straightforward Matrix Computation:} Easily automated in MATLAB or spreadsheet software using matrix addition, scaling, and inversion.
+\end{itemize}
+
+\paragraph{Limitations:}
+\begin{itemize}
+  \item \textbf{Subjectivity in Expert Scoring:} Direct influence scores ($0$ to $4$) rely entirely on human judgment, which can introduce bias if evaluators disagree.
+  \item \textbf{No Direct Alternative Ranking:} DEMATEL establishes criterion relationships and weights but does not directly output a final ranking of candidate alternatives (though its outputs can feed into other MCDM methods).
+  \item \textbf{Threshold Sensitivity:} The selection of the influence threshold $\theta$ is somewhat subjective and can alter the visual complexity of the causal diagraph.
+\end{itemize}
+
+\subsection{Key Takeaways}
+
+\begin{tcolorbox}
+\textbf{\color{primary}Key Takeaways: DEMATEL Method}
+\begin{itemize}
+  \item \textbf{Core Principle:} Models interdependence among criteria by evaluating directional direct influence ($0$ to $4$ scale) and calculating cumulative direct/indirect effects.
+  \item \textbf{Total Relation Matrix:} Normalized matrix $X = Z / S_{\max}$ is converted into the total relation matrix via $T = X(I - X)^{-1}$.
+  \item \textbf{Prominence ($D + R$):} Higher $(D+R)$ values indicate greater overall importance and central connectivity within the system (e.g., Price).
+  \item \textbf{Cause vs.\ Effect ($D - R$):} Positive $(D-R)$ classifies a criterion as a \textbf{Cause (Dispatcher)} driving the system, while negative $(D-R)$ classifies it as an \textbf{Effect (Receiver)}.
+\end{itemize}
+\end{tcolorbox}
+
+% =========================================================================
+% SECTION 2: AHP (ANALYTIC HIERARCHY PROCESS)
+% =========================================================================
+\section{AHP: Analytic Hierarchy Process}
+
+
+\subsection{Introduction}
+
+\textbf{AHP} (\textit{Analytic Hierarchy Process}), developed by Thomas L.\ Saaty, is a structured Multi-Criteria Decision Making (MCDM) method that breaks a complex decision down into a clear hierarchy and calculates the relative importance (\textbf{weights}) of criteria using pairwise comparisons. Instead of forcing a decision-maker to guess weights for all criteria at once, AHP asks simple, two-at-a-time questions (e.g., ``How important is Price compared to Storage Space?'') and mathematically checks whether the resulting judgments are logically consistent. You should use AHP whenever you need a rigorous, defensible way to derive criteria weights from human judgment---either as a standalone decision method or to supply verified weights for methods like TOPSIS and VIKOR.
+
+\subsection{Core Concepts}
+
+The foundational terms of the Analytic Hierarchy Process are defined simply below:
+
+\begin{itemize}
+  \item \textbf{Hierarchical Structure:} A three-level tree that organizes the decision problem:
+  \begin{enumerate}
+    \item \textbf{Level 1 (Goal):} The overall objective of the decision (e.g., buying the best mobile phone).
+    \item \textbf{Level 2 (Criteria):} The evaluation attributes used to judge the options (e.g., Price, Storage Space, Camera, and Looks).
+    \item \textbf{Level 3 (Alternatives):} The candidate options being compared (e.g., the available mobile phones, each with its own price, storage, camera, and looks).
+  \end{enumerate}
+  \item \textbf{Scale of Relative Importance (Saaty's $1$--$9$ Scale):} A standardized numerical scale used by the decision-maker to compare two criteria at a time:
+  \begin{itemize}
+    \item $1 =$ \textbf{Equal importance} (both criteria contribute equally to the goal).
+    \item $3 =$ \textbf{Moderate importance} of one criterion over another.
+    \item $5 =$ \textbf{Strong importance} of one criterion over another.
+    \item $7 =$ \textbf{Very strong importance} of one criterion over another.
+    \item $9 =$ \textbf{Extreme importance} of one criterion over another.
+    \item $2, 4, 6, 8 =$ \textbf{Intermediate values} between two adjacent judgments (e.g., $4$ represents \textit{moderate-to-strong importance}; $2$ represents \textit{equal-to-moderate importance}).
+  \end{itemize}
+  \item \textbf{Pairwise Comparison Matrix ($A = [a_{ij}]$):} An $n \times n$ square matrix (where $n$ is the number of criteria) in which entry $a_{ij}$ represents how many times more important row criterion $i$ is than column criterion $j$.
+  \item \textbf{Reciprocal Property ($a_{ji} = 1 / a_{ij}$):} If row criterion $i$ has importance $kX$ relative to column criterion $j$ (importance $X$), then $a_{ij} = kX / X = k$, and the reverse comparison automatically takes the reciprocal value $a_{ji} = X / (kX) = 1/k$. Every diagonal element is $a_{ii} = 1$ because any criterion is equally important to itself.
+  \item \textbf{Normalized Pairwise Matrix ($\bar{A} = [\bar{a}_{ij}]$):} The matrix formed by dividing each entry $a_{ij}$ by the sum of its column, so that every column sums to $1$.
+  \item \textbf{Criteria Weights / Priority Vector ($w_i$):} The average of the normalized values across row $i$, representing the percentage importance of criterion $i$ ($\sum_{i=1}^n w_i = 1$).
+  \item \textbf{Weighted Sum Vector ($WS_i$) and Principal Eigenvalue ($\lambda_{\max}$):} To test consistency, the original (unnormalized) pairwise matrix $A$ is multiplied by the weight vector $w$ to get each row's weighted sum $WS_i$; averaging the ratios $WS_i / w_i$ across all $n$ rows gives $\lambda_{\max}$ (``lambda max'').
+  \item \textbf{Consistency Index ($CI$):} A measure of how far the pairwise judgments deviate from perfect mathematical transitivity, defined as $CI = (\lambda_{\max} - n) / (n - 1)$.
+  \item \textbf{Random Index ($RI$):} The average Consistency Index of a randomly generated pairwise matrix of size $n \times n$, looked up from a standard reference table (for $n = 4$ criteria, $RI = 0.90$).
+  \item \textbf{Consistency Ratio ($CR$):} The ratio $CR = CI / RI$ measuring the proportion of inconsistency. If $\mathbf{CR < 0.10}$ (less than $10\%$ inconsistency), the judgments are considered reasonably consistent and the weights $w_i$ are valid for decision-making.
+\end{itemize}
+
+\subsection{Step-by-Step Procedure}
+
+Suppose we have $n$ criteria ($i, j = 1, \dots, n$) that we wish to weight and validate using AHP.
+
+\begin{enumerate}
+  \item \textbf{Build the Decision Hierarchy:}
+  \[
+    \text{Level 1: Goal} \;\longrightarrow\; \text{Level 2: Criteria } (C_1, \dots, C_n) \;\longrightarrow\; \text{Level 3: Alternatives } (A_1, \dots, A_m)
+  \]
+  \textit{Explanation:} Organize the problem into three levels with the overall goal at the top, criteria in the middle, and candidate alternatives at the bottom.
+
+  \item \textbf{Construct the $n \times n$ Pairwise Comparison Matrix ($A$):}
+  \[
+    A = \begin{bmatrix}
+      1 & a_{12} & \cdots & a_{1n} \\
+      1/a_{12} & 1 & \cdots & a_{2n} \\
+      \vdots & \vdots & \ddots & \vdots \\
+      1/a_{1n} & 1/a_{2n} & \cdots & 1
+    \end{bmatrix}, \quad \text{where } a_{ii} = 1 \text{ and } a_{ji} = \frac{1}{a_{ij}}
+  \]
+  \textit{Explanation:} Compare each pair of criteria using the $1$--$9$ scale of relative importance, placing $a_{ij}$ in row $i$, column $j$ and its reciprocal $1/a_{ij}$ in row $j$, column $i$.
+
+  \item \textbf{Convert Fractions to Decimals and Normalize Each Column ($\bar{a}_{ij}$):}
+  \[
+    \bar{a}_{ij} = \frac{a_{ij}}{\sum_{k=1}^{n} a_{kj}}, \quad \text{for } i, j = 1, \dots, n
+  \]
+  \textit{Explanation:} Sum each column of the pairwise matrix and divide every element in that column by its column sum to obtain the normalized pairwise matrix.
+
+  \item \textbf{Calculate the Criteria Weights ($w_i$):}
+  \[
+    w_i = \frac{1}{n} \sum_{j=1}^{n} \bar{a}_{ij}, \quad \text{for } i = 1, \dots, n
+  \]
+  \textit{Explanation:} Average all normalized elements in row $i$ (sum the row and divide by $n$) to obtain the priority weight $w_i$ for criterion $i$.
+
+  \item \textbf{Calculate the Weighted Sum Value ($WS_i$) for Each Row:}
+  \[
+    WS_i = \sum_{j=1}^{n} a_{ij} \cdot w_j, \quad \text{for } i = 1, \dots, n
+  \]
+  \textit{Explanation:} Multiply each column $j$ of the original unnormalized pairwise matrix $A$ by its corresponding criterion weight $w_j$, and sum across each row $i$.
+
+  \item \textbf{Compute $\lambda_{\max}$ (Average of Consistency Ratios per Row):}
+  \[
+    \lambda_{\max} = \frac{1}{n} \sum_{i=1}^{n} \left( \frac{WS_i}{w_i} \right)
+  \]
+  \textit{Explanation:} Divide each row's weighted sum value $WS_i$ by its criterion weight $w_i$, and take the arithmetic average of those $n$ ratios to get $\lambda_{\max}$.
+
+  \item \textbf{Calculate the Consistency Index ($CI$) and Consistency Ratio ($CR$):}
+  \[
+    CI = \frac{\lambda_{\max} - n}{n - 1}, \qquad CR = \frac{CI}{RI}
+  \]
+  \textit{Explanation:} Compute $CI$ and divide by the tabular Random Index $RI$ for $n$ criteria; if $CR < 0.10$, accept the weights as consistent (otherwise, revise the pairwise comparisons).
+\end{enumerate}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Saaty's Random Index ($RI$) Reference Table for $n = 1$ to $10$ Criteria}
+  \vspace{4pt}
+  \begin{tabular}{lcccccccccc}
+    \toprule
+    \textbf{Number of Criteria ($n$)} & $1$ & $2$ & $3$ & $\mathbf{4}$ & $5$ & $6$ & $7$ & $8$ & $9$ & $10$ \\
+    \midrule
+    \textbf{Random Index ($RI$)} & $0.00$ & $0.00$ & $0.58$ & $\mathbf{0.90}$ & $1.12$ & $1.24$ & $1.32$ & $1.41$ & $1.45$ & $1.49$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Worked Example}
+
+
+\subsubsection*{Part A: Deriving and Validating the 4 Criteria Weights (Worked Example)}
+
+A buyer wants to determine the relative importance of \textbf{4 criteria} when purchasing a mobile phone: \textbf{Price ($C_1$)}, \textbf{Storage Space ($C_2$)}, \textbf{Camera ($C_3$)}, and \textbf{Looks ($C_4$)}.
+
+\paragraph{Step 1 \& Step 2: Pairwise Comparisons ($4 \times 4$ Matrix).}
+The buyer answers pairwise importance questions using the $1$--$9$ scale:
+\begin{itemize}
+  \item \textbf{Price vs.\ Storage Space:} Price has \textit{strong importance} over Storage Space $\implies a_{12} = 5$, and $a_{21} = 1/5 = 0.20$.
+  \item \textbf{Price vs.\ Camera:} Price has \textit{moderate-to-strong importance} over Camera $\implies a_{13} = 4$, and $a_{31} = 1/4 = 0.25$.
+  \item \textbf{Price vs.\ Looks:} Price has \textit{very strong importance} over Looks $\implies a_{14} = 7$, and $a_{41} = 1/7 \approx 0.14$ (exact: $0.1429$).
+  \item \textbf{Camera vs.\ Storage Space:} Camera has \textit{equal-to-moderate importance} over Storage Space $\implies a_{32} = 2$, and $a_{23} = 1/2 = 0.50$.
+  \item \textbf{Storage Space vs.\ Looks \& Camera vs.\ Looks:} Both Storage Space and Camera have \textit{moderate importance} over Looks $\implies a_{24} = 3$ ($a_{42} = 1/3 \approx 0.3333$) and $a_{34} = 3$ ($a_{43} = 1/3 \approx 0.3333$).
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Pairwise Comparison Matrix $A$ (Fractions and Decimal Equivalents with Column Sums)}
+  \vspace{4pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Criteria} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} \\
+    \midrule
+    Price ($C_1$)         & $1$ ($1.00$)    & $5$ ($5.00$)    & $4$ ($4.00$)    & $7$ ($7.00$) \\
+    Storage Space ($C_2$) & $1/5$ ($0.20$)  & $1$ ($1.00$)    & $1/2$ ($0.50$)  & $3$ ($3.00$) \\
+    Camera ($C_3$)        & $1/4$ ($0.25$)  & $2$ ($2.00$)    & $1$ ($1.00$)    & $3$ ($3.00$) \\
+    Looks ($C_4$)         & $1/7$ ($0.14$)  & $1/3$ ($0.33$)  & $1/3$ ($0.33$)  & $1$ ($1.00$) \\
+    \midrule
+    \textbf{Column Sum}   & $\mathbf{1.59}$ & $\mathbf{8.33}$ & $\mathbf{5.83}$ & $\mathbf{14.00}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+
+\paragraph{Step 3 \& Step 4: Normalized Pairwise Matrix ($\bar{A}$) and Criteria Weights ($w_i$).}
+Dividing each cell in Table 6 by its column sum (e.g., for Price: $1 / 1.59 = 0.6289$, $0.20 / 1.59 = 0.1258$, $0.25 / 1.59 = 0.1572$, and $(1/7) / 1.5929 = 0.0897$) and averaging across each row gives the criteria weights $w_i$ in Table 7:
+\begin{itemize}
+  \item \textbf{Price ($w_1$):} $(0.6289 + 0.6002 + 0.6861 + 0.5000) / 4 = \mathbf{0.6038}$ ($60.38\%$, or $\approx 60\%$)
+  \item \textbf{Storage Space ($w_2$):} $(0.1258 + 0.1200 + 0.0858 + 0.2143) / 4 = \mathbf{0.1365}$ ($13.65\%$)
+  \item \textbf{Camera ($w_3$):} $(0.1572 + 0.2401 + 0.1715 + 0.2143) / 4 = \mathbf{0.1958}$ ($19.58\%$)
+  \item \textbf{Looks ($w_4$):} $(0.0897 + 0.0400 + 0.0571 + 0.0714) / 4 = \mathbf{0.0646}$ ($6.46\%$)
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Normalized Pairwise Matrix ($\bar{a}_{ij}$) and Resulting Criteria Weights ($w_i$)}
+  \vspace{4pt}
+  \small
+  \setlength{\tabcolsep}{4.0pt}
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Criteria} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} & \textbf{Weight ($w_i$)} & \textbf{Share} \\
+    \midrule
+    Price ($C_1$)         & $0.6289$ & $0.6002$ & $0.6861$ & $0.5000$ & $\mathbf{0.6038}$ & $60.38\%$ \\
+    Storage Space ($C_2$) & $0.1258$ & $0.1200$ & $0.0858$ & $0.2143$ & $\mathbf{0.1365}$ & $13.65\%$ \\
+    Camera ($C_3$)        & $0.1572$ & $0.2401$ & $0.1715$ & $0.2143$ & $\mathbf{0.1958}$ & $19.58\%$ \\
+    Looks ($C_4$)         & $0.0897$ & $0.0400$ & $0.0571$ & $0.0714$ & $\mathbf{0.0646}$ & $6.46\%$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 5, Step 6 \& Step 7: Consistency Check ($WS_i$, $\lambda_{\max}$, $CI$, and $CR$).}
+To check whether the buyer's comparisons are consistent, we multiply each column $j$ of the original unnormalized matrix $A$ by its criterion weight $w_j$ (for example, in Column 1, we multiply $1$, $0.20$, $0.25$, and $1/7$ by $w_1 = 0.6038$). Summing each row gives the Weighted Sum Value ($WS_i$), and dividing by $w_i$ gives the consistency ratio per row (Table 8).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Consistency Check Matrix ($a_{ij} \cdot w_j$), Weighted Sum Values ($WS_i$), and Ratios ($WS_i / w_i$)}
+  \vspace{4pt}
+  \small
+  \setlength{\tabcolsep}{2.8pt}
+  \begin{tabular}{lccccccc}
+    \toprule
+    \textbf{Criteria} & $\mathbf{C_1 w_1}$ & $\mathbf{C_2 w_2}$ & $\mathbf{C_3 w_3}$ & $\mathbf{C_4 w_4}$ & \textbf{Weighted Sum ($WS_i$)} & \textbf{Weight ($w_i$)} & \textbf{Ratio ($WS_i / w_i$)} \\
+    \midrule
+    Price ($C_1$)         & $0.6038$ & $0.6825$ & $0.7832$ & $0.4522$ & $2.5217$ & $0.6038$ & $4.1764$ \\
+    Storage Space ($C_2$) & $0.1208$ & $0.1365$ & $0.0979$ & $0.1938$ & $0.5490$ & $0.1365$ & $4.0217$ \\
+    Camera ($C_3$)        & $0.1510$ & $0.2730$ & $0.1958$ & $0.1938$ & $0.8135$ & $0.1958$ & $4.1550$ \\
+    Looks ($C_4$)         & $0.0863$ & $0.0455$ & $0.0653$ & $0.0646$ & $0.2616$ & $0.0646$ & $4.0499$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+From the last column of Table 8, we compute $\lambda_{\max}$, $CI$, and $CR$ (using $RI = 0.90$ for $n = 4$ from Table 5):
+\[
+  \lambda_{\max} = \frac{4.1764 + 4.0217 + 4.1550 + 4.0499}{4} = \mathbf{4.10074}
+\]
+\[
+  CI = \frac{\lambda_{\max} - n}{n - 1} = \frac{4.10074 - 4}{4 - 1} = \frac{0.10074}{3} = \mathbf{0.03358}
+\]
+\[
+  CR = \frac{CI}{RI} = \frac{0.03358}{0.90} = \mathbf{0.037311} \quad (3.73\%)
+\]
+\textbf{Consistency Conclusion:} Since $CR = 0.037311 < 0.10$, the pairwise comparison matrix is reasonably consistent, and the derived weights ($w_1 = 0.6038$, $w_2 = 0.1365$, $w_3 = 0.1958$, $w_4 = 0.0646$) can be reliably used to rank the mobile phone alternatives.
+
+\subsubsection*{Part B: Applying the AHP Criteria Weights to Rank 3 Mobile Alternatives}
+
+
+To complete the decision for \textbf{Mobile 1}, \textbf{Mobile 2}, and \textbf{Mobile 3}, we normalize each phone's performance within each criterion column so that the column priorities sum to $1$ (using reciprocal normalization $(1/x_{i1}) / \sum_k (1/x_{k1})$ for the cost criterion \textbf{Price} so lower prices receive higher priority, and standard sum normalization $x_{ij} / \sum_k x_{kj}$ for the beneficial criteria \textbf{Storage}, \textbf{Camera}, and \textbf{Looks}), then compute the overall AHP priority score $Score_i = \sum_{j=1}^4 w_j p_{ij}$:
+
+\begin{table}[htbp]
+  \centering
+  \caption{Synthesizing Final 3-Alternative Rankings Using the Validated AHP Criteria Weights}
+  \vspace{4pt}
+  \small
+  \setlength{\tabcolsep}{3.8pt}
+  \begin{tabular}{lcccccc}
+    \toprule
+    & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} & \textbf{AHP Score} & \\
+    \textbf{Phone} & ($w_1 = 0.6038$) & ($w_2 = 0.1365$) & ($w_3 = 0.1958$) & ($w_4 = 0.0646$) & ($\sum w_j p_{ij}$) & \textbf{Rank} \\
+    \midrule
+    Mobile 1 & $0.3243$ (\$250) & $0.2500$ (16 GB) & $0.3333$ (12 MP) & $0.4167$ (5) & $0.3221$ & $3$ \\
+    Mobile 2 & $0.4054$ (\$200) & $0.2500$ (16 GB) & $0.2222$ (8 MP)  & $0.2500$ (3) & $0.3386$ & $2$ \\
+    \textbf{Mobile 3} & $\mathbf{0.2703}$ (\$300) & $\mathbf{0.5000}$ (32 GB) & $\mathbf{0.4444}$ (16 MP) & $\mathbf{0.3333}$ (4) & $\mathbf{0.3400}$ & $\mathbf{1}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Notice how giving \textbf{Price} a $60.38\%$ weight makes the cheapest phone (\textbf{Mobile 2}, $0.3386$) nearly tie the highest-spec phone (\textbf{Mobile 3}, $0.3400$), illustrating how strongly criterion weights shape the final decision.
+
+\subsection{Advantages and Limitations}
+
+
+\paragraph{Advantages:}
+\begin{itemize}
+  \item \textbf{Built-in Logical Consistency Check:} The Consistency Ratio ($CR = CI / RI < 0.10$) detects contradictory human judgments before weights are locked in.
+  \item \textbf{Structured Pairwise Elicitation:} Comparing only two criteria at a time on Saaty's $1$--$9$ scale is cognitively much easier for buyers and experts than assigning percentage weights to many criteria simultaneously.
+  \item \textbf{Clear Hierarchical Decomposition:} Visually separates the overall goal (Level 1), evaluation criteria (Level 2), and candidate alternatives (Level 3).
+  \item \textbf{Versatile Hybrid Use:} Derived AHP weights ($w_j$) plug directly into other MCDM ranking methods such as TOPSIS and VIKOR.
+\end{itemize}
+
+\paragraph{Limitations:}
+\begin{itemize}
+  \item \textbf{Pairwise Workload Grows Quadratically:} For $n$ criteria, the decision-maker must answer $n(n-1)/2$ pairwise questions (only $6$ comparisons for $n=4$, but $45$ comparisons for $n=10$).
+  \item \textbf{Subjective Judgment Scale:} Different decision-makers may interpret ``moderate'' ($3$) or ``strong'' ($5$) importance differently, leading to different weight vectors.
+  \item \textbf{Need to Re-Elicit When Inconsistent:} If $CR \ge 0.10$, the decision-maker must revisit and adjust their pairwise ratings until the matrix becomes consistent.
+\end{itemize}
+
+\subsection{Key Takeaways}
+
+\begin{tcolorbox}
+\textbf{\color{primary}Key Takeaways: AHP (Analytic Hierarchy Process)}
+\begin{itemize}
+  \item \textbf{Core Principle:} Structure the decision into a 3-level hierarchy (\textbf{Goal $\to$ Criteria $\to$ Alternatives}) and derive criterion weights by comparing criteria \textit{two at a time} on Saaty's $1$--$9$ scale.
+  \item \textbf{Reciprocal Pairwise Matrix:} Diagonal entries are always $a_{ii} = 1$, and opposite-triangle entries are reciprocals ($a_{ji} = 1 / a_{ij}$).
+  \item \textbf{Weight Calculation:} Divide each cell by its \textbf{column sum} to normalize the matrix, then take each \textbf{row average} to get the criterion weights $w_i$.
+  \item \textbf{Consistency Rule ($CR < 0.10$):} Compute $WS = A \cdot w$, average the ratios $WS_i / w_i$ to find $\lambda_{\max}$, and check $CI = (\lambda_{\max} - n)/(n - 1)$ and $CR = CI / RI$. Only use the weights if $\mathbf{CR < 0.10}$.
+\end{itemize}
+\end{tcolorbox}
+
+\newpage
+
+% =========================================================================
+% SECTION 3: FUZZY AHP (BUCKLEY'S GEOMETRIC MEAN METHOD)
+% =========================================================================
+\section[Fuzzy AHP: Buckley's Geometric Mean Method]{Fuzzy AHP: Fuzzy Analytic Hierarchy Process (Buckley's Geometric Mean Method)}
+
+
+\subsection{Introduction}
+
+\textbf{Fuzzy AHP} (\textit{Fuzzy Analytic Hierarchy Process}) extends classical AHP by replacing single, exact (``crisp'') numbers in the pairwise comparison scale with \textbf{fuzzy numbers} that capture human vagueness and uncertainty. In real life, a buyer may feel hesitant about assigning a single number like $3$ (``Moderate importance'') when their true feeling spans a range around $3$ (such as between $2$ and $4$); Fuzzy AHP solves this problem by representing each judgment as a \textbf{triangular interval} $(l, m, u)$ and computing criteria weights using fuzzy arithmetic (specifically \textbf{Buckley's 1985 Geometric Mean Method}). You should use Fuzzy AHP when criteria comparisons rely on subjective human opinions where boundaries between terms like ``moderate'' and ``strong'' overlap and you want robust criteria weights---either in fuzzy form or converted back into crisp normalized weights.
+
+\subsection{Core Concepts}
+
+To follow Fuzzy AHP with ease, we define each new fuzzy-system and MCDM term in plain language:
+
+\begin{itemize}
+  \item \textbf{Crisp Number vs.\ Fuzzy Number:} A \textbf{crisp number} is a single exact value (such as $3$ or $5$ in classical AHP), whereas a \textbf{fuzzy number} (denoted with a tilde, $\tilde{A}$) is a triplet of numbers $(l, m, u)$ that represents an uncertain range around a central value.
+  \item \textbf{Fuzzification:} The process of converting qualitative linguistic terms (or crisp scale ratings) into fuzzy numbers defined by a \textbf{membership function}.
+  \item \textbf{Membership Function \& Triangular Fuzzy Number (TFN):} A curve that maps each point on the $x$-axis to a degree of membership between $0$ and $1$. In a \textbf{Triangular Membership Function}, the shape is a triangle defined by three points on the $x$-axis:
+  \[
+    \tilde{A} = (l, m, u)
+  \]
+  where $l$ is the \textbf{lower end} (minimum possible value), $m$ is the \textbf{middle point} (most likely/peak value), and $u$ is the \textbf{upper end} (maximum possible value). (Other shapes such as \textit{trapezoidal} or \textit{bell-shaped} membership functions also exist, though triangular is the most common in Fuzzy AHP.)
+  \item \textbf{Fuzzy Scale of Relative Importance:} In the triangular fuzzy scale, Equal importance ($1$) is $(1, 1, 1)$, Moderate ($3$) is $(2, 3, 4)$, Strong ($5$) is $(4, 5, 6)$, Very Strong ($7$) is $(6, 7, 8)$, and Extreme ($9$) is $(9, 9, 9)$, while intermediate crisp ratings $k \in \{2, 4, 6, 8\}$ become $(k-1, k, k+1)$.
+  \item \textbf{Reciprocal of a Fuzzy Number ($\tilde{A}^{-1}$):} When taking the reciprocal of $\tilde{A} = (l, m, u)$, the order of the lower and upper bounds is reversed so that the smallest fraction comes first and the largest fraction comes last:
+  \[
+    \tilde{A}^{-1} = (l, m, u)^{-1} = \left( \frac{1}{u}, \, \frac{1}{m}, \, \frac{1}{l} \right)
+  \]
+  For example, the reciprocal of Strong importance $\tilde{5} = (4, 5, 6)$ is $\tilde{5}^{-1} = \left(\frac{1}{6}, \frac{1}{5}, \frac{1}{4}\right)$.
+  \item \textbf{Fuzzy Geometric Mean ($\tilde{r}_i$):} Proposed by Buckley (1985), the fuzzy geometric mean of row $i$ is found by multiplying all $n$ lower bounds together and taking the $n$-th root, doing the same for all $n$ middle values, and doing the same for all $n$ upper bounds.
+  \item \textbf{Fuzzy Weight ($\tilde{w}_i$):} The three-part fuzzy importance weight of criterion $i$, calculated by multiplying its fuzzy geometric mean $\tilde{r}_i$ by the fuzzy reciprocal of the sum of all rows' geometric means.
+  \item \textbf{Defuzzification (Center of Area, COA):} The step that converts a fuzzy weight $\tilde{w}_i = (l_{w_i}, m_{w_i}, u_{w_i})$ back into a single crisp number $M_i$ by taking the simple average of its three points: $M_i = (l_{w_i} + m_{w_i} + u_{w_i}) / 3$.
+  \item \textbf{Weight Normalization ($N_i$):} Because defuzzified COA weights $M_i$ typically sum to slightly more than $1$ (e.g., $1.058$ in this example), each $M_i$ is divided by the total $\sum_{k=1}^n M_k$ so the final crisp weights sum to exactly $1$.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Crisp and Triangular Fuzzy Scale of Relative Importance Used in Fuzzy AHP}
+  \vspace{4pt}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Linguistic Term} & \textbf{Crisp ($k$)} & \textbf{Fuzzy $\tilde{A} = (l, m, u)$} & \textbf{Reciprocal $\tilde{A}^{-1} = (1/u, 1/m, 1/l)$} \\
+    \midrule
+    Equal Importance           & $1$ & $(1, 1, 1)$ & $(1, 1, 1)$ \\
+    Equal-to-Moderate (Interm.) & $2$ & $(1, 2, 3)$ & $(1/3, 1/2, 1)$ \\
+    Moderate Importance        & $3$ & $(2, 3, 4)$ & $(1/4, 1/3, 1/2)$ \\
+    Moderate-to-Strong (Interm.) & $4$ & $(3, 4, 5)$ & $(1/5, 1/4, 1/3)$ \\
+    Strong Importance          & $5$ & $(4, 5, 6)$ & $(1/6, 1/5, 1/4)$ \\
+    Strong-to-Very Strong      & $6$ & $(5, 6, 7)$ & $(1/7, 1/6, 1/5)$ \\
+    Very Strong Importance     & $7$ & $(6, 7, 8)$ & $(1/8, 1/7, 1/6)$ \\
+    Very Strong-to-Extreme     & $8$ & $(7, 8, 9)$ & $(1/9, 1/8, 1/7)$ \\
+    Extreme Importance         & $9$ & $(9, 9, 9)$ & $(1/9, 1/9, 1/9)$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Step-by-Step Procedure}
+
+Suppose we have $n$ criteria compared in an $n \times n$ pairwise matrix using Triangular Fuzzy Numbers $\tilde{a}_{ij} = (l_{ij}, m_{ij}, u_{ij})$. First, recall the three basic rules of triangular fuzzy arithmetic used in this example:
+\begin{itemize}
+  \item \textbf{Fuzzy Addition ($\oplus$):} $\tilde{A}_1 \oplus \tilde{A}_2 = (l_1, m_1, u_1) \oplus (l_2, m_2, u_2) = (l_1 + l_2, \; m_1 + m_2, \; u_1 + u_2)$
+  \item \textbf{Fuzzy Multiplication ($\otimes$):} $\tilde{A}_1 \otimes \tilde{A}_2 = (l_1, m_1, u_1) \otimes (l_2, m_2, u_2) = (l_1 \cdot l_2, \; m_1 \cdot m_2, \; u_1 \cdot u_2)$
+  \item \textbf{Fuzzy Reciprocal ($^{-1}$):} $\tilde{A}^{-1} = (l, m, u)^{-1} = \left(\dfrac{1}{u}, \; \dfrac{1}{m}, \; \dfrac{1}{l}\right)$
+\end{itemize}
+
+\begin{enumerate}
+  \item \textbf{Fuzzify the Pairwise Comparison Matrix ($\tilde{A} = [\tilde{a}_{ij}]$):}
+  \[
+    \tilde{a}_{ij} = (l_{ij}, m_{ij}, u_{ij}), \qquad \tilde{a}_{ji} = \tilde{a}_{ij}^{-1} = \left( \frac{1}{u_{ij}}, \, \frac{1}{m_{ij}}, \, \frac{1}{l_{ij}} \right), \qquad \tilde{a}_{ii} = (1, 1, 1)
+  \]
+  \textit{Explanation:} Replace every crisp rating in the pairwise comparison matrix with its corresponding Triangular Fuzzy Number $(l, m, u)$ and replace every reciprocal $1/k$ with $(1/u, 1/m, 1/l)$.
+
+  \item \textbf{Calculate the Fuzzy Geometric Mean ($\tilde{r}_i$) for Each Criterion Row (Buckley's Method):}
+  \[
+    \tilde{r}_i = \left( \tilde{a}_{i1} \otimes \tilde{a}_{i2} \otimes \cdots \otimes \tilde{a}_{in} \right)^{1/n} = \left( \left[\prod_{j=1}^{n} l_{ij}\right]^{1/n}, \; \left[\prod_{j=1}^{n} m_{ij}\right]^{1/n}, \; \left[\prod_{j=1}^{n} u_{ij}\right]^{1/n} \right)
+  \]
+  \textit{Explanation:} For each row $i$, multiply all $n$ lower values together and take the $n$-th root, multiply all $n$ middle values and take the $n$-th root, and multiply all $n$ upper values and take the $n$-th root.
+
+  \item \textbf{Sum the Fuzzy Geometric Means and Find the Reciprocal of the Sum:}
+  \[
+    \sum_{k=1}^{n} \tilde{r}_k = \left( \sum_{k=1}^{n} l_{r_k}, \; \sum_{k=1}^{n} m_{r_k}, \; \sum_{k=1}^{n} u_{r_k} \right), \qquad
+    \left( \sum_{k=1}^{n} \tilde{r}_k \right)^{-1} = \left( \frac{1}{\sum_{k=1}^{n} u_{r_k}}, \; \frac{1}{\sum_{k=1}^{n} m_{r_k}}, \; \frac{1}{\sum_{k=1}^{n} l_{r_k}} \right)
+  \]
+  \textit{Explanation:} Add the lower, middle, and upper geometric mean columns separately, then invert and reverse their order so the reciprocal has $1/\text{upper sum}$ first and $1/\text{lower sum}$ last.
+
+  \item \textbf{Calculate the Fuzzy Weight ($\tilde{w}_i$) for Each Criterion:}
+  \[
+    \tilde{w}_i = \tilde{r}_i \otimes \left( \tilde{r}_1 \oplus \tilde{r}_2 \oplus \cdots \oplus \tilde{r}_n \right)^{-1} = \left( \frac{l_{r_i}}{\sum_{k=1}^n u_{r_k}}, \; \frac{m_{r_i}}{\sum_{k=1}^n m_{r_k}}, \; \frac{u_{r_i}}{\sum_{k=1}^n l_{r_k}} \right)
+  \]
+  \textit{Explanation:} Multiply each criterion's fuzzy geometric mean $\tilde{r}_i$ component-wise by the reciprocal of the geometric mean sum to obtain its fuzzy weight $\tilde{w}_i = (l_{w_i}, m_{w_i}, u_{w_i})$.
+
+  \item \textbf{Defuzzify Using the Center of Area (COA) Method ($M_i$):}
+  \[
+    M_i = \frac{l_{w_i} + m_{w_i} + u_{w_i}}{3}, \quad \text{for } i = 1, \dots, n
+  \]
+  \textit{Explanation:} Average the lower, middle, and upper values of each fuzzy weight $\tilde{w}_i$ to convert it into a single crisp weight $M_i$.
+
+  \item \textbf{Normalize the Crisp Weights ($N_i$):}
+  \[
+    N_i = \frac{M_i}{\sum_{k=1}^{n} M_k}, \quad \text{so that } \sum_{i=1}^{n} N_i = 1
+  \]
+  \textit{Explanation:} Divide each defuzzified weight $M_i$ by the total sum of all $M_k$ so that the final normalized criteria weights add up to exactly $1$.
+\end{enumerate}
+
+\subsection{Worked Example}
+
+
+\subsubsection*{Part A: Deriving the 4 Criteria Weights via Buckley's Fuzzy AHP (Worked Example)}
+
+We start with the crisp $4 \times 4$ pairwise comparison matrix from the AHP method for \textbf{Price ($C_1$)}, \textbf{Storage Space ($C_2$)}, \textbf{Camera ($C_3$)}, and \textbf{Looks ($C_4$)}, and convert every entry into a Triangular Fuzzy Number using Table 10.
+
+\paragraph{Step 1: Fuzzified Pairwise Comparison Matrix ($\tilde{A}$).}
+Replacing crisp numbers $5 \to (4, 5, 6)$, $4 \to (3, 4, 5)$, $7 \to (6, 7, 8)$, $2 \to (1, 2, 3)$, $3 \to (2, 3, 4)$, and their reciprocals $1/5 \to (1/6, 1/5, 1/4)$, $1/4 \to (1/5, 1/4, 1/3)$, $1/7 \to (1/8, 1/7, 1/6)$, $1/2 \to (1/3, 1/2, 1)$, and $1/3 \to (1/4, 1/3, 1/2)$ produces Table 11.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Fuzzified $4 \times 4$ Pairwise Comparison Matrix $\tilde{A} = [(l_{ij}, m_{ij}, u_{ij})]$}
+  \vspace{4pt}
+  \small
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Criteria} & \textbf{Price ($C_1$)} & \textbf{Storage Space ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} \\
+    \midrule
+    Price ($C_1$)         & $(1, 1, 1)$       & $(4, 5, 6)$       & $(3, 4, 5)$       & $(6, 7, 8)$ \\
+    Storage Space ($C_2$) & $(1/6, 1/5, 1/4)$ & $(1, 1, 1)$       & $(1/3, 1/2, 1)$   & $(2, 3, 4)$ \\
+    Camera ($C_3$)        & $(1/5, 1/4, 1/3)$ & $(1, 2, 3)$       & $(1, 1, 1)$       & $(2, 3, 4)$ \\
+    Looks ($C_4$)         & $(1/8, 1/7, 1/6)$ & $(1/4, 1/3, 1/2)$ & $(1/4, 1/3, 1/2)$ & $(1, 1, 1)$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 2 \& Step 3: Fuzzy Geometric Means ($\tilde{r}_i$) and Reciprocal of Their Sum.}
+As shown in this example for Row 1 (\textbf{Price}), we multiply the lower, middle, and upper bounds across the 4 columns and take the $4\text{th}$ root ($\text{power } 1/4 = 0.25$):
+\begin{align*}
+  l_{r_1} &= (1 \times 4 \times 3 \times 6)^{1/4} = (72)^{1/4} = \mathbf{2.91}, \\
+  m_{r_1} &= (1 \times 5 \times 4 \times 7)^{1/4} = (140)^{1/4} = \mathbf{3.44}, \\
+  u_{r_1} &= (1 \times 6 \times 5 \times 8)^{1/4} = (240)^{1/4} = \mathbf{3.94}.
+\end{align*}
+Computing $\tilde{r}_2$, $\tilde{r}_3$, and $\tilde{r}_4$ in the same way and summing each component column gives Table 12:
+\begin{itemize}
+  \item \textbf{Sum of Lower Bounds:} $2.91 + 0.58 + 0.80 + 0.30 = \mathbf{4.58}$ (exact unrounded sum: $2.9130 + 0.5774 + 0.7953 + 0.2973 = 4.5829$).
+  \item \textbf{Sum of Middle Values:} $3.44 + 0.74 + 1.11 + 0.35 = \mathbf{5.64}$ (exact unrounded sum: $5.6415$).
+  \item \textbf{Sum of Upper Bounds:} $3.94 + 1.00 + 1.41 + 0.45 = \mathbf{6.80}$ (exact unrounded sum: $6.8020$).
+  \item \textbf{Reciprocal of Geometric Mean Sum:}
+  \[
+    \left(\sum_{k=1}^{4} \tilde{r}_k\right)^{-1} = (4.58, \; 5.64, \; 6.80)^{-1} = \left( \frac{1}{6.80}, \; \frac{1}{5.64}, \; \frac{1}{4.58} \right) \approx (0.1471, \; 0.1773, \; 0.2183)
+  \]
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Fuzzy Geometric Mean Values ($\tilde{r}_i$), Total Sum, and Reciprocal of the Sum}
+  \vspace{4pt}
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Criteria / Summary Row} & \textbf{Lower ($l_{r_i}$)} & \textbf{Middle ($m_{r_i}$)} & \textbf{Upper ($u_{r_i}$)} \\
+    \midrule
+    Price ($C_1$): $\tilde{r}_1$         & $2.91$ & $3.44$ & $3.94$ \\
+    Storage Space ($C_2$): $\tilde{r}_2$ & $0.58$ & $0.74$ & $1.00$ \\
+    Camera ($C_3$): $\tilde{r}_3$        & $0.80$ & $1.11$ & $1.41$ \\
+    Looks ($C_4$): $\tilde{r}_4$          & $0.30$ & $0.35$ & $0.45$ \\
+    \midrule
+    \textbf{Total ($\sum \tilde{r}_k$)}   & $\mathbf{4.58}$ & $\mathbf{5.64}$ & $\mathbf{6.80}$ \\
+    \textbf{Reciprocal ($\sum \tilde{r}_k$)$^{-1}$} & $\mathbf{1/6.80}$ ($0.1471$) & $\mathbf{1/5.64}$ ($0.1773$) & $\mathbf{1/4.58}$ ($0.2183$) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 4, Step 5 \& Step 6: Fuzzy Weights ($\tilde{w}_i$), Defuzzified COA Weights ($M_i$), and Normalized Weights ($N_i$).}
+For \textbf{Price ($C_1$)}, multiplying $\tilde{r}_1 = (2.91, 3.44, 3.94)$ by $(1/6.80, 1/5.64, 1/4.58)$  gives:
+\[
+  \tilde{w}_1 = \left( 2.91 \times \frac{1}{6.80}, \; 3.44 \times \frac{1}{5.64}, \; 3.94 \times \frac{1}{4.58} \right) = (\mathbf{0.428}, \; \mathbf{0.610}, \; \mathbf{0.859})
+\]
+
+Averaging the three components of each $\tilde{w}_i$ via the Center of Area formula $M_i = (l_{w_i} + m_{w_i} + u_{w_i}) / 3$ gives the crisp weights $M_i$, which sum to $\mathbf{1.058}$. Dividing each $M_i$ by $1.058$ produces the final normalized weights $N_i$ summing to $1.000$ (Table 13).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Fuzzy Weights ($\tilde{w}_i$), Defuzzified COA Weights ($M_i$), and Final Normalized Weights ($N_i$)}
+  \vspace{4pt}
+  \small
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabular}{lcccccc}
+    \toprule
+    & \multicolumn{3}{c}{\textbf{Fuzzy Weight $\tilde{w}_i = (l_{w_i}, m_{w_i}, u_{w_i})$}} & \textbf{COA Crisp} & \textbf{Normalized} & \textbf{Weight} \\
+    \cmidrule(lr){2-4}
+    \textbf{Criteria} & \textbf{Lower ($l_{w_i}$)} & \textbf{Middle ($m_{w_i}$)} & \textbf{Upper ($u_{w_i}$)} & $M_i = \frac{l+m+u}{3}$ & $N_i = \frac{M_i}{1.058}$ & \textbf{Share (\%)} \\
+    \midrule
+    Price ($C_1$)         & $0.428$ & $0.610$ & $0.859$ & $0.632$ & $\mathbf{0.5974}$ & $59.74\%$ \\
+    Storage Space ($C_2$) & $0.087$ ($0.085$) & $0.133$ ($0.131$) & $0.220$ ($0.218$) & $0.147$ ($0.145$) & $\mathbf{0.1389}$ & $13.89\%$ \\
+    Camera ($C_3$)        & $0.120$ ($0.118$) & $0.200$ ($0.197$) & $0.310$ ($0.308$) & $0.210$ ($0.208$) & $\mathbf{0.1985}$ & $19.85\%$ \\
+    Looks ($C_4$)         & $0.045$ ($0.044$) & $0.063$ ($0.062$) & $0.099$ ($0.098$) & $0.069$ ($0.068$) & $\mathbf{0.0652}$ & $6.52\%$ \\
+    \midrule
+    \textbf{Total}        & --- & --- & --- & $\mathbf{1.058}$ ($1.053$) & $\mathbf{1.0000}$ & $\mathbf{100.00\%}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsubsection*{Part B: Applying the Fuzzy AHP Weights to Rank 3 Mobile Alternatives}
+
+
+Applying the normalized Fuzzy AHP weights $N = (0.5974, 0.1389, 0.1985, 0.0652)$ to the three mobile alternatives yields the composite scores in Table 14. Fuzzy AHP slightly increases the weights of Storage Space ($13.89\%$ vs.\ $13.65\%$) and Camera ($19.85\%$ vs.\ $19.58\%$) compared with crisp AHP, widening \textbf{Mobile 3}'s lead as the \textbf{Rank 1} choice ($0.3409$ vs.\ $0.3379$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Synthesizing Final 3-Alternative Rankings Using the Normalized Fuzzy AHP Weights ($N_i$)}
+  \vspace{4pt}
+  \small
+  \setlength{\tabcolsep}{3.6pt}
+  \begin{tabular}{lcccccc}
+    \toprule
+    & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} & \textbf{Fuzzy AHP} & \\
+    \textbf{Phone} & ($N_1 = 0.5974$) & ($N_2 = 0.1389$) & ($N_3 = 0.1985$) & ($N_4 = 0.0652$) & \textbf{Score ($\sum N_j p_{ij}$)} & \textbf{Rank} \\
+    \midrule
+    Mobile 1 & $0.3243$ (\$250) & $0.2500$ (16 GB) & $0.3333$ (12 MP) & $0.4167$ (5) & $0.3218$ & $3$ \\
+    Mobile 2 & $0.4054$ (\$200) & $0.2500$ (16 GB) & $0.2222$ (8 MP)  & $0.2500$ (3) & $0.3379$ & $2$ \\
+    \textbf{Mobile 3} & $\mathbf{0.2703}$ (\$300) & $\mathbf{0.5000}$ (32 GB) & $\mathbf{0.4444}$ (16 MP) & $\mathbf{0.3333}$ (4) & $\mathbf{0.3409}$ & $\mathbf{1}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Advantages and Limitations}
+
+
+\paragraph{Advantages:}
+\begin{itemize}
+  \item \textbf{Captures Human Uncertainty and Vagueness:} Representing ``Moderate'' as $(2, 3, 4)$ instead of a rigid $3$ naturally accommodates borderline feelings (such as $2.5$ or $3.5$).
+  \item \textbf{Provides Both Fuzzy and Crisp Weights:} Decision-makers can either keep $\tilde{w}_i = (l_{w_i}, m_{w_i}, u_{w_i})$ for downstream fuzzy MCDM methods (such as Fuzzy TOPSIS) or defuzzify and normalize them into crisp weights $N_i$.
+  \item \textbf{Unique Solution via Buckley's Geometric Mean:} Buckley's (1985) geometric mean method is always positive, symmetric with respect to reciprocals, and easy to compute in spreadsheets without solving complex fuzzy eigenvalues.
+\end{itemize}
+
+\paragraph{Limitations:}
+\begin{itemize}
+  \item \textbf{More Arithmetic per Comparison:} Every cell holds $3$ numbers instead of $1$, tripling the number of multiplications, roots, and summations compared to classical AHP.
+  \item \textbf{Defuzzified Weights Require Re-Normalization:} Because fuzzy division divides upper bounds by the sum of lower bounds ($u_{r_i} / \sum l_{r_k}$), the COA averages $M_i$ sum to more than $1$ (e.g., $1.058$) and must be normalized at the end.
+  \item \textbf{Choice of Membership Function Shape:} Results can vary slightly depending on whether triangular, trapezoidal, or bell-shaped membership functions (and what spread width) are chosen.
+\end{itemize}
+
+\subsection{Key Takeaways}
+
+\begin{tcolorbox}
+\textbf{\color{primary}Key Takeaways: Fuzzy AHP (Buckley's Geometric Mean Method)}
+\begin{itemize}
+  \item \textbf{Why Fuzzy Numbers:} Crisp numbers ($1, 3, 5, 7, 9$) ignore borderline uncertainty; a \textbf{Triangular Fuzzy Number} $\tilde{A} = (l, m, u)$ captures the lower, middle, and upper bounds of a linguistic judgment.
+  \item \textbf{Reciprocal Order Reversal:} Always flip the outer bounds when taking a fuzzy reciprocal: $(l, m, u)^{-1} = \left(\dfrac{1}{u}, \dfrac{1}{m}, \dfrac{1}{l}\right)$, e.g., $(4, 5, 6)^{-1} = (1/6, 1/5, 1/4)$.
+  \item \textbf{Buckley's Geometric Mean Formula:} Compute each row's fuzzy geometric mean $\tilde{r}_i = \left(\prod_{j=1}^n \tilde{a}_{ij}\right)^{1/n}$, sum all $\tilde{r}_k$, invert the sum, and multiply: $\tilde{w}_i = \tilde{r}_i \otimes \left(\sum \tilde{r}_k\right)^{-1}$.
+  \item \textbf{Defuzzify and Normalize:} Convert each fuzzy weight $\tilde{w}_i$ to a crisp weight using Center of Area $M_i = (l + m + u)/3$, then divide each $M_i$ by $\sum M_k$ so the final weights $N_i$ sum to $1$.
+\end{itemize}
+\end{tcolorbox}
+
+
+\newpage
+
+% =========================================================================
+% SECTION 4: TOPSIS
+% =========================================================================
+\section{TOPSIS: Technique for Order of Preference by Similarity to Ideal Solution}
+
+\subsection{Introduction}
+
+\textbf{TOPSIS} (\textit{Technique for Order of Preference by Similarity to Ideal Solution}) is a widely used Multi-Criteria Decision Making (MCDM) method designed to rank a finite set of options when multiple, often conflicting, evaluation factors must be considered together. It solves the selection problem by identifying the option that has the shortest geometric (\textbf{Euclidean}) distance from the hypothetical best possible outcome (\textbf{ideal best solution}) and the longest geometric distance from the hypothetical worst possible outcome (\textbf{ideal worst solution}). You should use TOPSIS when your decision data can be expressed numerically (or converted from descriptive ratings into numbers) and you want an intuitive, compensatory ranking score between $0$ and $1$ for every candidate option.
+
+\subsection{Core Concepts}
+
+To understand how TOPSIS works, it helps to define the foundational terms in plain language the first time they appear:
+
+\begin{itemize}
+  \item \textbf{Alternatives ($i = 1, 2, \dots, m$):} The candidate options or choices being evaluated and ranked (for example, different mobile phone models you are considering buying).
+  \item \textbf{Criteria ($j = 1, 2, \dots, n$):} The attributes, features, or standards used to judge the alternatives (for example, price, storage space, camera resolution, and physical appearance).
+  \item \textbf{Beneficial vs.\ Non-Beneficial Criteria:}
+  \begin{itemize}
+    \item A \textbf{beneficial criterion} is an attribute where a \textit{higher} numerical value is better (e.g., storage capacity, camera megapixels, or appearance score).
+    \item A \textbf{non-beneficial (cost) criterion} is an attribute where a \textit{lower} numerical value is better (e.g., purchase price).
+  \end{itemize}
+  \item \textbf{Linguistic Scale Conversion:} Qualitative descriptions (such as ``Low'' or ``Excellent'' for phone looks) cannot be used directly in equations, so they are mapped to numerical scores using a defined scale, such as a $5$-point scale where \textit{Low} $= 1$ and \textit{Excellent} $= 5$.
+  \item \textbf{Decision Matrix ($X = [x_{ij}]$):} A table with $m$ rows (alternatives) and $n$ columns (criteria), where each cell $x_{ij}$ holds the raw performance value of alternative $i$ on criterion $j$.
+  \item \textbf{Vector Normalization ($r_{ij}$):} Because different criteria are measured in incompatible units (such as dollars, gigabytes, and megapixels), vector normalization divides each cell value by the square root of the sum of squared values in its column, converting all criteria into dimensionless numbers between $0$ and $1$.
+  \item \textbf{Criteria Weights ($w_j$):} Numbers between $0$ and $1$ (typically summing to $1$) assigned to each criterion to reflect its relative importance to the decision-maker.
+  \item \textbf{Weighted Normalized Decision Matrix ($V = [v_{ij}]$):} The matrix obtained by multiplying each normalized performance value $r_{ij}$ by its corresponding criterion weight $w_j$.
+  \item \textbf{Ideal Best ($V^+$) and Ideal Worst ($V^-$) Solutions:}
+  \begin{itemize}
+    \item The \textbf{ideal best value} ($v_j^+$) for criterion $j$ is the best weighted normalized value in column $j$: the \textit{maximum} value for a beneficial criterion, or the \textit{minimum} value for a non-beneficial criterion.
+    \item The \textbf{ideal worst value} ($v_j^-$) for criterion $j$ is the worst weighted normalized value in column $j$: the \textit{minimum} value for a beneficial criterion, or the \textit{maximum} value for a non-beneficial criterion.
+  \end{itemize}
+  \item \textbf{Euclidean Distance ($S_i^+$ and $S_i^-$):} The straight-line geometric distance in $n$-dimensional space from alternative $i$ to the ideal best point ($S_i^+$) and to the ideal worst point ($S_i^-$).
+  \item \textbf{Performance Score ($P_i$):} A final closeness index between $0$ and $1$ that measures how close alternative $i$ is to the ideal best solution relative to the total distance span; a higher $P_i$ means a better alternative.
+\end{itemize}
+
+\subsection{Step-by-Step Procedure}
+
+Suppose we evaluate $m$ alternatives across $n$ criteria, with raw performance values $x_{ij}$ and criterion weights $w_j$.
+
+\begin{enumerate}
+  \item \textbf{Construct the Decision Matrix and Convert Linguistic Terms:}
+  \[
+    X = \begin{bmatrix}
+      x_{11} & x_{12} & \cdots & x_{1n} \\
+      x_{21} & x_{22} & \cdots & x_{2n} \\
+      \vdots & \vdots & \ddots & \vdots \\
+      x_{m1} & x_{m2} & \cdots & x_{mn}
+    \end{bmatrix}
+  \]
+  \textit{Explanation:} Organize all raw performance ratings of the $m$ alternatives across the $n$ criteria into a table, replacing any qualitative ratings (e.g., ``Low'' to ``Excellent'') with numerical scores ($1$ to $5$).
+
+  \item \textbf{Calculate the Normalized Decision Matrix (Vector Normalization):}
+  \[
+    r_{ij} = \frac{x_{ij}}{\sqrt{\sum_{k=1}^{m} x_{kj}^2}}, \quad \text{for } i = 1, \dots, m \text{ and } j = 1, \dots, n
+  \]
+  \textit{Explanation:} Divide each cell's performance value by the square root of the sum of squares of its column so that all criteria share a common, unit-free scale.
+
+  \item \textbf{Calculate the Weighted Normalized Decision Matrix:}
+  \[
+    v_{ij} = w_j \cdot r_{ij}, \quad \text{where } \sum_{j=1}^{n} w_j = 1
+  \]
+  \textit{Explanation:} Multiply each normalized performance value $r_{ij}$ by its criterion weight $w_j$ to scale each column according to its importance.
+
+  \item \textbf{Determine the Ideal Best ($V^+$) and Ideal Worst ($V^-$) Solutions:}
+  \[
+    v_j^+ = \begin{cases}
+      \max_i v_{ij} & \text{if } j \text{ is a beneficial criterion} \\
+      \min_i v_{ij} & \text{if } j \text{ is a non-beneficial (cost) criterion}
+    \end{cases}
+  \]
+  \[
+    v_j^- = \begin{cases}
+      \min_i v_{ij} & \text{if } j \text{ is a beneficial criterion} \\
+      \max_i v_{ij} & \text{if } j \text{ is a non-beneficial (cost) criterion}
+    \end{cases}
+  \]
+  \textit{Explanation:} Identify the best possible value ($v_j^+$) and worst possible value ($v_j^-$) in each weighted column, remembering that lower is better for cost criteria like price and higher is better for benefit criteria.
+
+  \item \textbf{Calculate the Euclidean Distance from the Ideal Best ($S_i^+$) and Ideal Worst ($S_i^-$):}
+  \[
+    S_i^+ = \sqrt{\sum_{j=1}^{n} \left(v_{ij} - v_j^+\right)^2}, \qquad
+    S_i^- = \sqrt{\sum_{j=1}^{n} \left(v_{ij} - v_j^-\right)^2}
+  \]
+  \textit{Explanation:} Compute the straight-line geometric distance of each alternative $i$ from the ideal best vector $V^+$ and from the ideal worst vector $V^-$ by summing the squared differences across all criteria and taking the square root.
+
+  \item \textbf{Calculate the Performance Score ($P_i$) and Rank the Alternatives:}
+  \[
+    P_i = \frac{S_i^-}{S_i^+ + S_i^-}, \quad 0 \le P_i \le 1
+  \]
+  \textit{Explanation:} Divide each alternative's distance from the ideal worst ($S_i^-$) by the sum of its distances to both ideals ($S_i^+ + S_i^-$), and rank the alternatives in descending order (largest $P_i$ is Rank $1$).
+\end{enumerate}
+
+\subsubsection*{Geometric Intuition: Visualizing Euclidean Distance}
+
+The distance formula in Step 5 follows from the Pythagorean theorem:
+\begin{itemize}
+  \item \textbf{In Two Dimensions ($x, y$):} Between two points $(x_1, y_1)$ and $(x_2, y_2)$, the horizontal gap is $a = (x_2 - x_1)$ and the vertical gap is $b = (y_2 - y_1)$. By the Pythagorean theorem, the straight-line distance $c$ satisfies $c^2 = a^2 + b^2$, so:
+  \[
+    c = \sqrt{(x_2 - x_1)^2 + (y_2 - y_1)^2}
+  \]
+  \item \textbf{In Three Dimensions ($x, y, z$):} Adding a third axis distance $d = (z_2 - z_1)$ forms a right triangle with legs $c$ and $d$. The $3\text{D}$ Euclidean distance $L$ is $\sqrt{c^2 + d^2} = \sqrt{a^2 + b^2 + d^2}$:
+  \[
+    L = \sqrt{(x_2 - x_1)^2 + (y_2 - y_1)^2 + (z_2 - z_1)^2}
+  \]
+  TOPSIS extends this exact Pythagorean rule to $n$ dimensions (one dimension for each criterion).
+\end{itemize}
+
+\subsection{Worked Example}
+
+\subsubsection*{Part A: Step-by-Step 3-Alternative Worked Example (Mobile Phone Selection)}
+
+A buyer wants to choose the best smartphone among \textbf{3 alternatives} (\textbf{Mobile 1}, \textbf{Mobile 2}, and \textbf{Mobile 3}) evaluated across \textbf{4 criteria}:
+\begin{enumerate}
+  \item \textbf{Price ($C_1$):} Non-beneficial (cost) criterion (lower is better), with weight $w_1 = 0.25$.
+  \item \textbf{Storage Space ($C_2$):} Beneficial criterion in GB (higher is better), with weight $w_2 = 0.25$.
+  \item \textbf{Camera ($C_3$):} Beneficial criterion in MP (higher is better), with weight $w_3 = 0.25$.
+  \item \textbf{Looks ($C_4$):} Beneficial criterion converted from linguistic terms on a $1$--$5$ scale ($1 = \text{Low}$, $5 = \text{Excellent}$; higher is better), with weight $w_4 = 0.25$.
+\end{enumerate}
+
+\paragraph{Step 1: Raw Decision Matrix and Column Denominators.}
+We list the raw performance values $x_{ij}$ for the three phones and compute the square root of the sum of squares $\sqrt{\sum_{i=1}^{3} x_{ij}^2}$ for each column:
+\begin{itemize}
+  \item \textbf{Price ($C_1$):} $\sqrt{250^2 + 200^2 + 300^2} = \sqrt{62500 + 40000 + 90000} = \sqrt{192500} \approx 438.7482$
+  \item \textbf{Storage ($C_2$):} $\sqrt{16^2 + 16^2 + 32^2} = \sqrt{256 + 256 + 1024} = \sqrt{1536} \approx 39.1918$
+  \item \textbf{Camera ($C_3$):} $\sqrt{12^2 + 8^2 + 16^2} = \sqrt{144 + 64 + 256} = \sqrt{464} \approx 21.5407$
+  \item \textbf{Looks ($C_4$):} $\sqrt{5^2 + 3^2 + 4^2} = \sqrt{25 + 9 + 16} = \sqrt{50} \approx 7.0711$
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Raw Decision Matrix ($x_{ij}$), Criterion Types, Weights, and Normalization Denominators (3-Alternative Example)}
+  \vspace{4pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Alternative} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} \\
+    \midrule
+    Criterion Type & Cost (Min) & Benefit (Max) & Benefit (Max) & Benefit (Max) \\
+    Weight ($w_j$) & $0.25$ & $0.25$ & $0.25$ & $0.25$ \\
+    \midrule
+    Mobile 1 & $250$ & $16$ & $12$ & $5$ (Excellent) \\
+    Mobile 2 & $200$ & $16$ & $8$  & $3$ (Average) \\
+    Mobile 3 & $300$ & $32$ & $16$ & $4$ (Good) \\
+    \midrule
+    $\sqrt{\sum_{i=1}^{3} x_{ij}^2}$ & $438.7482$ & $39.1918$ & $21.5407$ & $7.0711$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 2: Normalized Decision Matrix ($r_{ij}$).}
+Dividing each raw cell value $x_{ij}$ by its column denominator $\sqrt{\sum x_{ij}^2}$ yields the normalized performance values shown in Table 16 (for instance, for Mobile 1: $r_{11} = 250 / 438.7482 = 0.5698$, $r_{12} = 16 / 39.1918 = 0.4082$, $r_{13} = 12 / 21.5407 = 0.5571$, and $r_{14} = 5 / 7.0711 = 0.7071$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Normalized Decision Matrix ($r_{ij} = x_{ij} / \sqrt{\sum x_{ij}^2}$)}
+  \vspace{4pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Alternative} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} \\
+    \midrule
+    Mobile 1 & $0.5698$ & $0.4082$ & $0.5571$ & $0.7071$ \\
+    Mobile 2 & $0.4558$ & $0.4082$ & $0.3714$ & $0.4243$ \\
+    Mobile 3 & $0.6838$ & $0.8165$ & $0.7428$ & $0.5657$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 3 \& Step 4: Weighted Normalized Matrix ($v_{ij}$) and Ideal Solutions ($V^+, V^-$).}
+Next, we multiply every entry in Table 16 by its criterion weight $w_j = 0.25$ to get $v_{ij} = w_j \cdot r_{ij}$. Then:
+\begin{itemize}
+  \item For \textbf{Price ($C_1$, non-beneficial)}, the ideal best $v_1^+$ is the \textit{minimum} value ($0.1140$) and the ideal worst $v_1^-$ is the \textit{maximum} value ($0.1709$).
+  \item For \textbf{Storage ($C_2$), Camera ($C_3$), and Looks ($C_4$) (beneficial)}, the ideal best $v_j^+$ is the \textit{maximum} value in each column and the ideal worst $v_j^-$ is the \textit{minimum} value in each column.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Weighted Normalized Decision Matrix ($v_{ij} = w_j r_{ij}$) with Ideal Best ($V^+$) and Ideal Worst ($V^-$)}
+  \vspace{4pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Alternative} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} \\
+    \midrule
+    Mobile 1 & $0.1425$ & $0.1021$ & $0.1393$ & $0.1768$ \\
+    Mobile 2 & $0.1140$ & $0.1021$ & $0.0928$ & $0.1061$ \\
+    Mobile 3 & $0.1709$ & $0.2041$ & $0.1857$ & $0.1414$ \\
+    \midrule
+    \textbf{Ideal Best ($V^+$)}  & $\mathbf{0.1140}$ (Min) & $\mathbf{0.2041}$ (Max) & $\mathbf{0.1857}$ (Max) & $\mathbf{0.1768}$ (Max) \\
+    \textbf{Ideal Worst ($V^-$)} & $\mathbf{0.1709}$ (Max) & $\mathbf{0.1021}$ (Min) & $\mathbf{0.0928}$ (Min) & $\mathbf{0.1061}$ (Min) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 5 \& Step 6: Euclidean Distances ($S_i^+, S_i^-$), Performance Scores ($P_i$), and Final Ranking.}
+For Mobile 1, we compute the Euclidean distances as follows:
+\[
+  S_1^+ = \sqrt{(0.1425 - 0.1140)^2 + (0.1021 - 0.2041)^2 + (0.1393 - 0.1857)^2 + (0.1768 - 0.1768)^2} = 0.1157
+\]
+\[
+  S_1^- = \sqrt{(0.1425 - 0.1709)^2 + (0.1021 - 0.1021)^2 + (0.1393 - 0.0928)^2 + (0.1768 - 0.1061)^2} = 0.0893
+\]
+\[
+  P_1 = \frac{S_1^-}{S_i^+ + S_i^-} = \frac{0.0893}{0.1157 + 0.0893} = 0.4355
+\]
+Repeating this calculation for Mobile 2 and Mobile 3 gives the final results in Table 18. \textbf{Mobile 3} achieves the highest performance score ($P_3 = 0.6799$) and is ranked \textbf{1st}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Euclidean Distances ($S_i^+, S_i^-$), Performance Scores ($P_i$), and Final Ranking (3-Alternative Example)}
+  \vspace{4pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Alternative} & \textbf{Ideal Best Dist.\ ($S_i^+$)} & \textbf{Ideal Worst Dist.\ ($S_i^-$)} & \textbf{Score ($P_i$)} & \textbf{Rank} \\
+    \midrule
+    Mobile 1 & $0.1157$ & $0.0893$ & $0.4355$ & $2$ \\
+    Mobile 2 & $0.1550$ & $0.0570$ & $0.2687$ & $3$ \\
+    \textbf{Mobile 3} & $\mathbf{0.0671}$ & $\mathbf{0.1424}$ & $\mathbf{0.6799}$ & $\mathbf{1}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsubsection*{Part B: Five-Alternative Example}
+
+This example applies TOPSIS to five alternatives using equal weights ($w_j = 0.25$). The column normalization denominators are $564.5795$ for price, $53.0660$ for storage, $28.0$ for camera, and $8.3666$ for looks. Table 19 summarizes the weighted normalized values, ideal solutions, distances, and closeness scores. \textbf{Mobile 3} has the highest performance score ($P_3 = 0.6916$) and ranks first.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Five-Alternative TOPSIS Example: Raw Values, Weighted Normalized Values, Distances, and Ranks}
+  \vspace{4pt}
+  \footnotesize
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabular}{lcccccccccc}
+    \toprule
+    & \multicolumn{4}{c}{\textbf{Raw Matrix ($x_{ij}$)}} & \multicolumn{4}{c}{\textbf{Weighted Norm.\ ($v_{ij}, w_j=0.25$)}} & \multicolumn{2}{c}{\textbf{Distances \& Score}} \\
+    \cmidrule(lr){2-5} \cmidrule(lr){6-9} \cmidrule(lr){10-11}
+    \textbf{Phone} & \textbf{Price} & \textbf{Stor.} & \textbf{Cam.} & \textbf{Looks} & \textbf{Price} & \textbf{Stor.} & \textbf{Cam.} & \textbf{Looks} & $S_i^+ / S_i^-$ & $P_i$ (\textbf{Rank}) \\
+    \midrule
+    Mobile 1 & $250$ & $16$ & $12$ & $5$ & $0.1107$ & $0.0754$ & $0.1071$ & $0.1494$ & $0.0863 / 0.0990$ & $0.5343$ (3) \\
+    Mobile 2 & $200$ & $16$ & $8$  & $3$ & $0.0886$ & $0.0754$ & $0.0714$ & $0.0896$ & $0.1198 / 0.0534$ & $0.3084$ (5) \\
+    \textbf{Mobile 3} & $\mathbf{300}$ & $\mathbf{32}$ & $\mathbf{16}$ & $\mathbf{4}$ & $\mathbf{0.1328}$ & $\mathbf{0.1508}$ & $\mathbf{0.1429}$ & $\mathbf{0.1195}$ & $\mathbf{0.0534 / 0.1198}$ & $\mathbf{0.6916}$ (\textbf{1}) \\
+    Mobile 4 & $275$ & $32$ & $8$  & $4$ & $0.1218$ & $0.1508$ & $0.0714$ & $0.1195$ & $0.0842 / 0.0968$ & $0.5347$ (2) \\
+    Mobile 5 & $225$ & $16$ & $16$ & $2$ & $0.0996$ & $0.0754$ & $0.1429$ & $0.0598$ & $0.1176 / 0.0788$ & $0.4010$ (4) \\
+    \midrule
+    $\sqrt{\sum x_{ij}^2}$ & $564.579$ & $53.0659$ & $28.0^*$ & $8.3666$ & \multicolumn{6}{l}{\textbf{Ideal Best ($V^+$):} $(0.0886, 0.1508, 0.1429, 0.1494)$} \\
+    & & & & & \multicolumn{6}{l}{\textbf{Ideal Worst ($V^-$):} $(0.1328, 0.0754, 0.0714, 0.0598)$} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Advantages and Limitations}
+
+\paragraph{Advantages:}
+\begin{itemize}
+  \item \textbf{Intuitive Geometric Logic:} Evaluates alternatives by simultaneously considering proximity to the best possible outcome ($V^+$) and distance from the worst possible outcome ($V^-$).
+  \item \textbf{Simple, Transparent Computation:} Uses straightforward spreadsheet operations (squaring, summing, square roots, and ratios) that scale easily to many alternatives and criteria.
+  \item \textbf{Handles Mixed Criterion Types:} Seamlessly combines beneficial criteria (maximize), non-beneficial cost criteria (minimize), and converted linguistic scores after vector normalization.
+  \item \textbf{Cardinal Ranking Output:} Produces a bounded performance score $P_i \in [0, 1]$ that shows not only the rank order of alternatives but also how close each option is to the ideal benchmark.
+\end{itemize}
+
+\paragraph{Limitations:}
+\begin{itemize}
+  \item \textbf{No Built-in Weight Elicitation:} TOPSIS requires predefined criterion weights $w_j$ (and does not check consistency of subjective judgments on its own, unlike AHP).
+  \item \textbf{Sensitivity to Rank Reversal:} Adding or removing an alternative changes the column denominators $\sqrt{\sum x_{ij}^2}$ and can shift the ideal solutions $V^+$ and $V^-$, potentially altering the relative ranking of existing alternatives.
+  \item \textbf{Uncorrelated Attribute Assumption:} Standard Euclidean distance treats all criteria as orthogonal axes and does not account for statistical correlation between criteria.
+  \item \textbf{Subjectivity in Linguistic Scales:} Converting qualitative ratings (such as ``Looks'') into a $1$--$5$ numerical scale introduces subjective spacing assumptions.
+\end{itemize}
+
+\subsection{Key Takeaways}
+
+\begin{tcolorbox}
+\textbf{\color{primary}Key Takeaways: TOPSIS Method}
+\begin{itemize}
+  \item \textbf{Core Principle:} The best alternative is the one with the \textit{shortest Euclidean distance} to the Ideal Best solution ($V^+$) and the \textit{longest Euclidean distance} from the Ideal Worst solution ($V^-$).
+  \item \textbf{Vector Normalization:} Standardize raw measurements across each column using $r_{ij} = x_{ij} / \sqrt{\sum_{k=1}^m x_{kj}^2}$, then multiply by criterion weights ($v_{ij} = w_j r_{ij}$).
+  \item \textbf{Watch Criterion Direction:} For \textit{beneficial} criteria, Ideal Best is the column \textbf{maximum} and Ideal Worst is the \textbf{minimum}; for \textit{non-beneficial (cost)} criteria like price, Ideal Best is the column \textbf{minimum} and Ideal Worst is the \textbf{maximum}.
+  \item \textbf{Decision Rule:} Rank alternatives in descending order of their relative closeness score $P_i = \dfrac{S_i^-}{S_i^+ + S_i^-}$; the alternative with the maximum $P_i$ is the top choice.
+\end{itemize}
+\end{tcolorbox}
+
+\newpage
+
+% =========================================================================
+% SECTION 5: FUZZY TOPSIS
+% =========================================================================
+\section[Fuzzy TOPSIS: Group Decision Making \& Vertex Method]{Fuzzy TOPSIS: Fuzzy Technique for Order of Preference by Similarity to Ideal Solution}
+
+
+\subsection{Introduction}
+
+\textbf{Fuzzy TOPSIS} extends classical TOPSIS to group decision-making situations where human evaluators express criteria weights and candidate ratings in qualitative \textbf{linguistic terms} (such as ``Average'', ``High'', or ``Very High'') rather than exact numbers. It solves the multi-interviewer ranking problem by converting descriptive ratings into \textbf{Triangular Fuzzy Numbers}, aggregating the judgments of multiple decision-makers into a single fuzzy matrix, and using \textbf{Chen's Vertex Method} to measure each candidate's distance to the Fuzzy Positive Ideal Solution (\textbf{FPIS}) and Fuzzy Negative Ideal Solution (\textbf{FNIS}). You should use Fuzzy TOPSIS when a panel of evaluators judges candidates or alternatives across subjective and objective criteria and you want a single closeness score ($CC_i$) to rank them fairly.
+
+\subsection{Core Concepts}
+
+The essential building blocks of Fuzzy TOPSIS are defined in plain language below:
+
+\begin{itemize}
+  \item \textbf{Linguistic Variables \& $5$-Point Fuzzy Scale:} Instead of guessing raw numbers during an interview, evaluators select descriptive ratings from a $5$-point scale (\textit{Very Low}, \textit{Low}, \textit{Average}, \textit{High}, \textit{Very High}), each mapped to a Triangular Fuzzy Number $\tilde{x} = (a, b, c)$ on a $1$--$9$ scale (Table 20).
+  \item \textbf{Group Decision Making ($K$ Decision Makers):} When $K$ interviewers ($k = 1, 2, \dots, K$) rate the same candidate $i$ on criterion $j$ as $\tilde{x}_{ijk} = (a_{ijk}, b_{ijk}, c_{ijk})$, their ratings are combined into a single fuzzy number $\tilde{x}_{ij} = (a_{ij}, b_{ij}, c_{ij})$ so that:
+  \begin{itemize}
+    \item $a_{ij} = \min_k a_{ijk}$ (the lowest lower bound across all interviewers),
+    \item $b_{ij} = \frac{1}{K}\sum_{k=1}^K b_{ijk}$ (the average middle value across all interviewers),
+    \item $c_{ij} = \max_k c_{ijk}$ (the highest upper bound across all interviewers).
+  \end{itemize}
+  \item \textbf{Linear Fuzzy Normalization ($\tilde{r}_{ij}$):} To make criteria comparable while keeping all fuzzy numbers inside $[0, 1]$:
+  \begin{itemize}
+    \item For a \textbf{beneficial criterion}, we find the maximum upper bound in column $j$, denoted $c_j^* = \max_i c_{ij}$, and divide each component $(a_{ij}, b_{ij}, c_{ij})$ by $c_j^*$.
+    \item For a \textbf{non-beneficial (cost) criterion} (such as time taken to solve a problem, where less time is better), we find the minimum lower bound in column $j$, denoted $a_j^- = \min_i a_{ij}$, and divide $a_j^-$ by each component in \textbf{reversed order}: $(a_j^-/c_{ij}, \; a_j^-/b_{ij}, \; a_j^-/a_{ij})$.
+  \end{itemize}
+  \item \textbf{Weighted Normalized Fuzzy Decision Matrix ($\tilde{V} = [\tilde{v}_{ij}]$):} The matrix formed by multiplying each normalized fuzzy number $\tilde{r}_{ij}$ component-wise by its fuzzy criterion weight $\tilde{w}_j$.
+  \item \textbf{Fuzzy Positive Ideal Solution (FPIS, $A^*$) and Fuzzy Negative Ideal Solution (FNIS, $A^-$):}
+  \begin{itemize}
+    \item \textbf{FPIS ($A^* = (\tilde{v}_1^*, \tilde{v}_2^*, \dots, \tilde{v}_n^*)$):} The best weighted fuzzy number in each column $j$, identified by looking for the maximum upper bound $v_{ij3}$ (and breaking ties using the largest middle component $v_{ij2}$).
+    \item \textbf{FNIS ($A^- = (\tilde{v}_1^-, \tilde{v}_2^-, \dots, \tilde{v}_n^-$):} The worst weighted fuzzy number in each column $j$, identified by looking for the minimum lower bound $v_{ij1}$ (and breaking ties using the smallest middle component $v_{ij2}$).
+  \end{itemize}
+  \item \textbf{Vertex Method Distance ($d(\tilde{A}, \tilde{B})$):} A formula introduced by Chen to compute the crisp distance between two triangular fuzzy numbers $\tilde{A} = (a_1, b_1, c_1)$ and $\tilde{B} = (a_2, b_2, c_2)$ by taking the square root of the average of their three squared vertex differences.
+  \item \textbf{Closeness Coefficient ($CC_i$):} The final ranking index $CC_i = d_i^- / (d_i^* + d_i^-)$, where $d_i^*$ is the sum of distances from candidate $i$ to FPIS ($A^*$) and $d_i^-$ is the sum of distances to FNIS ($A^-$). The candidate with the \textbf{highest $CC_i$} is ranked \textbf{1st}.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{$5$-Point Linguistic Scale and Corresponding Triangular Fuzzy Numbers $(a, b, c)$}
+  \vspace{4pt}
+  \begin{tabular}{lcc}
+    \toprule
+    \textbf{Linguistic Term} & \textbf{Abbreviation} & \textbf{Triangular Fuzzy Number $(a, b, c)$} \\
+    \midrule
+    Very Low  & VL & $(1, 1, 3)$ \\
+    Low       & L  & $(1, 3, 5)$ \\
+    Average   & A  & $(3, 5, 7)$ \\
+    High      & H  & $(5, 7, 9)$ \\
+    Very High & VH & $(7, 9, 9)$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Step-by-Step Procedure}
+
+Suppose $K$ decision-makers evaluate $m$ alternatives ($i = 1, \dots, m$) across $n$ criteria ($j = 1, \dots, n$).
+
+\begin{enumerate}
+  \item \textbf{Aggregate Group Ratings and Criteria Weights into a Single Fuzzy Decision Matrix:}
+  \[
+    \tilde{x}_{ij} = (a_{ij}, b_{ij}, c_{ij}), \quad \text{where }
+    a_{ij} = \min_{k} a_{ijk}, \quad
+    b_{ij} = \frac{1}{K} \sum_{k=1}^{K} b_{ijk}, \quad
+    c_{ij} = \max_{k} c_{ijk}
+  \]
+  \[
+    \tilde{w}_{j} = (w_{j1}, w_{j2}, w_{j3}), \quad \text{where }
+    w_{j1} = \min_{k} w_{jk1}, \quad
+    w_{j2} = \frac{1}{K} \sum_{k=1}^{K} w_{jk2}, \quad
+    w_{j3} = \max_{k} w_{jk3}
+  \]
+  \textit{Explanation:} Combine the $K$ interviewers' fuzzy ratings (and weights, if rated separately) by taking the minimum of the $a$ components, the mean of the $b$ components, and the maximum of the $c$ components.
+
+  \item \textbf{Compute the Normalized Fuzzy Decision Matrix ($\tilde{R} = [\tilde{r}_{ij}]$):}
+  \[
+    \tilde{r}_{ij} = \left( \frac{a_{ij}}{c_j^*}, \; \frac{b_{ij}}{c_j^*}, \; \frac{c_{ij}}{c_j^*} \right) \quad \text{with } c_j^* = \max_i c_{ij} \quad \text{(Beneficial Criteria)}
+  \]
+  \[
+    \tilde{r}_{ij} = \left( \frac{a_j^-}{c_{ij}}, \; \frac{a_j^-}{b_{ij}}, \; \frac{a_j^-}{a_{ij}} \right) \quad \text{with } a_j^- = \min_i a_{ij} \quad \text{(Non-Beneficial / Cost Criteria)}
+  \]
+  \textit{Explanation:} Divide beneficial criteria by the column's maximum upper bound $c_j^*$, and divide the column's minimum lower bound $a_j^-$ by each cost criterion's components in reversed order ($c_{ij}, b_{ij}, a_{ij}$).
+
+  \item \textbf{Compute the Weighted Normalized Fuzzy Decision Matrix ($\tilde{V} = [\tilde{v}_{ij}]$):}
+  \[
+    \tilde{v}_{ij} = \tilde{r}_{ij} \otimes \tilde{w}_j = \left( r_{ij1} \cdot w_{j1}, \; r_{ij2} \cdot w_{j2}, \; r_{ij3} \cdot w_{j3} \right)
+  \]
+  \textit{Explanation:} Multiply the $a$, $b$, and $c$ components of each normalized fuzzy number $\tilde{r}_{ij}$ by the corresponding $a$, $b$, and $c$ components of the criterion's fuzzy weight $\tilde{w}_j$.
+
+  \item \textbf{Determine the Fuzzy Positive Ideal Solution (FPIS, $A^*$) and Fuzzy Negative Ideal Solution (FNIS, $A^-$):}
+  \[
+    A^* = \left( \tilde{v}_1^*, \tilde{v}_2^*, \dots, \tilde{v}_n^* \right), \quad \text{where } \tilde{v}_j^* = \max_i v_{ij3} \;\text{ (tie-break: }\max_i v_{ij2}\text{)}
+  \]
+  \[
+    A^- = \left( \tilde{v}_1^-, \tilde{v}_2^-, \dots, \tilde{v}_n^- \right), \quad \text{where } \tilde{v}_j^- = \min_i v_{ij1} \;\text{ (tie-break: }\min_i v_{ij2}\text{)}
+  \]
+  \textit{Explanation:} Select the best weighted fuzzy number in each column as $\tilde{v}_j^*$ (highest $c$, then highest $b$ if tied) and the worst weighted fuzzy number in each column as $\tilde{v}_j^-$ (lowest $a$, then lowest $b$ if tied).
+
+  \item \textbf{Calculate Vertex Distances ($d_i^*$ and $d_i^-$) Using Chen's Vertex Method:}
+  \[
+    d\bigl(\tilde{A}, \tilde{B}\bigr) = \sqrt{\frac{1}{3} \left[ (a_1 - a_2)^2 + (b_1 - b_2)^2 + (c_1 - c_2)^2 \right]}
+  \]
+  \[
+    d_i^* = \sum_{j=1}^{n} d\bigl(\tilde{v}_{ij}, \tilde{v}_j^*\bigr), \qquad
+    d_i^- = \sum_{j=1}^{n} d\bigl(\tilde{v}_{ij}, \tilde{v}_j^-\bigr)
+  \]
+  \textit{Explanation:} Compute the vertex distance from each cell $\tilde{v}_{ij}$ to $\tilde{v}_j^*$ and to $\tilde{v}_j^-$, then sum across all $n$ criteria in row $i$ to get $d_i^*$ and $d_i^-$.
+
+  \item \textbf{Compute the Closeness Coefficient ($CC_i$) and Rank Alternatives:}
+  \[
+    CC_i = \frac{d_i^-}{d_i^* + d_i^-}, \quad 0 \le CC_i \le 1
+  \]
+  \textit{Explanation:} Divide each candidate's FNIS distance $d_i^-$ by the total distance sum $(d_i^* + d_i^-)$, and rank candidates in descending order (highest $CC_i$ is Rank $1$).
+\end{enumerate}
+
+\subsection{Worked Example}
+
+%    C_1: Communication Skill (Beneficial), Weight = High = (5, 7, 9)
+%    C_2: Knowledge (Beneficial), Weight = Very High = (7, 9, 9)
+%    C_3: Time to Solve a Problem (Non-Beneficial / Cost), Weight = Average = (3, 5, 7)
+% judged by K = 3 decision-makers (DM_1, DM_2, DM_3).
+
+\paragraph{Problem Setup (Interview Candidate Selection).}
+A hiring panel of \textbf{3 Decision Makers ($DM_1, DM_2, DM_3$)} evaluates interview candidates across \textbf{3 criteria}:
+\begin{enumerate}
+  \item \textbf{Communication Skill ($C_1$):} Beneficial criterion (higher is better), assigned weight \textbf{High} $= (5, 7, 9)$.
+  \item \textbf{Knowledge ($C_2$):} Beneficial criterion (higher is better), assigned weight \textbf{Very High} $= (7, 9, 9)$.
+  \item \textbf{Time to Solve a Problem ($C_3$):} Non-beneficial / cost criterion (lower time is better), assigned weight \textbf{Average} $= (3, 5, 7)$.
+\end{enumerate}
+
+\paragraph{Step 1: Individual Interviewer Ratings and Combined Fuzzy Decision Matrix ($\tilde{X}$).}
+In Table 21, each rating triple is ordered as $DM_1, DM_2, DM_3$, and the abbreviations follow the fuzzy scale in Table 20. The combined fuzzy ratings use $\tilde{x}_{ij} = (\min_k a_{ijk}, \, \text{mean}_k b_{ijk}, \, \max_k c_{ijk})$. For \textbf{Candidate 1 on Communication Skill ($C_1$)}, the ratings are \text{Average} $(3, 5, 7)$, \text{High} $(5, 7, 9)$, and \text{Average} $(3, 5, 7)$:
+\[
+  a_{11} = \min(3, 5, 3) = \mathbf{3}, \qquad
+  b_{11} = \frac{5 + 7 + 5}{3} = \mathbf{5.667}, \qquad
+  c_{11} = \max(7, 9, 7) = \mathbf{9}.
+\]
+
+\begin{table}[htbp]
+  \centering
+  \caption{Interviewer Linguistic Ratings ($DM_1, DM_2, DM_3$) and Combined Fuzzy Decision Matrix $\tilde{X}$}
+  \vspace{4pt}
+  \scriptsize
+  \setlength{\tabcolsep}{3.0pt}
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Candidate} & \textbf{Communication ($C_1$)} & \textbf{Knowledge ($C_2$)} & \textbf{Time ($C_3$, Cost)} \\
+    \midrule
+    \textbf{Weights ($\tilde{w}_j$)} & \textbf{High:} $(5, 7, 9)$ & \textbf{Very High:} $(7, 9, 9)$ & \textbf{Average:} $(3, 5, 7)$ \\
+    \midrule
+    Candidate 1 & A, H, A & H, VH, VH & H, H, H \\
+    \textbf{Combined $\tilde{x}_{1j}$} & $\mathbf{(3, \; 5.667, \; 9)}$ & $\mathbf{(5, \; 8.333, \; 9)}$ & $\mathbf{(5, \; 7.000, \; 9)}$ \\
+    \midrule
+    Candidate 2 & H, H, H & H, VH, H & A, H, A \\
+    \textbf{Combined $\tilde{x}_{2j}$} & $\mathbf{(5, \; 7.000, \; 9)}$ & $\mathbf{(5, \; 7.667, \; 9)}$ & $\mathbf{(3, \; 5.667, \; 9)}$ \\
+    \midrule
+    Candidate 3 & H, VH, VH & A, A, A & L, L, L \\
+    \textbf{Combined $\tilde{x}_{3j}$} & $\mathbf{(5, \; 8.333, \; 9)}$ & $\mathbf{(3, \; 5.000, \; 7)}$ & $\mathbf{(1, \; 3.000, \; 5)}$ \\
+    \midrule
+    Candidate 4 & VL, L, L & L, A, A & VL, VL, VL \\
+    \textbf{Combined $\tilde{x}_{4j}$} & $\mathbf{(1, \; 2.333, \; 5)}$ & $\mathbf{(1, \; 4.333, \; 7)}$ & $\mathbf{(1, \; 1.000, \; 3)}$ \\
+    \midrule
+    \textbf{Bounds} & $c_1^* = 9$ & $c_2^* = 9$ & $a_3^- = 1$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 2: Normalized Fuzzy Decision Matrix ($\tilde{R}$).}
+Using $c_1^* = 9$ for Communication Skill, $c_2^* = 9$ for Knowledge, and $a_3^- = 1$ for Time to Solve a Problem (remembering to invert the order $(1/c_{i3}, \, 1/b_{i3}, \, 1/a_{i3})$ for the cost column $C_3$, e.g., for Candidate 1: $(1/9, \, 1/7, \, 1/5) = (0.111, \, 0.143, \, 0.200)$), we obtain Table 22.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Normalized Fuzzy Decision Matrix $\tilde{R} = [\tilde{r}_{ij}]$}
+  \vspace{4pt}
+  \small
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Candidate} & \textbf{Comm.\ Skill ($C_1$, $\div 9$)} & \textbf{Knowledge ($C_2$, $\div 9$)} & \textbf{Time to Solve ($C_3$, $1 \div (c,b,a)$)} \\
+    \midrule
+    Candidate 1 & $(0.333, \; 0.630, \; 1.000)$ & $(0.556, \; 0.926, \; 1.000)$ & $(0.111, \; 0.143, \; 0.200)$ \\
+    Candidate 2 & $(0.556, \; 0.778, \; 1.000)$ & $(0.556, \; 0.852, \; 1.000)$ & $(0.111, \; 0.176, \; 0.333)$ \\
+    Candidate 3 & $(0.556, \; 0.926, \; 1.000)$ & $(0.333, \; 0.556, \; 0.778)$ & $(0.200, \; 0.333, \; 1.000)$ \\
+    Candidate 4 & $(0.111, \; 0.259, \; 0.556)$ & $(0.111, \; 0.481, \; 0.778)$ & $(0.333, \; 1.000, \; 1.000)$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 3 \& Step 4: Weighted Normalized Fuzzy Matrix ($\tilde{V}$), FPIS ($A^*$), and FNIS ($A^-$).}
+Multiplying Column 1 by $\tilde{w}_1 = (5, 7, 9)$, Column 2 by $\tilde{w}_2 = (7, 9, 9)$, and Column 3 by $\tilde{w}_3 = (3, 5, 7)$ gives Table 23.
+For Column 1 (\textbf{Communication Skill}):
+\begin{itemize}
+  \item Candidates 1, 2, and 3 all share the maximum $c$ component ($9.000$). Looking at the middle ($b$) component ($4.407$, $5.444$, and $\mathbf{6.481}$), \textbf{Candidate 3} has the highest value ($6.481$), so $\tilde{v}_1^* = (2.778, \, 6.481, \, 9.000)$ is selected as the \textbf{FPIS ($A^*$)} for $C_1$.
+  \item Similarly, \textbf{Candidate 4} has the minimum $a$ component in Column 1 ($0.556$) and Column 2 ($0.778$), while \textbf{Candidate 1} has the minimum in Column 3 ($0.333, \, 0.714, \, 1.400$), defining the \textbf{FNIS ($A^-$)}.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Weighted Normalized Fuzzy Decision Matrix $\tilde{V} = [\tilde{v}_{ij}]$ with FPIS ($A^*$) and FNIS ($A^-$)}
+  \vspace{4pt}
+  \small
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{lccc}
+    \toprule
+    \textbf{Candidate / Ideal} & \textbf{Comm.\ Skill ($\times (5,7,9)$)} & \textbf{Knowledge ($\times (7,9,9)$)} & \textbf{Time to Solve ($\times (3,5,7)$)} \\
+    \midrule
+    Candidate 1 & $(1.667, \; 4.407, \; 9.000)$ & $\mathbf{(3.889, \; 8.333, \; 9.000)}$ & $(0.333, \; 0.714, \; 1.400)$ \\
+    Candidate 2 & $(2.778, \; 5.444, \; 9.000)$ & $(3.889, \; 7.667, \; 9.000)$         & $(0.333, \; 0.882, \; 2.333)$ \\
+    Candidate 3 & $\mathbf{(2.778, \; 6.481, \; 9.000)}$ & $(2.333, \; 5.000, \; 7.000)$ & $(0.600, \; 1.667, \; 7.000)$ \\
+    Candidate 4 & $(0.556, \; 1.815, \; 5.000)$ & $(0.778, \; 4.333, \; 7.000)$         & $\mathbf{(1.000, \; 5.000, \; 7.000)}$ \\
+    \midrule
+    \textbf{FPIS ($A^*$)} & $\mathbf{(2.778, \; 6.481, \; 9.000)}$ & $\mathbf{(3.889, \; 8.333, \; 9.000)}$ & $\mathbf{(1.000, \; 5.000, \; 7.000)}$ \\
+    \textbf{FNIS ($A^-$)} & $\mathbf{(0.556, \; 1.815, \; 5.000)}$ & $\mathbf{(0.778, \; 4.333, \; 7.000)}$ & $\mathbf{(0.333, \; 0.714, \; 1.400)}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 5 \& Step 6: Vertex Distances ($d_i^*, d_i^-$), Closeness Coefficients ($CC_i$), and Final Ranking.}
+Using Chen's vertex formula $d(\tilde{A}, \tilde{B}) = \sqrt{\frac{1}{3}[(a_1-a_2)^2 + (b_1-b_2)^2 + (c_1-c_2)^2]}$, the distance for Cell $(1,1)$ between Candidate 1 $(1.667, 4.407, 9.000)$ and $\tilde{v}_1^* = (2.778, 6.481, 9.000)$ is:
+\[
+\begin{aligned}
+  d\bigl(\tilde{v}_{11}, \tilde{v}_1^*\bigr)
+    &= \sqrt{\frac{1}{3}\left[(1.667 - 2.778)^2 + (4.407 - 6.481)^2 + (9.000 - 9.000)^2\right]} \\
+    &= \sqrt{\frac{1.235 + 4.301 + 0}{3}} = \mathbf{1.358}
+\end{aligned}
+\]
+Table 24 shows all criterion distances, the row sums $d_i^*$ and $d_i^-$, the Closeness Coefficients $CC_i = d_i^- / (d_i^* + d_i^-)$, and the final rankings (both for the 3-alternative subset $\{ \text{Cand.\ 1, Cand.\ 3, Cand.\ 4} \}$ and for all 4 candidates). \textbf{Candidate 3} achieves the highest Closeness Coefficient ($CC_3 = \mathbf{0.6484}$) and is selected as \textbf{Rank 1}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Vertex Distances to FPIS ($d_i^*$) and FNIS ($d_i^-$), Closeness Coefficient ($CC_i$), and Final Rank}
+  \vspace{4pt}
+  \scriptsize
+  \setlength{\tabcolsep}{1.8pt}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lcccccccccc}
+    \toprule
+    & \multicolumn{4}{c}{\textbf{Distances to FPIS ($A^*$)}} & \multicolumn{4}{c}{\textbf{Distances to FNIS ($A^-$)}} & \textbf{Closeness} & \textbf{Rank} \\
+    \cmidrule(lr){2-5} \cmidrule(lr){6-9}
+    \textbf{Candidate} & $d(C_1, v_1^*)$ & $d(C_2, v_2^*)$ & $d(C_3, v_3^*)$ & $\mathbf{d_i^*}$ (Sum) & $d(C_1, v_1^-)$ & $d(C_2, v_2^-)$ & $d(C_3, v_3^-)$ & $\mathbf{d_i^-}$ (Sum) & $\mathbf{CC_i}$ & \textbf{(4-Cand / 3-Cand)} \\
+    \midrule
+    Candidate 1 & $1.358$ & $0.000$ & $4.089$ & $5.448$ & $2.826$ & $3.145$ & $0.000$ & $5.971$ & $0.5229$ & $3$ / $2$ \\
+    Candidate 2 & $0.599$ & $0.385$ & $3.614$ & $4.597$ & $3.372$ & $2.875$ & $0.548$ & $6.794$ & $0.5964$ & $2$ / --- \\
+    \textbf{Candidate 3} & $\mathbf{0.000}$ & $\mathbf{2.417}$ & $\mathbf{1.938}$ & $\mathbf{4.356}$ & $\mathbf{3.773}$ & $\mathbf{0.977}$ & $\mathbf{3.283}$ & $\mathbf{8.034}$ & \textbf{0.6484} & \textbf{1} / \textbf{1} \\
+    Candidate 4 & $3.773$ & $3.145$ & $0.000$ & $6.919$ & $0.000$ & $0.000$ & $4.089$ & $4.089$ & $0.3715$ & $4$ / $3$ \\
+    \bottomrule
+  \end{tabular}%
+  }
+\end{table}
+
+\subsection{Advantages and Limitations}
+
+
+\paragraph{Advantages:}
+\begin{itemize}
+  \item \textbf{Natural Group Decision-Making Support:} Aggregates multiple interviewers' ratings into a single fuzzy matrix using $(\min_k a_k, \, \text{mean}_k b_k, \, \max_k c_k)$ without losing the spread of opinions.
+  \item \textbf{Handles Purely Linguistic Inputs:} Evaluators only need to select familiar words (\textit{Low}, \textit{Average}, \textit{High}) rather than arbitrary point scores.
+  \item \textbf{Preserves Fuzzy Information Until Distance Calculation:} Unlike methods that defuzzify early, Chen's Vertex Method computes distances directly between triangular fuzzy numbers before producing the crisp Closeness Coefficient $CC_i$.
+\end{itemize}
+
+\paragraph{Limitations:}
+\begin{itemize}
+  \item \textbf{Min/Max Aggregation Sensitivity:} Because the combined lower bound $a_{ij} = \min_k a_{ijk}$ and upper bound $c_{ij} = \max_k c_{ijk}$ depend on the extreme ratings among interviewers, a single unusually harsh or generous panelist widens the fuzzy interval.
+  \item \textbf{Tie-Breaking Required for FPIS and FNIS:} When multiple candidates share the same upper bound $c$ (or lower bound $a$), the analyst must carefully inspect the middle component $b$ to pick $\tilde{v}_j^*$ and $\tilde{v}_j^-$.
+\end{itemize}
+
+\subsection{Key Takeaways}
+
+\begin{tcolorbox}
+\textbf{\color{primary}Key Takeaways: Fuzzy TOPSIS Method}
+\begin{itemize}
+  \item \textbf{When to Use:} Ideal for group decisions (such as hiring panels) where both candidate performance and criterion weights are rated using qualitative linguistic terms.
+  \item \textbf{Group Aggregation Rule:} Combine $K$ decision-makers' triangular fuzzy numbers $(a_k, b_k, c_k)$ using $\Bigl(\min_k a_k, \; \frac{1}{K}\sum b_k, \; \max_k c_k\Bigr)$.
+  \item \textbf{Cost vs.\ Benefit Normalization:} Divide benefit criteria by the column maximum $c_j^* = \max_i c_{ij}$; for cost criteria, divide the column minimum $a_j^- = \min_i a_{ij}$ by $(c_{ij}, b_{ij}, a_{ij})$ in \textbf{reversed order}.
+  \item \textbf{Chen's Vertex Distance \& Ranking:} Measure distance to FPIS ($A^*$) and FNIS ($A^-$) via $d(\tilde{A},\tilde{B}) = \sqrt{\frac{1}{3}[(a_1-a_2)^2 + (b_1-b_2)^2 + (c_1-c_2)^2]}$, sum across each row to get $d_i^*$ and $d_i^-$, and rank by highest $CC_i = \dfrac{d_i^-}{d_i^* + d_i^-}$.
+\end{itemize}
+\end{tcolorbox}
+
+\newpage
+
+% =========================================================================
+% SECTION 6: VIKOR
+% =========================================================================
+\section{VIKOR: Multi-Criteria Optimization and Compromise Solution}
+
+
+\subsection{Introduction}
+
+\textbf{VIKOR} (\textit{VIšekriterijumsko KOmpromisno Rangiranje}, or \textit{Multi-Criteria Optimization and Compromise Solution}) is an MCDM method focused on ranking alternatives and finding a \textbf{compromise solution} in the presence of conflicting criteria. Here, a compromise solution means an agreement established by \textit{mutual concession}---balancing the overall satisfaction across all criteria (\textbf{maximum group utility}) against the worst disappointment on any single criterion (\textbf{minimum individual regret}). You should use VIKOR when you cannot afford an option that excels on most criteria but fails badly on one critical criterion, and when you want formal mathematical tests to verify whether the top-ranked option has a decisive lead or should be presented as part of a small \textbf{compromise group}.
+
+\subsection{Core Concepts}
+
+Key terms introduced in the VIKOR method are defined simply below:
+
+\begin{itemize}
+  \item \textbf{Compromise Solution:} A feasible solution that is closest to the ideal benchmark, reached through mutual concession between overall group benefit and individual criterion shortfalls.
+  \item \textbf{Beneficial vs.\ Non-Beneficial Criteria:} As before, a \textbf{beneficial criterion} is one where a higher value is desired (e.g., storage space, camera, looks), whereas a \textbf{non-beneficial criterion} is one where a lower value is desired (e.g., price).
+  \item \textbf{Best ($x_j^+$) and Worst ($x_j^-$) Criterion Values:}
+  \begin{itemize}
+    \item For a \textbf{beneficial criterion}, $x_j^+ = \max_i x_{ij}$ (highest value in column $j$) and $x_j^- = \min_i x_{ij}$ (lowest value in column $j$).
+    \item For a \textbf{non-beneficial criterion}, $x_j^+ = \min_i x_{ij}$ (lowest value in column $j$) and $x_j^- = \max_i x_{ij}$ (highest value in column $j$).
+  \end{itemize}
+  \item \textbf{Utility Measure ($S_i$):} The sum of weighted, linearly normalized distances from the best value $x_j^+$ across all criteria for alternative $i$. It represents \textit{overall group utility} (or average gap from perfection); a \textbf{smaller} $S_i$ is better. Its best (minimum) and worst (maximum) values across all alternatives are denoted $S^* = \min_i S_i$ and $S^- = \max_i S_i$.
+  \item \textbf{Individual Regret ($R_i$):} The \textit{maximum} single weighted normalized distance from the best value across the criteria row for alternative $i$. It measures the worst single-criterion weakness of alternative $i$; a \textbf{smaller} $R_i$ is better. Its best (minimum) and worst (maximum) values across all alternatives are denoted $R^* = \min_i R_i$ and $R^- = \max_i R_i$.
+  \item \textbf{Strategy Weight ($\nu$, ``Nu''):} A parameter $\nu \in [0, 1]$ representing the weight of the strategy of \textit{maximum group utility}, while $(1 - \nu)$ is the weight of \textit{individual regret}. In standard practice (and in this example), $\nu = 0.5$ is used to give equal importance to both.
+  \item \textbf{VIKOR Index ($Q_i$):} The combined compromise score for alternative $i$, ranging from $0$ to $1$. Unlike TOPSIS, \textbf{a lower $Q_i$ is better}, so Rank $1$ is assigned to the alternative with the \textbf{minimum $Q_i$}.
+  \item \textbf{Acceptable Advantage ($DQ$ Threshold --- Condition 1):} A test checking whether the first-ranked alternative $A^{(1)}$ beats the second-ranked alternative $A^{(2)}$ by at least the minimum threshold $DQ = \dfrac{1}{m - 1}$, where $m$ is the number of alternatives.
+  \item \textbf{Acceptable Stability in Decision Making (Condition 2):} A test requiring that the best alternative $A^{(1)}$ (ranked $1$st by $Q_i$) must also be ranked $1$st by either $S_i$, or $R_i$, or both.
+  \item \textbf{Compromise Group:} When one of the two validation conditions is not met, VIKOR proposes a set of top alternatives $\{A^{(1)}, A^{(2)}, \dots, A^{(M)}\}$ that are statistically indistinguishable within the threshold $DQ$, rather than forcing a single fragile winner.
+\end{itemize}
+
+\subsection{Step-by-Step Procedure}
+
+Suppose we evaluate $m$ alternatives ($i = 1, \dots, m$) across $n$ criteria ($j = 1, \dots, n$) with raw values $x_{ij}$ and criterion weights $w_j$ ($\sum_{j=1}^n w_j = 1$).
+
+\begin{enumerate}
+  \item \textbf{Identify Criterion Directions and Best ($x_j^+$) / Worst ($x_j^-$) Values:}
+  \[
+    x_j^+ = \begin{cases}
+      \max_i x_{ij} & \text{if } j \text{ is beneficial} \\
+      \min_i x_{ij} & \text{if } j \text{ is non-beneficial}
+    \end{cases}, \qquad
+    x_j^- = \begin{cases}
+      \min_i x_{ij} & \text{if } j \text{ is beneficial} \\
+      \max_i x_{ij} & \text{if } j \text{ is non-beneficial}
+    \end{cases}
+  \]
+  \textit{Explanation:} Find the best ($x_j^+$) and worst ($x_j^-$) raw values in each criterion column based on whether higher or lower values are desirable.
+
+  \item \textbf{Calculate the Weighted Normalized Shortfall Terms and Utility Measure ($S_i$):}
+  \[
+    S_i = \sum_{j=1}^{n} w_j \left( \frac{x_j^+ - x_{ij}}{x_j^+ - x_j^-} \right), \quad \text{for } i = 1, \dots, m
+  \]
+  \textit{Explanation:} For each cell, compute how far $x_{ij}$ is from the best value $x_j^+$ relative to the total range $(x_j^+ - x_j^-)$, multiply by the criterion weight $w_j$, and sum across the row to get $S_i$.
+
+  \item \textbf{Calculate the Individual Regret ($R_i$):}
+  \[
+    R_i = \max_{j \in \{1, \dots, n\}} \left[ w_j \left( \frac{x_j^+ - x_{ij}}{x_j^+ - x_j^-} \right) \right], \quad \text{for } i = 1, \dots, m
+  \]
+  \textit{Explanation:} Take the largest single weighted normalized term in row $i$ to capture the worst individual criterion regret for alternative $i$.
+
+  \item \textbf{Identify Best and Worst Bounds ($S^*, S^-, R^*, R^-$):}
+  \[
+    S^* = \min_i S_i, \quad S^- = \max_i S_i, \qquad R^* = \min_i R_i, \quad R^- = \max_i R_i
+  \]
+  \textit{Explanation:} Find the minimum (best) and maximum (worst) values in the $S_i$ column and in the $R_i$ column.
+
+  \item \textbf{Calculate the VIKOR Compromise Index ($Q_i$) and Rank Alternatives:}
+  \[
+    Q_i = \nu \left( \frac{S_i - S^*}{S^- - S^*} \right) + (1 - \nu) \left( \frac{R_i - R^*}{R^- - R^*} \right)
+  \]
+  \textit{Explanation:} Combine the scaled group utility gap and scaled regret gap using the strategy weight $\nu$ (normally $\nu = 0.5$), then rank alternatives in \textbf{ascending} order of $S_i$, $R_i$, and $Q_i$ (smallest $Q_i$ is Rank $1$).
+
+  \item \textbf{Check the Two Compromise Validation Conditions:}
+  \begin{itemize}
+    \item \textbf{Condition 1 (Acceptable Advantage):} Let $A^{(1)}$ and $A^{(2)}$ be the alternatives ranked $1$st and $2$nd by $Q_i$. Verify whether:
+    \[
+      Q\bigl(A^{(2)}\bigr) - Q\bigl(A^{(1)}\bigr) \ge DQ, \quad \text{where } DQ = \frac{1}{m - 1}
+    \]
+    \item \textbf{Condition 2 (Acceptable Stability in Decision Making):} Verify whether $A^{(1)}$ is also ranked $1$st by $S_i$ or by $R_i$ (or both).
+  \end{itemize}
+  \textit{Explanation:} Test whether $A^{(1)}$ has a large enough lead ($DQ$) over $A^{(2)}$ and is supported by at least one of the underlying utility/regret rankings.
+
+  \item \textbf{Determine the Final Compromise Solution or Compromise Group:}
+  \begin{itemize}
+    \item If \textbf{both Condition 1 and Condition 2} are satisfied, $A^{(1)}$ is the unique best compromise solution.
+    \item If \textbf{only Condition 2 is not satisfied}, propose the compromise pair $\bigl\{A^{(1)}, A^{(2)}\bigr\}$.
+    \item If \textbf{Condition 1 is not satisfied}, propose the compromise group $\bigl\{A^{(1)}, A^{(2)}, \dots, A^{(M)}\bigr\}$, where $A^{(M)}$ is the last ranked alternative satisfying:
+    \[
+      Q\bigl(A^{(M)}\bigr) - Q\bigl(A^{(1)}\bigr) < DQ
+    \]
+  \end{itemize}
+  \textit{Explanation:} Include all top alternatives whose $Q$ scores fall within $DQ$ of $Q(A^{(1)})$ inside the compromise group.
+\end{enumerate}
+
+\subsection{Worked Example}
+
+
+\subsubsection*{Part A: Step-by-Step 3-Alternative Worked Example (Mobiles 1, 2, and 3)}
+
+We first evaluate \textbf{Mobile 1}, \textbf{Mobile 2}, and \textbf{Mobile 3} across the \textbf{4 criteria} using the criterion weights $w = (0.35, 0.30, 0.20, 0.15)$ and $\nu = 0.5$.
+
+\paragraph{Step 1: Raw Decision Matrix, Best ($x_j^+$), and Worst ($x_j^-$) Values.}
+Table 25 shows the raw performance ratings and the best and worst values for each column among the three phones:
+\begin{itemize}
+  \item \textbf{Price ($C_1$, non-beneficial):} Minimum is best ($x_1^+ = 200$), maximum is worst ($x_1^- = 300$). Notice that for non-beneficial criteria, $(x_1^+ - x_{i1}) / (x_1^+ - x_1^-) = (200 - x_{i1}) / (200 - 300) = (x_{i1} - 200) / 100 \ge 0$.
+  \item \textbf{Storage ($C_2$), Camera ($C_3$), Looks ($C_4$) (beneficial):} Maximum is best ($x_j^+$) and minimum is worst ($x_j^-$).
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Raw Decision Matrix ($x_{ij}$), Weights, Best ($x_j^+$), and Worst ($x_j^-$) Values (3-Alternative VIKOR Example)}
+  \vspace{4pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Alternative} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} \\
+    \midrule
+    Criterion Type & Cost (Min) & Benefit (Max) & Benefit (Max) & Benefit (Max) \\
+    Weight ($w_j$) & $0.35$ & $0.30$ & $0.20$ & $0.15$ \\
+    \midrule
+    Mobile 1 & $250$ & $16$ & $12$ & $5$ \\
+    Mobile 2 & $200$ & $16$ & $8$  & $3$ \\
+    Mobile 3 & $300$ & $32$ & $16$ & $4$ \\
+    \midrule
+    \textbf{Best ($x_j^+$)}  & $\mathbf{200}$ (Min) & $\mathbf{32}$ (Max) & $\mathbf{16}$ (Max) & $\mathbf{5}$ (Max) \\
+    \textbf{Worst ($x_j^-$)} & $\mathbf{300}$ (Max) & $\mathbf{16}$ (Min) & $\mathbf{8}$ (Min)  & $\mathbf{3}$ (Min) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 2, Step 3 \& Step 4: Weighted Shortfalls, Utility ($S_i$), and Individual Regret ($R_i$).}
+For Mobile 1, we compute each criterion's weighted shortfall $d_{1j} = w_j \frac{x_j^+ - x_{1j}}{x_j^+ - x_j^-}$:
+\begin{align*}
+  d_{11} &= 0.35 \times \frac{200 - 250}{200 - 300} = 0.35 \times \frac{-50}{-100} = 0.1750, &
+  d_{12} &= 0.30 \times \frac{32 - 16}{32 - 16} = 0.30 \times 1 = 0.3000, \\
+  d_{13} &= 0.20 \times \frac{16 - 12}{16 - 8} = 0.20 \times 0.5 = 0.1000, &
+  d_{14} &= 0.15 \times \frac{5 - 5}{5 - 3} = 0.15 \times 0 = 0.0000.
+\end{align*}
+Summing across the row gives $S_1 = 0.1750 + 0.3000 + 0.1000 + 0.0000 = 0.5750$, and taking the row maximum gives $R_1 = \max(0.1750, 0.3000, 0.1000, 0.0000) = 0.3000$. Table 26 shows all three rows along with $S^*, S^-, R^*$, and $R^-$.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Weighted Normalized Shortfalls $w_j (x_j^+ - x_{ij})/(x_j^+ - x_j^-)$, Utility ($S_i$), and Regret ($R_i$) (3-Alternative Example)}
+  \vspace{4pt}
+  \setlength{\tabcolsep}{4.8pt}
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Alternative} & \textbf{Price ($C_1$)} & \textbf{Storage ($C_2$)} & \textbf{Camera ($C_3$)} & \textbf{Looks ($C_4$)} & $\mathbf{S_i}$ (Sum) & $\mathbf{R_i}$ (Max) \\
+    \midrule
+    Mobile 1 & $0.1750$ & $0.3000$ & $0.1000$ & $0.0000$ & $0.5750$ & $\mathbf{0.3000}$ \\
+    Mobile 2 & $0.0000$ & $0.3000$ & $0.2000$ & $0.1500$ & $0.6500$ & $\mathbf{0.3000}$ \\
+    Mobile 3 & $0.3500$ & $0.0000$ & $0.0000$ & $0.0750$ & $\mathbf{0.4250}$ & $0.3500$ \\
+    \midrule
+    \multicolumn{5}{l}{\textbf{Best (Minimum):} $S^* = \mathbf{0.4250}$, \quad $R^* = \mathbf{0.3000}$} & & \\
+    \multicolumn{5}{l}{\textbf{Worst (Maximum):} $S^- = \mathbf{0.6500}$, \quad $R^- = \mathbf{0.3500}$} & & \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Step 5, Step 6 \& Step 7: VIKOR Index ($Q_i$), Rankings, and Compromise Check ($\nu = 0.5$).}
+Using $S^* = 0.4250$, $S^- = 0.6500$, $R^* = 0.3000$, $R^- = 0.3500$, and $\nu = 0.5$:
+\begin{itemize}
+  \item \textbf{Mobile 1:} $Q_1 = 0.5 \left(\dfrac{0.5750 - 0.4250}{0.6500 - 0.4250}\right) + 0.5 \left(\dfrac{0.3000 - 0.3000}{0.3500 - 0.3000}\right) = 0.5(0.6667) + 0 = \mathbf{0.3333}$ (Rank 1)
+  \item \textbf{Mobile 2:} $Q_2 = 0.5 \left(\dfrac{0.6500 - 0.4250}{0.6500 - 0.4250}\right) + 0.5 \left(\dfrac{0.3000 - 0.3000}{0.3500 - 0.3000}\right) = 0.5(1) + 0 = 0.5000$ (Rank 2 tie)
+  \item \textbf{Mobile 3:} $Q_3 = 0.5 \left(\dfrac{0.4250 - 0.4250}{0.6500 - 0.4250}\right) + 0.5 \left(\dfrac{0.3500 - 0.3000}{0.3500 - 0.3000}\right) = 0 + 0.5(1) = 0.5000$ (Rank 2 tie)
+\end{itemize}
+Checking the two compromise conditions for $m = 3$ alternatives ($DQ = \frac{1}{3 - 1} = 0.5000$):
+\begin{itemize}
+  \item \textbf{Condition 1 (Acceptable Advantage):} $Q(A^{(2)}) - Q(A^{(1)}) = 0.5000 - 0.3333 = 0.1667 < 0.5000$, so Condition 1 is \textbf{not satisfied}.
+  \item \textbf{Condition 2 (Acceptable Stability):} Mobile 1 is ranked $1$st by $Q_i$ and tied for $1$st by $R_i$ ($R_1 = 0.3000 = R^*$), satisfying Condition 2.
+  \item \textbf{Compromise Group:} Because $Q_2 - Q_1 = 0.1667 < 0.5000$ and $Q_3 - Q_1 = 0.1667 < 0.5000$, all three phones fall within $DQ$ in this small 3-phone subset, with \textbf{Mobile 1} leading on $Q_i$ and \textbf{Mobile 3} leading on group utility $S_i$.
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Summary of $S_i$, $R_i$, and $Q_i$ Rankings (3-Alternative VIKOR Example)}
+  \vspace{4pt}
+  \begin{tabular}{lcccccc}
+    \toprule
+    \textbf{Alternative} & $\mathbf{S_i}$ & \textbf{Rank ($S_i$)} & $\mathbf{R_i}$ & \textbf{Rank ($R_i$)} & $\mathbf{Q_i}$ ($\nu = 0.5$) & \textbf{Rank ($Q_i$)} \\
+    \midrule
+    \textbf{Mobile 1} & $0.5750$ & $2$ & $\mathbf{0.3000}$ & $\mathbf{1}$ (tie) & $\mathbf{0.3333}$ & $\mathbf{1}$ \\
+    Mobile 2          & $0.6500$ & $3$ & $\mathbf{0.3000}$ & $\mathbf{1}$ (tie) & $0.5000$          & $2$ (tie) \\
+    Mobile 3          & $\mathbf{0.4250}$ & $\mathbf{1}$ & $0.3500$ & $3$       & $0.5000$          & $2$ (tie) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsubsection*{Part B: Five-Alternative Worked Solution }
+
+Now we solve the full \textbf{5-alternative problem} (\textbf{Mobile 1} through \textbf{Mobile 5}) using the stated criteria weights and compromise parameter:
+\begin{itemize}
+  \item \textbf{Best and Worst Criterion Values ($m = 5$):}
+  \begin{itemize}
+    \item Price ($C_1$, non-beneficial, $w_1 = 0.35$): $x_1^+ = 200$ (best), $x_1^- = 300$ (worst).
+    \item Storage ($C_2$, beneficial, $w_2 = 0.30$): $x_2^+ = 32$ (best), $x_2^- = 16$ (worst).
+    \item Camera ($C_3$, beneficial, $w_3 = 0.20$): $x_3^+ = 16$ (best), $x_3^- = 8$ (worst).
+    \item Looks ($C_4$, beneficial, $w_4 = 0.15$): $x_4^+ = 5$ (best), $x_4^- = 2$ (worst).
+  \end{itemize}
+  \item \textbf{Sample Calculation of $Q_1$ ($\nu = 0.5$):}
+  Using $S_1 = 0.5750$, $R_1 = 0.3000$, $S^* = 0.4000$, $S^- = 0.6000$, $R^* = 0.2625$, and $R^- = 0.3500$:
+  \[
+    Q_1 = 0.5 \left( \frac{0.5750 - 0.4000}{0.6000 - 0.4000} \right) + (1 - 0.5) \left( \frac{0.3000 - 0.2625}{0.3500 - 0.2625} \right) = 0.5(0.8750) + 0.5(0.4286) = \mathbf{0.6518}
+  \]
+\end{itemize}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Complete 5-Alternative VIKOR Calculation Table  ($w = [0.35, 0.30, 0.20, 0.15]$, $\nu = 0.5$)}
+  \vspace{4pt}
+  \scriptsize
+  \setlength{\tabcolsep}{2.2pt}
+  \begin{tabular}{lccccccccccc}
+    \toprule
+    & \multicolumn{4}{c}{\textbf{Raw Matrix ($x_{ij}$)}} & \multicolumn{4}{c}{\textbf{Weighted Shortfalls $d_{ij}$}} & \multicolumn{3}{c}{\textbf{VIKOR Indices (Rank)}} \\
+    \cmidrule(lr){2-5} \cmidrule(lr){6-9} \cmidrule(lr){10-12}
+    \textbf{Phone} & \textbf{Price} & \textbf{Stor.} & \textbf{Cam.} & \textbf{Looks} & \textbf{Price} & \textbf{Stor.} & \textbf{Cam.} & \textbf{Looks} & $\mathbf{S_i}$ (Rank) & $\mathbf{R_i}$ (Rank) & $\mathbf{Q_i}$ (\textbf{Rank}) \\
+    \midrule
+    Mobile 1 & $250$ & $16$ & $12$ & $5$ & $0.1750$ & $0.3000$ & $0.1000$ & $0.0000$ & $0.5750$ (4) & $0.3000$ (2) & $0.6518$ (4) \\
+    Mobile 2 & $200$ & $16$ & $8$  & $3$ & $0.0000$ & $0.3000$ & $0.2000$ & $0.1000$ & $0.6000$ (5) & $0.3000$ (2) & $0.7143$ (5) \\
+    Mobile 3 & $300$ & $32$ & $16$ & $4$ & $0.3500$ & $0.0000$ & $0.0000$ & $0.0500$ & $\mathbf{0.4000}$ (\textbf{1}) & $0.3500$ (5) & $0.5000$ (\textbf{2}) \\
+    \textbf{Mobile 4} & $\mathbf{275}$ & $\mathbf{32}$ & $\mathbf{8}$ & $\mathbf{4}$ & $\mathbf{0.2625}$ & $\mathbf{0.0000}$ & $\mathbf{0.2000}$ & $\mathbf{0.0500}$ & $0.5125$ (2) & $\mathbf{0.2625}$ (\textbf{1}) & $\mathbf{0.2813}$ (\textbf{1}) \\
+    Mobile 5 & $225$ & $16$ & $16$ & $2$ & $0.0875$ & $0.3000$ & $0.0000$ & $0.1500$ & $0.5375$ (3) & $0.3000$ (2) & $0.5580$ (3) \\
+    \midrule
+    \textbf{Best ($x_j^+$)}  & $200$ & $32$ & $16$ & $5$ & \multicolumn{7}{l}{\textbf{Best Utility \& Regret:} $S^* = \mathbf{0.4000}$ (Mobile 3), \quad $R^* = \mathbf{0.2625}$ (Mobile 4)} \\
+    \textbf{Worst ($x_j^-$)} & $300$ & $16$ & $8$  & $2$ & \multicolumn{7}{l}{\textbf{Worst Utility \& Regret:} $S^- = \mathbf{0.6000}$ (Mobile 2), \quad $R^- = \mathbf{0.3500}$ (Mobile 3)} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Verification of Compromise Conditions (5-Alternative Worked Example):}
+From Table 28, the alternatives ranked by ascending $Q_i$ are:
+\[
+  \begin{aligned}
+    A^{(1)} &= \text{Mobile 4 } (Q_4 = 0.2813), &
+    A^{(2)} &= \text{Mobile 3 } (Q_3 = 0.5000), &
+    A^{(3)} &= \text{Mobile 5 } (Q_5 = 0.5580), \\
+    A^{(4)} &= \text{Mobile 1 } (Q_1 = 0.6518), &
+    A^{(5)} &= \text{Mobile 2 } (Q_2 = 0.7143). & &
+  \end{aligned}
+\]
+\begin{enumerate}
+  \item \textbf{Check Condition 1 (Acceptable Advantage):}
+  With $m = 5$ alternatives, the required threshold is:
+  \[
+    DQ = \frac{1}{m - 1} = \frac{1}{5 - 1} = 0.25
+  \]
+  Comparing the first-ranked ($A^{(1)} = \text{Mobile 4}$) and second-ranked ($A^{(2)} = \text{Mobile 3}$) alternatives:
+  \[
+    Q\bigl(A^{(2)}\bigr) - Q\bigl(A^{(1)}\bigr) = 0.5000 - 0.2813 = 0.2187 < 0.25
+  \]
+  Therefore, \textbf{Condition 1 is NOT fulfilled}.
+  \item \textbf{Check Condition 2 (Acceptable Stability in Decision Making):}
+  The top-ranked alternative by $Q_i$ (\textbf{Mobile 4}) is also ranked \textbf{1st by $R_i$} ($R_4 = 0.2625 = R^*$). Therefore, \textbf{Condition 2 IS satisfied}.
+  \item \textbf{Form the Compromise Group:}
+  Because Condition 1 is not satisfied, we include all top alternatives $A^{(1)}, A^{(2)}, \dots, A^{(M)}$ for which $Q(A^{(M)}) - Q(A^{(1)}) < DQ = 0.25$:
+  \begin{itemize}
+    \item For $A^{(2)}$ (\textbf{Mobile 3}): $Q_3 - Q_4 = 0.5000 - 0.2813 = 0.2187 < 0.25 \implies \textbf{Included}$.
+    \item For $A^{(3)}$ (\textbf{Mobile 5}): $Q_5 - Q_4 = 0.5580 - 0.2813 = 0.2767 \ge 0.25 \implies \textbf{Excluded}$.
+  \end{itemize}
+  \textbf{Final Compromise Conclusion:} The proposed compromise group consists of \textbf{Mobile 4} and \textbf{Mobile 3}.
+\end{enumerate}
+
+\subsection{Advantages and Limitations}
+
+
+\paragraph{Advantages:}
+\begin{itemize}
+  \item \textbf{Balances Group Utility and Individual Regret:} Unlike purely additive methods (or TOPSIS, where high performance on several criteria can mask a severe flaw on one criterion), VIKOR explicitly penalizes the worst single-criterion shortfall via $R_i$.
+  \item \textbf{Built-in Stability and Advantage Verification:} Provides formal mathematical checks (Condition 1 with threshold $DQ = \frac{1}{m-1}$ and Condition 2) rather than blindly trusting tiny differences in final scores.
+  \item \textbf{Proposes a Compromise Group When Needed:} Honestly identifies when the top two or more alternatives are too close to call ($Q(A^{(M)}) - Q(A^{(1)}) < DQ$), giving decision-makers a defensible shortlist.
+  \item \textbf{Easy Software Automation:} Requires only linear normalization and row sums or maxima, so it can be implemented in spreadsheets or short scripts using the decision matrix $X$, weights $W$, and criterion directions.
+\end{itemize}
+
+\paragraph{Limitations:}
+\begin{itemize}
+  \item \textbf{Division-by-Zero Risk When Extremes Coincide:} If all alternatives have identical $S_i$ values ($S^- = S^*$) or identical $R_i$ values ($R^- = R^*$), the denominator in the $Q_i$ formula becomes zero and requires special handling.
+  \item \textbf{Sensitivity to Outliers in Linear Normalization:} Because VIKOR normalizes by the range $(x_j^+ - x_j^-)$, a single extreme outlier alternative can compress the normalized differences among all remaining alternatives.
+  \item \textbf{Requires External Weights and Parameter $\nu$:} The decision-maker must supply the criterion weights $w_j$ and choose the strategy weight $\nu$ (though $\nu = 0.5$ is the standard consensus choice).
+\end{itemize}
+
+\subsection{Key Takeaways}
+
+\begin{tcolorbox}
+\textbf{\color{primary}Key Takeaways: VIKOR Method}
+\begin{itemize}
+  \item \textbf{Core Principle:} VIKOR seeks a \textit{compromise solution} (agreement by mutual concession) that simultaneously minimizes overall group shortfall ($S_i$, \textbf{Utility Measure}) and the worst single-criterion disappointment ($R_i$, \textbf{Individual Regret}).
+  \item \textbf{Linear Range Normalization:} Each cell's weighted distance from the best value is $w_j \dfrac{x_j^+ - x_{ij}}{x_j^+ - x_j^-}$; the row \textbf{sum} gives $S_i$ and the row \textbf{maximum} gives $R_i$.
+  \item \textbf{Lower Score Is Better:} Combine $S_i$ and $R_i$ into $Q_i = \nu \dfrac{S_i - S^*}{S^- - S^^*} + (1 - \nu)\dfrac{R_i - R^*}{R^- - R^*}$ (typically with $\nu = 0.5$). \textbf{Rank $1$ goes to the minimum $Q_i$ value.}
+  \item \textbf{Always Check Both Conditions:} Before declaring $A^{(1)}$ the sole winner, verify \textbf{Condition 1} ($Q(A^{(2)}) - Q(A^{(1)}) \ge DQ = \frac{1}{m-1}$) and \textbf{Condition 2} ($A^{(1)}$ is also Rank $1$ in $S_i$ or $R_i$); if Condition 1 fails, report the \textbf{compromise group} $\{A^{(1)}, \dots, A^{(M)}\}$ within $DQ$.
+\end{itemize}
+\end{tcolorbox}
+
+\newpage
+
+\end{document}
