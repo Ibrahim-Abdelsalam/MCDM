@@ -51,8 +51,8 @@ class AHPGenerator:
         w = w / np.sum(w)
         
         # Consistency Index and Ratio
-        ci = (lambda_max - n) / (n - 1)
-        ri = config.SAATY_RI.get(n, 1.45) # 1.45 is for n=9
+        ci = (lambda_max - n) / (n - 1) if n > 1 else 0.0
+        ri = config.SAATY_RI.get(n, 1.49 if n > 10 else 1.45)
         cr = ci / ri if ri > 0 else 0.0
         
         return w, lambda_max, ci, cr
