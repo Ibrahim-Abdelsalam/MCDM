@@ -210,6 +210,8 @@ CR_BANDS: dict[str, tuple[float, float]] = {
     "strongly_inconsistent":   (0.20, 1.00),
 }
 
+# Target distribution of consistency bands during repair.
+# The generator's CR bands are applied to the internal defuzzified matrix, which is not reciprocal; exported CR values are systematically lower, mainly because of that non-reciprocity.
 DEFAULT_CR_DISTRIBUTION: dict[str, float] = {
     "highly_consistent":       0.80,
     "acceptable":              0.20,
@@ -1104,10 +1106,10 @@ PLATFORM_NOTES: list[str] = [
     "Ratings: raw_value is on a 1-10 scale. Use the Criteria sheet for direction (benefit/cost) and qualification gate. normalized = (raw-1)/9 for benefit, (10-raw)/9 for cost.",
     "Qualification: one row per entity-year; an entity-year is disqualified if any gated criterion has raw < 4.0.",
     "AHP_Pairwise: upper triangle only, in the criterion order of each matrix. Rebuild with a_ji = 1/a_ij and a_ii = 1.",
-    "AHP_Weights and AHP_Consistency are reference values computed from the matrices (principal eigenvector); the platform should recompute them.",
+    "AHP_Weights, AHP_Consistency, and AHP_Pairwise are all derived from the same exported crisp matrix (principal eigenvector). The platform computes weights dynamically from pairwise data.",
     "Expert lookup: join expert_id to Experts for industry, role, entity_type.",
     "ML: split train/test by entity_id (GroupKFold). Years are near-copies of each other (autocorrelation ~0.99), so random row splits leak.",
-    "ML: industry and company_size strongly drive ratings; report results per industry or include them deliberately as features.",
+    "ML: industry strongly drives ratings; report results per industry or include it deliberately as a feature. Company size is not included in this file.",
     "Latent generator variables and expert noise are NOT in this file; see the docs file. Never use them as features.",
     "AHP_Pairwise_Fuzzy: same comparisons as AHP_Pairwise, stored as triangular fuzzy numbers (l, m, u). m equals the stated crisp value; l and u widen when the expert is less sure (confidence column). Lower triangle: (1/u, 1/m, 1/l).",
     "Fuzzy_Rules: how confidence maps to the width of the range. Confidence was GENERATED (synthetic): experts with less experience and higher noise are more often Medium/Low. In production it would come from the expert (e.g. a confidence selector next to each comparison).",
@@ -1128,10 +1130,12 @@ REMOVED_COLUMNS_AUDIT: list[dict[str, str]] = [
     {"sheet": "Buyers", "column_or_rows": "entity_type", "reason": "Constant (always \"buyer\"); the entity_id prefix already says it."},
     {"sheet": "Suppliers", "column_or_rows": "region", "reason": "Fully determined by country."},
     {"sheet": "Buyers", "column_or_rows": "region", "reason": "Fully determined by country."},
-    {"sheet": "Suppliers", "column_or_rows": "annual_revenue_band", "reason": "Same information as company_size (size band maps 1:1 to revenue band; employees are a size proxy). company_size kept."},
-    {"sheet": "Suppliers", "column_or_rows": "employee_count", "reason": "Same information as company_size (size band maps 1:1 to revenue band; employees are a size proxy). company_size kept."},
-    {"sheet": "Buyers", "column_or_rows": "annual_revenue_band", "reason": "Same information as company_size (size band maps 1:1 to revenue band; employees are a size proxy). company_size kept."},
-    {"sheet": "Buyers", "column_or_rows": "employee_count", "reason": "Same information as company_size (size band maps 1:1 to revenue band; employees are a size proxy). company_size kept."},
+    {"sheet": "Suppliers", "column_or_rows": "company_size", "reason": "Hidden generator variable (it shifts the latent factors and the matching). Removed from the public sheet; keep out of every ML feature set."},
+    {"sheet": "Buyers", "column_or_rows": "company_size", "reason": "Hidden generator variable (it shifts the latent factors and the matching). Removed from the public sheet; keep out of every ML feature set."},
+    {"sheet": "Suppliers", "column_or_rows": "annual_revenue_band", "reason": "Size-related (size band maps 1:1 to revenue band; employees are a size proxy). Removed together with company_size."},
+    {"sheet": "Suppliers", "column_or_rows": "employee_count", "reason": "Size-related (size band maps 1:1 to revenue band; employees are a size proxy). Removed together with company_size."},
+    {"sheet": "Buyers", "column_or_rows": "annual_revenue_band", "reason": "Size-related (size band maps 1:1 to revenue band; employees are a size proxy). Removed together with company_size."},
+    {"sheet": "Buyers", "column_or_rows": "employee_count", "reason": "Size-related (size band maps 1:1 to revenue band; employees are a size proxy). Removed together with company_size."},
     {"sheet": "Suppliers", "column_or_rows": "years_in_operation", "reason": "Equals 2018 - creation_year (stale reference year). creation_year kept."},
     {"sheet": "Buyers", "column_or_rows": "years_in_operation", "reason": "Equals 2018 - creation_year (stale reference year). creation_year kept."},
     {"sheet": "Supplier_Ratings", "column_or_rows": "rating_scale", "reason": "Constant (\"1-10\")."},

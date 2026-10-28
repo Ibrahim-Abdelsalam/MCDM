@@ -57,10 +57,11 @@ def test_suppliers_buyers_slim_schema(generated_platform_data):
     buy_df = generated_platform_data["Buyers"]
     
     expected_cols = [
-        "entity_id", "industry", "country", "company_size", "strategic_segment",
+        "entity_id", "industry", "country", "strategic_segment",
         "risk_segment", "creation_year", "active_status", "deactivation_year"
     ]
     assert list(sup_df.columns) == expected_cols
+    assert "company_size" not in sup_df.columns
     assert "operational_capability" not in sup_df.columns
     assert "financial_health" not in sup_df.columns
     assert "company_name" not in sup_df.columns
@@ -125,3 +126,40 @@ def test_qualification_sheet_denormalized(generated_platform_data):
     assert qual_df["is_qualified"].isin([True, False]).all()
     # No duplicate (entity_id, year)
     assert not qual_df.duplicated(subset=["entity_id", "year"]).any()
+
+
+def test_ahp_pairwise_weights_and_consistency_alignment(generated_platform_data):
+    """Ensure AHP_Weights, AHP_Consistency, and AHP_Pairwise derive from the same exported matrix."""
+    pairwise_df = generated_platform_data["AHP_Pairwise"]
+    weights_df = generated_platform_data["AHP_Weights"]
+    consistency_df = generated_platform_data["AHP_Consistency"]
+    groups = weights_df[["expert_id", "year"]].drop_duplicates().values
+    for expert_id, year in groups:
+        w_sub = weights_df[(weights_df["expert_id"] == expert_id) & (weights_df["year"] == year)]
+        c_sub = consistency_df[(consistency_df["expert_id"] == expert_id) & (consistency_df["year"] == year)].iloc[0]
+        p_sub = pairwise_df[(pairwise_df["expert_id"] == expert_id) & (pairwise_df["year"] == year)]
+        criteria_order = list(w_sub["criterion"].values)
+        n = len(criteria_order)
+        c_idx = {c: i for i, c in enumerate(criteria_order)}
+        matrix = np.ones((n, n), dtype=float)
+        for _, row in p_sub.iterrows():
+            i = c_idx[row["criterion_i"]]
+            j = c_idx[row["criterion_j"]]
+            v = float(row["comparison_value"])
+            matrix[i, j] = v
+            matrix[j, i] = 1.0 / v
+        eigenvalues, eigenvectors = np.linalg.eig(matrix)
+        max_idx = np.argmax(np.real(eigenvalues))
+        l_max = float(np.real(eigenvalues[max_idx]))
+        w_eig = np.real(eigenvectors[:, max_idx])
+        if np.sum(w_eig) < 0:
+            w_eig = -w_eig
+        w_eig = w_eig / np.sum(w_eig)
+        ci = max(0.0, float((l_max - n) / (n - 1)))
+        ri = config.SAATY_RI.get(n, 1.45)
+        cr = max(0.0, float(ci / ri)) if ri > 0 else 0.0
+        np.testing.assert_allclose(w_sub["ahp_weight"].values.astype(float), w_eig, atol=1e-9)
+        assert c_sub["lambda_max"] == pytest.approx(round(l_max, 4), abs=5e-5)
+        assert c_sub["CI"] == pytest.approx(round(ci, 4), abs=5e-5)
+        assert c_sub["CR"] == pytest.approx(round(cr, 4), abs=5e-5)
+
