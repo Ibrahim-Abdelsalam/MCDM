@@ -1,4 +1,10 @@
-"""Fuzzy AHP (FAHP) MCDM solver."""
+"""
+Fuzzy AHP (FAHP) and Crisp AHP MCDM solver.
+Note on Weighting & Scoring Method:
+- Weight derivation (derive_weights): Crisp mode (input has 'comparison_value'): criteria weights via the classical crisp Geometric Mean (logarithmic least squares) method. Fuzzy mode (input has 'l','m','u' or 'lower','middle','upper'): criteria weights via Buckley's Fuzzy AHP Geometric Mean method.
+- Alternative scoring (solve): Simple Additive Weighting (SAW) / rating-scale AHP over min-max normalized performance scores, weighted by the provided priority vector (crisp GM weights when fed from crisp pairwise comparisons, or Buckley weights when fed from fuzzy comparisons).
+- Consistency & Reference Metrics (in AHPGenerator): lambda_max, CI, CR and generator reference weights are computed via the Principal Eigenvector method (np.linalg.eig), not geometric mean.
+"""
 
 from __future__ import annotations
 

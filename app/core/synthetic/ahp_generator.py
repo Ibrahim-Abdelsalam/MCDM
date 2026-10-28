@@ -36,7 +36,12 @@ class AHPGenerator:
                 return (1.0/float(k+1), 1.0/float(k), 1.0/float(k-1))
 
     def _compute_ahp_metrics(self, matrix: np.ndarray) -> tuple[np.ndarray, float, float, float]:
-        """Calculates principal eigenvector, lambda_max, CI, and CR."""
+        """
+        Calculates principal eigenvector, lambda_max, CI, and CR.
+        Note on AHP Methods:
+        - Consistency metrics (lambda_max, CI, CR) and reference weights generated here are computed strictly via the Principal Eigenvector method (np.linalg.eig).
+        - Downstream platform alternative scoring in AHPSolver.solve() uses criteria weights derived via AHPSolver.derive_weights(): if crisp pairwise comparisons are input, crisp Geometric Mean (logarithmic least squares); if fuzzy TFN comparisons are input, Buckley's Fuzzy Geometric Mean with defuzzification. These weights then feed a weighted sum over min-max normalized performance ratings.
+        """
         n = matrix.shape[0]
         
         # Perron-Frobenius theorem guarantees unique positive principal eigenvector
@@ -51,16 +56,17 @@ class AHPGenerator:
         w = w / np.sum(w)
         
         # Consistency Index and Ratio
-        ci = (lambda_max - n) / (n - 1)
-        ri = config.SAATY_RI.get(n, 1.45) # 1.45 is for n=9
-        cr = ci / ri if ri > 0 else 0.0
+        ci = max(0.0, float((lambda_max - n) / (n - 1)))
+        ri = config.SAATY_RI.get(n, 1.45)
+        cr = max(0.0, float(ci / ri)) if ri > 0 else 0.0
         
         return w, lambda_max, ci, cr
 
     def _generate_pairwise_matrix(self, priority_vector: np.ndarray, target_cr_min: float, target_cr_max: float) -> dict:
         """
-        Generates a reciprocal TFN matrix from a priority vector, adding noise 
-        until the CR falls strictly within [target_cr_min, target_cr_max].
+        Generates a reciprocal TFN matrix from a priority vector, adding noise until the CR of the internal defuzzified matrix (matrix_defuzz) falls within [target_cr_min, target_cr_max].
+        Note:
+        The generator's CR bands are applied to the internal defuzzified matrix, which is not reciprocal; exported CR values are systematically lower, mainly because of that non-reciprocity.
         """
         n = len(priority_vector)
         base_matrix = np.outer(priority_vector, 1.0 / priority_vector)
@@ -389,32 +395,15 @@ class AHPGenerator:
                 ahp_result = self._generate_pairwise_matrix(ideal_array, min_cr, max_cr)
                 matrix_tfn = ahp_result["matrix_tfn"]
                 matrix_defuzz = ahp_result["matrix_defuzz"]
-                w, l_max, ci, cr = self._compute_ahp_metrics(matrix_defuzz)
                 
-                ahp_consistency.append({
-                    "expert_id": expert_id,
-                    "scenario_id": scenario_id,
-                    "year": year,
-                    "lambda_max": round(l_max, 4),
-                    "CI": round(ci, 4),
-                    "RI": config.SAATY_RI.get(len(criteria_names), 1.45),
-                    "CR": round(cr, 4)
-                })
-                
-                for i, crit in enumerate(criteria_names):
-                    ahp_weights.append({
-                        "expert_id": expert_id,
-                        "scenario_id": scenario_id,
-                        "year": year,
-                        "criterion": crit,
-                        "ahp_weight": float(w[i])
-                    })
-                    
                 n = len(criteria_names)
+                matrix_crisp = np.ones((n, n), dtype=float)
                 for i in range(n):
                     for j in range(i + 1, n):
                         _, m_tfn, _ = matrix_tfn[i][j]
                         comp_val = round(m_tfn, 4) if m_tfn < 1.0 else int(round(m_tfn))
+                        matrix_crisp[i, j] = comp_val
+                        matrix_crisp[j, i] = 1.0 / comp_val
                         
                         ahp_pairwise.append({
                             "expert_id": expert_id,
@@ -444,6 +433,27 @@ class AHPGenerator:
                             "m": m_fuzz,
                             "u": u_fuzz
                         })
+                        
+                w_crisp, l_max_crisp, ci_crisp, cr_crisp = self._compute_ahp_metrics(matrix_crisp)
+                
+                ahp_consistency.append({
+                    "expert_id": expert_id,
+                    "scenario_id": scenario_id,
+                    "year": year,
+                    "lambda_max": round(l_max_crisp, 4),
+                    "CI": round(ci_crisp, 4),
+                    "RI": config.SAATY_RI.get(n, 1.45),
+                    "CR": round(cr_crisp, 4)
+                })
+                
+                for i, crit in enumerate(criteria_names):
+                    ahp_weights.append({
+                        "expert_id": expert_id,
+                        "scenario_id": scenario_id,
+                        "year": year,
+                        "criterion": crit,
+                        "ahp_weight": float(w_crisp[i])
+                    })
                         
         fuzzy_rules_df = pd.DataFrame(config.FUZZY_CONFIDENCE_RULES)
         

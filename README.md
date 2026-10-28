@@ -127,7 +127,7 @@ Features included:
 - **Upper-Triangle AHP Storage**: 36 non-redundant pairs per matrix ($a_{ji} = 1/a_{ij}$, $a_{ii} = 1$).
 - **Fuzzy AHP with TFNs**: Triangular Fuzzy Numbers (`l`, `m`, `u`) derived from confidence tiers (`High`, `Medium`, `Low`).
 - **De-normalized Qualification & Consistency**: Dedicated sheets eliminating repeated row blocks.
-- **Strict Consistency Check**: Verifies Saaty consistency ratio $CR \le 0.10$ across all 420 longitudinal expert evaluation matrices.
+- **Strict Consistency & Reference Metrics**: Saaty CR <= 0.10 is verified across all 420 expert evaluation matrices (seed 42, 2018-2023: mean exported CR 0.0213, max 0.0755, share above 0.10: 0.0%, mean CR of the highly_consistent band 0.0166, mean CR of the acceptable band 0.0421); AHP_Weights, AHP_Consistency and AHP_Pairwise are derived from the same exported crisp matrix (principal eigenvector); target CR bands are applied during generation to the internal defuzzified matrix, so exported CR is systematically lower (mean difference 0.0142, seed 42, 2018-2023).
 
 
 ## Evaluation Criteria

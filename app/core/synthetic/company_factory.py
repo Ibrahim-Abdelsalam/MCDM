@@ -147,7 +147,7 @@ class CompanyFactory:
         and redundant firmographic columns.
         """
         slim_cols = [
-            "entity_id", "industry", "country", "company_size",
+            "entity_id", "industry", "country",
             "strategic_segment", "risk_segment", "creation_year",
             "active_status", "deactivation_year"
         ]
