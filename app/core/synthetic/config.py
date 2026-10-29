@@ -2,7 +2,7 @@
 Master configuration for the synthetic data generation platform.
 
 Every generator module imports its parameters from this single file.
-Organised in 11 sections – each clearly delimited.
+Organised in 14 sections – each clearly delimited.
 
 Changing a value here propagates through the entire pipeline.
 """
@@ -210,16 +210,19 @@ CR_BANDS: dict[str, tuple[float, float]] = {
     "strongly_inconsistent":   (0.20, 1.00),
 }
 
-# Target distribution of consistency bands during repair.
-# The generator's CR bands are applied to the internal defuzzified matrix, which is not reciprocal; exported CR values are systematically lower, mainly because of that non-reciprocity.
+# Target band drawn per matrix; the initial crisp matrix is generated aimed at it.
+# Matrices that start above CR_THRESHOLD are repaired step by step.
 DEFAULT_CR_DISTRIBUTION: dict[str, float] = {
     "highly_consistent":       0.80,
-    "acceptable":              0.20,
-    "moderately_inconsistent": 0.00,
+    "acceptable":              0.15,
+    "moderately_inconsistent": 0.05,
     "strongly_inconsistent":   0.00,
 }
 
-MAX_REPAIR_ITERATIONS: int = 50
+# Attempts to hit the target band when generating the initial matrix
+MAX_BAND_ATTEMPTS: int = 60
+# Safety cap on single-step repairs
+MAX_REPAIR_ITERATIONS: int = 200
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -1028,151 +1031,83 @@ COMPANY_NAME_LEGAL_FORMS: list[str] = [
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# SECTION 13 · FUZZY AHP & SLIM PLATFORM METADATA SPECIFICATIONS
+# SECTION 13 · EVENT → CRITERION MAP
+#
+# The event type is drawn first; the affected criterion is then drawn only from
+# the criteria that event type can plausibly hit.
 # ═══════════════════════════════════════════════════════════════════════════════
 
-FUZZY_CONFIDENCE_RULES: list[dict[str, object]] = [
-    {
-        "confidence": "High",
-        "half_width_on_saaty_scale": 0.5,
-        "meaning": "Expert is sure: narrow range around the stated value",
-        "example_for_stated_value_3": "(2.5, 3, 3.5)",
-        "rule": "l = max(1, k - w), u = min(9, k + w) for k >= 1 (k = stated value, or its inverse for k < 1, then re-inverted); for k = 1: (1/(1+w), 1, 1+w)",
-    },
-    {
-        "confidence": "Medium",
-        "half_width_on_saaty_scale": 1.0,
-        "meaning": "Expert is fairly sure",
-        "example_for_stated_value_3": "(2, 3, 4)",
-        "rule": "l = max(1, k - w), u = min(9, k + w) for k >= 1 (k = stated value, or its inverse for k < 1, then re-inverted); for k = 1: (1/(1+w), 1, 1+w)",
-    },
-    {
-        "confidence": "Low",
-        "half_width_on_saaty_scale": 2.0,
-        "meaning": "Expert is unsure or gave a rough judgment: wide range",
-        "example_for_stated_value_3": "(1, 3, 5)",
-        "rule": "l = max(1, k - w), u = min(9, k + w) for k >= 1 (k = stated value, or its inverse for k < 1, then re-inverted); for k = 1: (1/(1+w), 1, 1+w)",
-    },
+SUPPLIER_EVENT_CRITERIA: dict[str, list[str]] = {
+    "quality_incident":   ["Quality Performance", "Compliance and Sustainability",
+                           "Technical Capability / Process Capability"],
+    "financial_downturn": ["Financial Stability", "Cost / Price Competitiveness", "Flexibility"],
+    "supply_disruption":  ["Delivery Performance", "Flexibility", "Cost / Price Competitiveness"],
+    "regulatory_penalty": ["Compliance and Sustainability", "Financial Stability"],
+    "market_expansion":   ["Experience and Track Record", "Financial Stability", "Flexibility",
+                           "Cost / Price Competitiveness"],
+    "technology_upgrade": ["Technical Capability / Process Capability", "Quality Performance",
+                           "Systems Integration"],
+    "capacity_expansion": ["Flexibility", "Delivery Performance", "Cost / Price Competitiveness"],
+    "new_certification":  ["Quality Performance", "Compliance and Sustainability"],
+    "merger_acquisition": ["Financial Stability", "Experience and Track Record", "Systems Integration",
+                           "Cost / Price Competitiveness"],
+    "management_change":  ["Flexibility", "Compliance and Sustainability", "Systems Integration"],
+}
+
+BUYER_EVENT_CRITERIA: dict[str, list[str]] = {
+    "quality_incident":   ["Compliance & Regulatory Standards", "Market Reputation & Brand Impact"],
+    "financial_downturn": ["Payment Performance", "Order Volume & Growth Potential"],
+    "supply_disruption":  ["Demand Stability & Predictability", "Order Volume & Growth Potential",
+                           "Responsiveness & Collaboration"],
+    "regulatory_penalty": ["Financial Stability & Creditworthiness", "Market Reputation & Brand Impact"],
+    "market_expansion":   ["Order Volume & Growth Potential", "Long-Term Strategic Value",
+                           "Market Reputation & Brand Impact"],
+    "technology_upgrade": ["Technical Sophistication (Systems)", "Responsiveness & Collaboration"],
+    "capacity_expansion": ["Order Volume & Growth Potential", "Demand Stability & Predictability",
+                           "Long-Term Strategic Value"],
+    "new_certification":  ["Compliance & Regulatory Standards", "Technical Sophistication (Systems)"],
+    "merger_acquisition": ["Financial Stability & Creditworthiness", "Long-Term Strategic Value",
+                           "Market Reputation & Brand Impact", "Technical Sophistication (Systems)"],
+    "management_change":  ["Long-Term Strategic Value", "Responsiveness & Collaboration"],
+}
+
+# Largest allowed year-over-year change of a yearly rating (raw points)
+MAX_YOY_RATING_CHANGE: float = 3.0
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# SECTION 14 · PLATFORM WORKBOOK LAYOUT
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Per-expert multiplier on the log-normal judgment noise of the AHP matrices
+JUDGMENT_NOISE_RANGE: tuple[float, float] = (0.30, 0.90)
+
+# Relationship start years: share that starts in the first year; the rest is spread evenly
+FIRST_YEAR_START_SHARE: float = 0.35
+MIN_RELATIONSHIP_DAYS: int = 120
+
+PLATFORM_SHEETS: list[str] = [
+    "Metadata", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Events_Log",
+    "Direct_Weights", "AHP_Pairwise", "AHP_Weights", "Relationships",
+    "Supplier_Business_Vars", "Buyer_Business_Vars", "Experts", "Weights_Comparison",
+    "Validation", "Change_Log",
 ]
 
-def compute_fuzzy_tfn(k: float, confidence: str) -> tuple[float, float, float]:
-    """
-    Compute Triangular Fuzzy Number (l, m, u) for a crisp Saaty comparison value.
-    Supports k >= 1 and reciprocal values k < 1.
-    """
-    w = 0.5 if confidence == "High" else (1.0 if confidence == "Medium" else 2.0)
-    if abs(k - 1.0) < 1e-6:
-        l = round(1.0 / (1.0 + w), 4)
-        m = 1.0
-        u = round(1.0 + w, 4)
-        return l, m, u
-    elif k > 1.0:
-        l = round(max(1.0, k - w), 4)
-        m = round(float(k), 4)
-        u = round(min(9.0, k + w), 4)
-        return l, m, u
-    else:
-        inv_k = round(1.0 / k)
-        l_inv = max(1.0, inv_k - w)
-        u_inv = min(9.0, inv_k + w)
-        l = round(1.0 / u_inv, 4)
-        m = round(float(k), 4)
-        u = round(1.0 / l_inv, 4)
-        return l, m, u
-
-CRITERIA_METADATA: list[dict[str, str]] = [
-    {"entity_type": "supplier", "criterion": "Compliance and Sustainability", "direction": "benefit (higher raw is better)", "qualification_gate": "yes (fail if raw < 4.0)"},
-    {"entity_type": "supplier", "criterion": "Cost / Price Competitiveness", "direction": "cost (lower raw is better)", "qualification_gate": "no"},
-    {"entity_type": "supplier", "criterion": "Delivery Performance", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "supplier", "criterion": "Experience and Track Record", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "supplier", "criterion": "Financial Stability", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "supplier", "criterion": "Flexibility", "direction": "benefit (higher raw is better)", "qualification_gate": "yes (fail if raw < 4.0)"},
-    {"entity_type": "supplier", "criterion": "Quality Performance", "direction": "benefit (higher raw is better)", "qualification_gate": "yes (fail if raw < 4.0)"},
-    {"entity_type": "supplier", "criterion": "Systems Integration", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "supplier", "criterion": "Technical Capability / Process Capability", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "buyer", "criterion": "Compliance & Regulatory Standards", "direction": "benefit (higher raw is better)", "qualification_gate": "yes (fail if raw < 4.0)"},
-    {"entity_type": "buyer", "criterion": "Demand Stability & Predictability", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "buyer", "criterion": "Financial Stability & Creditworthiness", "direction": "benefit (higher raw is better)", "qualification_gate": "yes (fail if raw < 4.0)"},
-    {"entity_type": "buyer", "criterion": "Long-Term Strategic Value", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "buyer", "criterion": "Market Reputation & Brand Impact", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "buyer", "criterion": "Order Volume & Growth Potential", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "buyer", "criterion": "Payment Performance", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "buyer", "criterion": "Responsiveness & Collaboration", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-    {"entity_type": "buyer", "criterion": "Technical Sophistication (Systems)", "direction": "benefit (higher raw is better)", "qualification_gate": "no"},
-]
-
-PLATFORM_NOTES: list[str] = [
-    "Inputs only: no TOPSIS/VIKOR/Fuzzy AHP outputs. The platform computes them; generate ML labels by running the platform on this data.",
-    "Ratings: raw_value is on a 1-10 scale. Use the Criteria sheet for direction (benefit/cost) and qualification gate. normalized = (raw-1)/9 for benefit, (10-raw)/9 for cost.",
-    "Qualification: one row per entity-year; an entity-year is disqualified if any gated criterion has raw < 4.0.",
-    "AHP_Pairwise: upper triangle only, in the criterion order of each matrix. Rebuild with a_ji = 1/a_ij and a_ii = 1.",
-    "AHP_Weights, AHP_Consistency, and AHP_Pairwise are all derived from the same exported crisp matrix (principal eigenvector). The platform computes weights dynamically from pairwise data.",
-    "Expert lookup: join expert_id to Experts for industry, role, entity_type.",
-    "ML: split train/test by entity_id (GroupKFold). Years are near-copies of each other (autocorrelation ~0.99), so random row splits leak.",
-    "ML: industry strongly drives ratings; report results per industry or include it deliberately as a feature. Company size is not included in this file.",
-    "Latent generator variables and expert noise are NOT in this file; see the docs file. Never use them as features.",
-    "AHP_Pairwise_Fuzzy: same comparisons as AHP_Pairwise, stored as triangular fuzzy numbers (l, m, u). m equals the stated crisp value; l and u widen when the expert is less sure (confidence column). Lower triangle: (1/u, 1/m, 1/l).",
-    "Fuzzy_Rules: how confidence maps to the width of the range. Confidence was GENERATED (synthetic): experts with less experience and higher noise are more often Medium/Low. In production it would come from the expert (e.g. a confidence selector next to each comparison).",
-]
-
-REMOVED_COLUMNS_AUDIT: list[dict[str, str]] = [
-    {"sheet": "Suppliers", "column_or_rows": "operational_capability", "reason": "Hidden generator variable (latent). The platform will never know it; keep out of every ML feature set."},
-    {"sheet": "Suppliers", "column_or_rows": "business_maturity", "reason": "Hidden generator variable (latent). The platform will never know it; keep out of every ML feature set."},
-    {"sheet": "Suppliers", "column_or_rows": "compliance_posture", "reason": "Hidden generator variable (latent). The platform will never know it; keep out of every ML feature set."},
-    {"sheet": "Suppliers", "column_or_rows": "commercial_competitiveness", "reason": "Hidden generator variable (latent). The platform will never know it; keep out of every ML feature set."},
-    {"sheet": "Buyers", "column_or_rows": "financial_health", "reason": "Hidden generator variable (latent). The platform will never know it; keep out of every ML feature set."},
-    {"sheet": "Buyers", "column_or_rows": "operational_maturity", "reason": "Hidden generator variable (latent). The platform will never know it; keep out of every ML feature set."},
-    {"sheet": "Buyers", "column_or_rows": "strategic_positioning", "reason": "Hidden generator variable (latent). The platform will never know it; keep out of every ML feature set."},
-    {"sheet": "Buyers", "column_or_rows": "compliance_culture", "reason": "Hidden generator variable (latent). The platform will never know it; keep out of every ML feature set."},
-    {"sheet": "Suppliers", "column_or_rows": "company_name", "reason": "Free-text label, no analytical value."},
-    {"sheet": "Buyers", "column_or_rows": "company_name", "reason": "Free-text label, no analytical value."},
-    {"sheet": "Suppliers", "column_or_rows": "entity_type", "reason": "Constant (always \"supplier\"); the entity_id prefix already says it."},
-    {"sheet": "Buyers", "column_or_rows": "entity_type", "reason": "Constant (always \"buyer\"); the entity_id prefix already says it."},
-    {"sheet": "Suppliers", "column_or_rows": "region", "reason": "Fully determined by country."},
-    {"sheet": "Buyers", "column_or_rows": "region", "reason": "Fully determined by country."},
-    {"sheet": "Suppliers", "column_or_rows": "company_size", "reason": "Hidden generator variable (it shifts the latent factors and the matching). Removed from the public sheet; keep out of every ML feature set."},
-    {"sheet": "Buyers", "column_or_rows": "company_size", "reason": "Hidden generator variable (it shifts the latent factors and the matching). Removed from the public sheet; keep out of every ML feature set."},
-    {"sheet": "Suppliers", "column_or_rows": "annual_revenue_band", "reason": "Size-related (size band maps 1:1 to revenue band; employees are a size proxy). Removed together with company_size."},
-    {"sheet": "Suppliers", "column_or_rows": "employee_count", "reason": "Size-related (size band maps 1:1 to revenue band; employees are a size proxy). Removed together with company_size."},
-    {"sheet": "Buyers", "column_or_rows": "annual_revenue_band", "reason": "Size-related (size band maps 1:1 to revenue band; employees are a size proxy). Removed together with company_size."},
-    {"sheet": "Buyers", "column_or_rows": "employee_count", "reason": "Size-related (size band maps 1:1 to revenue band; employees are a size proxy). Removed together with company_size."},
-    {"sheet": "Suppliers", "column_or_rows": "years_in_operation", "reason": "Equals 2018 - creation_year (stale reference year). creation_year kept."},
-    {"sheet": "Buyers", "column_or_rows": "years_in_operation", "reason": "Equals 2018 - creation_year (stale reference year). creation_year kept."},
-    {"sheet": "Supplier_Ratings", "column_or_rows": "rating_scale", "reason": "Constant (\"1-10\")."},
-    {"sheet": "Supplier_Ratings", "column_or_rows": "normalized_rating", "reason": "Exact linear function of raw_value (cost criteria inverted); recompute in the system using the Criteria sheet direction."},
-    {"sheet": "Supplier_Ratings", "column_or_rows": "data_source", "reason": "No effect on ratings (mean rating is the same across all sources), so it adds nothing."},
-    {"sheet": "Supplier_Ratings", "column_or_rows": "is_qualified", "reason": "Repeated on all 9 criterion rows; moved to the Qualification sheet (one row per entity-year)."},
-    {"sheet": "Buyer_Ratings", "column_or_rows": "rating_scale", "reason": "Constant (\"1-10\")."},
-    {"sheet": "Buyer_Ratings", "column_or_rows": "normalized_rating", "reason": "Exact linear function of raw_value (cost criteria inverted); recompute in the system using the Criteria sheet direction."},
-    {"sheet": "Buyer_Ratings", "column_or_rows": "data_source", "reason": "No effect on ratings (mean rating is the same across all sources), so it adds nothing."},
-    {"sheet": "Buyer_Ratings", "column_or_rows": "is_qualified", "reason": "Repeated on all 9 criterion rows; moved to the Qualification sheet (one row per entity-year)."},
-    {"sheet": "Events_Log", "column_or_rows": "impact_magnitude_original", "reason": "Audit leftover (value before the sign correction)."},
-    {"sheet": "Events_Log", "column_or_rows": "raw_value_shift", "reason": "Same as impact_magnitude except sign inversion for cost criteria; derivable using the Criteria sheet."},
-    {"sheet": "AHP_Pairwise", "column_or_rows": "industry", "reason": "Lookup attribute; available in Experts (join on expert_id)."},
-    {"sheet": "AHP_Pairwise", "column_or_rows": "role", "reason": "Lookup attribute; available in Experts (join on expert_id)."},
-    {"sheet": "AHP_Pairwise", "column_or_rows": "entity_type", "reason": "Lookup attribute; available in Experts (join on expert_id)."},
-    {"sheet": "AHP_Pairwise", "column_or_rows": "(rows)", "reason": "Lower triangle and diagonal removed: 36 independent comparisons per matrix instead of 81. Rebuild the full matrix as a_ji = 1/a_ij, a_ii = 1."},
-    {"sheet": "AHP_Weights", "column_or_rows": "industry", "reason": "Lookup attribute; available in Experts."},
-    {"sheet": "AHP_Weights", "column_or_rows": "role", "reason": "Lookup attribute; available in Experts."},
-    {"sheet": "AHP_Weights", "column_or_rows": "entity_type", "reason": "Lookup attribute; available in Experts."},
-    {"sheet": "AHP_Weights", "column_or_rows": "lambda_max", "reason": "Identical on all 9 rows of an expert-year; moved to AHP_Consistency (one row per expert-year)."},
-    {"sheet": "AHP_Weights", "column_or_rows": "CI", "reason": "Identical on all 9 rows of an expert-year; moved to AHP_Consistency (one row per expert-year)."},
-    {"sheet": "AHP_Weights", "column_or_rows": "RI", "reason": "Identical on all 9 rows of an expert-year; moved to AHP_Consistency (one row per expert-year)."},
-    {"sheet": "AHP_Weights", "column_or_rows": "CR", "reason": "Identical on all 9 rows of an expert-year; moved to AHP_Consistency (one row per expert-year)."},
-    {"sheet": "AHP_Weights", "column_or_rows": "consistency_status", "reason": "Constant (\"consistent\")."},
-    {"sheet": "AHP_Weights", "column_or_rows": "original_cr", "reason": "Generator repair bookkeeping; not meaningful for the platform."},
-    {"sheet": "AHP_Weights", "column_or_rows": "repaired", "reason": "Generator repair bookkeeping; not meaningful for the platform."},
-    {"sheet": "AHP_Weights", "column_or_rows": "repair_iterations", "reason": "Generator repair bookkeeping; not meaningful for the platform."},
-    {"sheet": "AHP_Weights", "column_or_rows": "target_band", "reason": "Generator repair bookkeeping; not meaningful for the platform."},
-    {"sheet": "AHP_Weights", "column_or_rows": "final_band", "reason": "Generator repair bookkeeping; not meaningful for the platform."},
-    {"sheet": "Experts", "column_or_rows": "judgment_noise", "reason": "Generator parameter (simulation noise); does not correlate with CR and the platform will not have it."},
-    {"sheet": "Supplier_Business_Vars", "column_or_rows": "years_experience", "reason": "Equals year - creation_year exactly."},
-    {"sheet": "Supplier_Business_Vars", "column_or_rows": "first_pass_yield", "reason": "Almost exactly 1 - defect_rate (r = -0.99). defect_rate kept."},
-    {"sheet": "Buyer_Business_Vars", "column_or_rows": "forecast_error", "reason": "Exactly 1 - forecast_accuracy. forecast_accuracy kept."},
-    {"sheet": "Weights_Comparison", "column_or_rows": "(whole sheet)", "reason": "Derived from Direct_Weights and AHP_Weights; the platform can compute it on demand. Saved in the docs file."},
-    {"sheet": "Metadata", "column_or_rows": "(whole sheet)", "reason": "Documentation, not data. Saved in the docs file."},
-    {"sheet": "Validation", "column_or_rows": "(whole sheet)", "reason": "Documentation, not data. Saved in the docs file."},
-    {"sheet": "Change_Log", "column_or_rows": "(whole sheet)", "reason": "Documentation, not data. Saved in the docs file."},
-    {"sheet": "Supplier_Business_Vars / Buyer_Business_Vars", "column_or_rows": "production_capacity_units, MOQ_units, annual_order_volume_usd, credit_limit_usd, revenue_usd_m", "reason": "NOT removed. Heavily skewed (max 71M): apply log transform in the ML preprocessing step, not in the data."},
-]
-
+SHEET_DESCRIPTIONS: dict[str, str] = {
+    "Metadata": "This sheet: one row per sheet with its row count.",
+    "Suppliers": "Supplier entities with firmographics and latent capabilities; deactivation_year blank for active suppliers; Egypt in Africa.",
+    "Buyers": "Buyer entities with firmographics and latent capabilities; all buyers Active, deactivation_year blank.",
+    "Supplier_Ratings": "Yearly supplier criterion ratings (raw 1-10, normalized, gate_status, is_qualified). Events flow into the ratings; gate fails when raw < 4.0; no rows after deactivation.",
+    "Buyer_Ratings": "Yearly buyer criterion ratings with the same gate / qualification logic.",
+    "Events_Log": "Shock events. impact_magnitude = effect on criterion performance (harmful <= 0, beneficial >= 0); raw_value_shift = effect on raw_value (inverted for cost); impact_magnitude_original equals impact_magnitude.",
+    "Direct_Weights": "Direct 1-10 importance weights and normalized weights; one block per expert-year.",
+    "AHP_Pairwise": "Full 9x9 Saaty pairwise matrices (1-9 and reciprocals, diagonal = 1) for each expert-year.",
+    "AHP_Weights": "Principal-eigenvector AHP weights with lambda_max, CI, RI, CR and repair bookkeeping (original_cr, final_cr, repaired, repair_iterations, target_band, final_band). All final CR <= 0.10.",
+    "Relationships": "Buyer-supplier relationships: start dates across the horizon, valid end dates, inactive suppliers terminated, delivery performance consistent with lead times.",
+    "Supplier_Business_Vars": "Yearly raw supplier business variables (defect rate, first-pass yield, OTD, lead time, capacity, MOQ, cost, ERP level, Cpk, ESG/HSE ...) consistent with the ratings.",
+    "Buyer_Business_Vars": "Yearly raw buyer business variables (order volume, forecast accuracy/error, payment delay, credit limit, revenue, response time ...) consistent with the ratings.",
+    "Experts": "Simulated experts (industries x entity types x roles) with years of experience and judgment_noise.",
+    "Weights_Comparison": "Direct vs AHP weight agreement per expert-year (Spearman rank correlation, mean/max absolute difference, top-3 overlap).",
+    "Validation": "Automated checks computed on the generated data (PASS/FAIL with detail).",
+    "Change_Log": "Audit findings and the rule the generator now enforces for each.",
+}

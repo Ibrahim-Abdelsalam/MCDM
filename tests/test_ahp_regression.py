@@ -84,7 +84,6 @@ def test_seed_42_scenario_exp_00001():
     
     pairwise_df = sheets["AHP_Pairwise"]
     weights_df = sheets["AHP_Weights"]
-    consistency_df = sheets["AHP_Consistency"]
     
     expert_id = "EXP-00001"
     year = 2023
@@ -92,19 +91,20 @@ def test_seed_42_scenario_exp_00001():
     
     p_sub = pairwise_df[(pairwise_df["expert_id"] == expert_id) & (pairwise_df["year"] == year) & (pairwise_df["scenario_id"] == scenario_id)]
     w_sub = weights_df[(weights_df["expert_id"] == expert_id) & (weights_df["year"] == year)]
-    c_sub = consistency_df[(consistency_df["expert_id"] == expert_id) & (consistency_df["year"] == year)].iloc[0]
+    c_sub = w_sub.iloc[0]
     
     criteria_order = list(w_sub["criterion"].values)
     n = len(criteria_order)
     c_idx = {c: i for i, c in enumerate(criteria_order)}
-    matrix = np.ones((n, n), dtype=float)
+    # AHP_Pairwise stores the full 9x9 matrix (81 rows): rebuild it exactly as stored
+    assert len(p_sub) == n * n
+    matrix = np.full((n, n), np.nan)
     for _, row in p_sub.iterrows():
         i = c_idx[row["criterion_i"]]
         j = c_idx[row["criterion_j"]]
-        v = float(row["comparison_value"])
-        matrix[i, j] = v
-        matrix[j, i] = 1.0 / v
-        
+        matrix[i, j] = float(row["comparison_value"])
+    assert not np.isnan(matrix).any()
+
     evals, evecs = np.linalg.eig(matrix)
     max_idx = np.argmax(np.real(evals))
     l_max_indep = float(np.real(evals[max_idx]))
@@ -114,8 +114,18 @@ def test_seed_42_scenario_exp_00001():
     
     # Assert lambda_max and CR match independently computed values to 4 decimals
     assert c_sub["lambda_max"] == pytest.approx(round(l_max_indep, 4), abs=5e-5)
+    assert c_sub["CI"] == pytest.approx(round(ci_indep, 4), abs=5e-5)
     assert c_sub["CR"] == pytest.approx(round(cr_indep, 4), abs=5e-5)
-    
-    # Verify close to reference values (~9.173679 and ~0.014972)
-    assert round(l_max_indep, 4) == 9.1737
-    assert round(cr_indep, 4) == 0.0150
+
+    # Verify close to reference values (~9.167160 and ~0.014410)
+    assert round(l_max_indep, 4) == 9.1672
+    assert round(cr_indep, 4) == 0.0144
+
+
+def test_all_ones_matrix_has_zero_cr():
+    """Equal-weight matrices (all comparisons = 1) must give CR = 0 exactly."""
+    gen = AHPGenerator(seed=42)
+    w, l_max, ci, cr = gen._compute_ahp_metrics(np.ones((9, 9)))
+    np.testing.assert_allclose(w, np.full(9, 1 / 9), atol=1e-12)
+    assert round(cr, 4) == 0.0
+    assert ci >= 0.0 and cr >= 0.0

@@ -67,9 +67,10 @@ class CompanyFactory:
 
     def generate(
         self, 
-        entity_type: str, 
-        n: int, 
-        start_year: int = config.DEFAULT_YEAR_START
+        entity_type: str,
+        n: int,
+        start_year: int = config.DEFAULT_YEAR_START,
+        end_year: int = config.DEFAULT_YEAR_END,
     ) -> pd.DataFrame:
         """
         Generate N companies of the given entity_type.
@@ -99,7 +100,7 @@ class CompanyFactory:
             rev_band, emp_count = self._get_revenue_and_employees(size)
             region, country = self._get_region_and_country(industry)
             
-            # Age and creation year
+            # Age and creation year (years_in_operation = start_year - creation_year)
             # Older companies tend to be larger
             base_age = {"Small": 5, "Medium": 15, "Large": 30, "Enterprise": 50}[size]
             years_in_op = int(max(1, self.rng.normal(base_age, base_age * 0.4)))
@@ -112,9 +113,10 @@ class CompanyFactory:
             # Latent factors
             latent_factors = self._generate_latent_factors(entity_type, size)
             
-            is_active = self.rng.random() > 0.05
+            # Buyers are always active; ~5% of suppliers stop operating during the horizon
+            is_active = entity_type == "buyer" or self.rng.random() > 0.05
             active_status = "Active" if is_active else "Inactive"
-            deactivation_year = None if is_active else int(self.rng.integers(start_year + 1, 2024))
+            deactivation_year = None if is_active else int(self.rng.integers(start_year + 1, end_year + 1))
 
             record = {
                 "entity_id": entity_id,
@@ -141,16 +143,13 @@ class CompanyFactory:
         return df
 
     @staticmethod
-    def to_slim(df: pd.DataFrame) -> pd.DataFrame:
-        """
-        Produce slim public entity DataFrame by filtering out hidden latent factors
-        and redundant firmographic columns.
-        """
-        slim_cols = [
-            "entity_id", "industry", "country",
-            "strategic_segment", "risk_segment", "creation_year",
-            "active_status", "deactivation_year"
+    def to_public(df: pd.DataFrame, entity_type: str) -> pd.DataFrame:
+        """Public entity sheet: firmographics, latent factors, then deactivation_year."""
+        factors = config.SUPPLIER_LATENT_FACTORS if entity_type == "supplier" else config.BUYER_LATENT_FACTORS
+        cols = [
+            "entity_id", "company_name", "entity_type", "industry", "country", "region",
+            "company_size", "annual_revenue_band", "employee_count", "years_in_operation",
+            "strategic_segment", "risk_segment", "creation_year", "active_status",
+            *factors.keys(), "deactivation_year",
         ]
-        available_cols = [c for c in slim_cols if c in df.columns]
-        return df[available_cols].copy()
-
+        return df[cols].copy()
