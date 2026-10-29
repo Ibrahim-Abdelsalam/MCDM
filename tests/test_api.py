@@ -1,0 +1,150 @@
+"""Test suite for FastAPI MCDM endpoints validating agreement with direct solver outputs."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.main import app
+
+client = TestClient(app)
+
+
+def test_api_health():
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "healthy"
+    assert "TOPSIS" in data["methods"]
+    assert "DEMATEL" in data["methods"]
+
+
+def test_api_weights_ahp_reproduces_textbook():
+    """Verify POST /api/weights for AHP matches Methods.tex Section 4.4."""
+    payload = {
+        "method": "AHP",
+        "criteria": ["Price", "Storage", "Camera", "Looks"],
+        "matrix": [
+            [1.0, 5.0, 4.0, 7.0],
+            [0.2, 1.0, 0.5, 3.0],
+            [0.25, 2.0, 1.0, 3.0],
+            [0.1429, 0.3333, 0.3333, 1.0],
+        ],
+    }
+    res = client.post("/api/weights", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    w = data["weights"]
+    assert w["Price"] == pytest.approx(0.6038, abs=0.01)
+    assert w["Storage"] == pytest.approx(0.1365, abs=0.01)
+    assert data["consistency"]["cr"] < 0.10
+    assert data["consistency"]["is_consistent"] is True
+
+
+def test_api_weights_fuzzy_ahp_reproduces_buckley():
+    """Verify POST /api/weights for FUZZY_AHP matches Buckley's method."""
+    payload = {
+        "method": "FUZZY_AHP",
+        "criteria": ["Price", "Storage", "Camera", "Looks"],
+        "fuzzy_matrix": [
+            [[1.0, 1.0, 1.0], [4.0, 5.0, 6.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]],
+            [[0.1667, 0.2, 0.25], [1.0, 1.0, 1.0], [0.3333, 0.5, 1.0], [2.0, 3.0, 4.0]],
+            [[0.2, 0.25, 0.3333], [1.0, 2.0, 3.0], [1.0, 1.0, 1.0], [2.0, 3.0, 4.0]],
+            [[0.125, 0.1429, 0.1667], [0.25, 0.3333, 0.5], [0.25, 0.3333, 0.5], [1.0, 1.0, 1.0]],
+        ],
+    }
+    res = client.post("/api/weights", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert data["weights"]["Price"] == pytest.approx(0.598, abs=0.01)
+    assert "Price" in data["fuzzy_weights"]
+
+
+def test_api_solve_topsis_matches_textbook():
+    """Verify POST /api/solve for TOPSIS matches 3-alternative phone example."""
+    payload = {
+        "method": "TOPSIS",
+        "criteria": [
+            {"name": "Price", "type": "cost"},
+            {"name": "Storage", "type": "benefit"},
+            {"name": "Camera", "type": "benefit"},
+            {"name": "Looks", "type": "benefit"},
+        ],
+        "weights": {"Price": 0.25, "Storage": 0.25, "Camera": 0.25, "Looks": 0.25},
+        "alternatives": [
+            {"id": "Mobile 1", "scores": {"Price": 250.0, "Storage": 16.0, "Camera": 12.0, "Looks": 5.0}},
+            {"id": "Mobile 2", "scores": {"Price": 200.0, "Storage": 16.0, "Camera": 8.0, "Looks": 3.0}},
+            {"id": "Mobile 3", "scores": {"Price": 300.0, "Storage": 32.0, "Camera": 16.0, "Looks": 4.0}},
+        ],
+    }
+    res = client.post("/api/solve", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    rankings = {r["id"]: (r["score"], r["rank"]) for r in data["rankings"]}
+    assert rankings["Mobile 3"][1] == 1
+    assert rankings["Mobile 1"][1] == 2
+    assert rankings["Mobile 2"][1] == 3
+    assert rankings["Mobile 3"][0] == pytest.approx(0.6799, abs=0.01)
+
+
+def test_api_dematel_reproduces_textbook():
+    """Verify POST /api/dematel matches Methods.tex Section 1 Table 4."""
+    payload = {
+        "criteria": ["C1", "C2", "C3", "C4"],
+        "direct_matrix": [
+            [0.0, 1.0, 1.0, 2.0],
+            [3.0, 0.0, 2.0, 1.0],
+            [2.0, 1.0, 0.0, 1.0],
+            [4.0, 3.0, 2.0, 0.0],
+        ],
+    }
+    res = client.post("/api/dematel", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["summary"]) == 4
+    # Check C1 prominence & relation from Table 4
+    c1 = next(item for item in data["summary"] if item["criterion"] == "C1")
+    assert c1["d"] == pytest.approx(1.2807, abs=0.01)
+    assert c1["r"] == pytest.approx(2.3486, abs=0.01)
+    assert c1["prominence"] == pytest.approx(3.6293, abs=0.01)
+    assert c1["causal_type"] == "Effect (Receiver)"
+    assert len(data["edges"]) > 0
+
+
+def test_api_compare_spearman():
+    """Verify POST /api/compare runs multiple methods and calculates Spearman rank correlation."""
+    payload = {
+        "methods": ["AHP", "TOPSIS", "VIKOR"],
+        "criteria": [
+            {"name": "Price", "type": "cost"},
+            {"name": "Storage", "type": "benefit"},
+            {"name": "Camera", "type": "benefit"},
+            {"name": "Looks", "type": "benefit"},
+        ],
+        "weights": {"Price": 0.25, "Storage": 0.25, "Camera": 0.25, "Looks": 0.25},
+        "alternatives": [
+            {"id": "Mobile 1", "scores": {"Price": 250.0, "Storage": 16.0, "Camera": 12.0, "Looks": 5.0}},
+            {"id": "Mobile 2", "scores": {"Price": 200.0, "Storage": 16.0, "Camera": 8.0, "Looks": 3.0}},
+            {"id": "Mobile 3", "scores": {"Price": 300.0, "Storage": 32.0, "Camera": 16.0, "Looks": 4.0}},
+        ],
+        "vikor_v": 0.5,
+    }
+    res = client.post("/api/compare", json=payload)
+    assert res.status_code == 200
+    data = res.json()
+    assert "AHP" in data["method_results"]
+    assert "TOPSIS" in data["method_results"]
+    assert "VIKOR" in data["method_results"]
+    assert len(data["comparison_table"]) == 3
+    assert "AHP_vs_TOPSIS" in data["spearman_correlations"]
+
+
+def test_api_validation_errors():
+    """Verify 422 is returned for invalid inputs."""
+    # Non-square DEMATEL matrix
+    res = client.post("/api/dematel", json={"criteria": ["A", "B"], "direct_matrix": [[0, 1]]})
+    assert res.status_code == 422
+
+    # Non-zero diagonal in DEMATEL
+    res = client.post("/api/dematel", json={"criteria": ["A", "B"], "direct_matrix": [[1, 2], [2, 0]]})
+    assert res.status_code == 422

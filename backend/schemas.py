@@ -1,0 +1,227 @@
+"""Pydantic schemas and data models for the MCDM FastAPI backend."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+from pydantic import BaseModel, Field, model_validator
+
+
+# --------------------------------------------------------------------------- #
+# General / Health
+# --------------------------------------------------------------------------- #
+
+class HealthResponse(BaseModel):
+    status: str = "healthy"
+    version: str = "1.0.0"
+    methods: list[str] = [
+        "AHP",
+        "FUZZY_AHP",
+        "TOPSIS",
+        "FUZZY_TOPSIS",
+        "VIKOR",
+        "DEMATEL",
+    ]
+
+
+class CriterionDef(BaseModel):
+    name: str = Field(..., description="Unique criterion name")
+    type: Literal["benefit", "cost"] = Field(
+        "benefit", description="Criterion direction: 'benefit' (higher is better) or 'cost' (lower is better)"
+    )
+
+
+class AlternativeDef(BaseModel):
+    id: str = Field(..., description="Alternative unique ID or name")
+    scores: dict[str, float | list[float] | str] = Field(
+        ...,
+        description="Scores per criterion. Can be a scalar float, a TFN [l, m, u], or a linguistic term ('VH', 'H', 'M', 'L', 'VL')",
+    )
+
+
+# --------------------------------------------------------------------------- #
+# 1. Weights Endpoint Schemas (AHP & Fuzzy AHP)
+# --------------------------------------------------------------------------- #
+
+class WeightsRequest(BaseModel):
+    method: Literal["AHP", "FUZZY_AHP"] = "AHP"
+    criteria: list[str] = Field(..., min_length=2, description="List of criteria names (at least 2)")
+    matrix: list[list[float]] | None = Field(
+        None, description="Square (n x n) crisp pairwise matrix where a_ji = 1 / a_ij and a_ii = 1"
+    )
+    fuzzy_matrix: list[list[list[float]]] | None = Field(
+        None, description="Square (n x n) fuzzy pairwise matrix of TFN triplets [l, m, u]"
+    )
+
+    @model_validator(mode="after")
+    def validate_matrices(self) -> WeightsRequest:
+        n = len(self.criteria)
+        if self.method == "AHP":
+            if self.matrix is None:
+                raise ValueError("Crisp 'matrix' must be provided when method is 'AHP'.")
+            if len(self.matrix) != n or any(len(row) != n for row in self.matrix):
+                raise ValueError(f"Pairwise matrix shape must be square ({n}x{n}) matching criteria count.")
+            for i in range(n):
+                for j in range(n):
+                    val = self.matrix[i][j]
+                    if val <= 0:
+                        raise ValueError(f"Matrix comparison at [{i}][{j}] must be strictly positive (got {val}).")
+        elif self.method == "FUZZY_AHP":
+            if self.fuzzy_matrix is None and self.matrix is None:
+                raise ValueError("Either 'fuzzy_matrix' or 'matrix' must be provided for FUZZY_AHP.")
+            if self.fuzzy_matrix is not None:
+                if len(self.fuzzy_matrix) != n or any(len(row) != n for row in self.fuzzy_matrix):
+                    raise ValueError(f"Fuzzy pairwise matrix shape must be ({n}x{n}) matching criteria count.")
+                for i in range(n):
+                    for j in range(n):
+                        tfn = self.fuzzy_matrix[i][j]
+                        if len(tfn) != 3:
+                            raise ValueError(f"Fuzzy cell at [{i}][{j}] must be a TFN [l, m, u] of length 3.")
+                        l, m, u = tfn
+                        if l <= 0 or m <= 0 or u <= 0:
+                            raise ValueError(f"Fuzzy values at [{i}][{j}] must be positive (got {tfn}).")
+                        if not (l <= m <= u):
+                            raise ValueError(f"Invalid TFN ordering at [{i}][{j}]: expected l <= m <= u (got {tfn}).")
+        return self
+
+
+class ConsistencyMetrics(BaseModel):
+    lambda_max: float
+    ci: float
+    ri: float
+    cr: float
+    is_consistent: bool
+    status_message: str
+
+
+class WeightsResponse(BaseModel):
+    method: str
+    criteria: list[str]
+    weights: dict[str, float]
+    fuzzy_weights: dict[str, list[float]] | None = None
+    consistency: ConsistencyMetrics | None = None
+
+
+# --------------------------------------------------------------------------- #
+# 2. Solve Endpoint Schemas (TOPSIS, Fuzzy TOPSIS, VIKOR, AHP, FAHP)
+# --------------------------------------------------------------------------- #
+
+class SolveRequest(BaseModel):
+    method: Literal["TOPSIS", "FUZZY_TOPSIS", "VIKOR", "AHP", "FUZZY_AHP"]
+    criteria: list[CriterionDef] = Field(..., min_length=1)
+    weights: dict[str, float | list[float]] = Field(
+        ..., description="Weights mapping criterion name to float or TFN [l, m, u]"
+    )
+    alternatives: list[AlternativeDef] = Field(..., min_length=1)
+    vikor_v: float = Field(0.5, ge=0.0, le=1.0, description="VIKOR compromise parameter v in [0, 1]")
+    ahp_normalization: Literal["minmax", "sum"] = Field(
+        "minmax", description="AHP alternative normalization: 'minmax' (utility scaling) or 'sum' (Saaty column-sum)"
+    )
+
+    @model_validator(mode="after")
+    def validate_criteria_and_weights(self) -> SolveRequest:
+        crit_names = {c.name for c in self.criteria}
+        for w_k in self.weights:
+            if w_k not in crit_names:
+                raise ValueError(f"Weight specified for unknown criterion '{w_k}'.")
+        for alt in self.alternatives:
+            for c_name in crit_names:
+                if c_name not in alt.scores:
+                    raise ValueError(f"Alternative '{alt.id}' is missing score for criterion '{c_name}'.")
+        return self
+
+
+class RankedAlternative(BaseModel):
+    id: str
+    score: float
+    rank: int
+    raw_scores: dict[str, Any] | None = None
+    intermediates: dict[str, Any] | None = None
+
+
+class SolveResponse(BaseModel):
+    method: str
+    rankings: list[RankedAlternative]
+    intermediates: dict[str, Any] = Field(default_factory=dict)
+    warning_note: str | None = None
+
+
+# --------------------------------------------------------------------------- #
+# 3. DEMATEL Endpoint Schemas
+# --------------------------------------------------------------------------- #
+
+class DEMATELRequest(BaseModel):
+    criteria: list[str] = Field(..., min_length=2, description="List of criteria names (n >= 2)")
+    direct_matrix: list[list[float]] = Field(
+        ..., description="Direct relation matrix Z (n x n) with zero diagonal and non-negative influences"
+    )
+    threshold: float | None = Field(
+        None, description="Optional influence threshold alpha. Defaults to mean of total relation matrix if omitted"
+    )
+
+    @model_validator(mode="after")
+    def validate_matrix(self) -> DEMATELRequest:
+        n = len(self.criteria)
+        if len(self.direct_matrix) != n or any(len(row) != n for row in self.direct_matrix):
+            raise ValueError(f"Direct relation matrix must be square ({n}x{n}) matching criteria count.")
+        for i in range(n):
+            if abs(self.direct_matrix[i][i]) > 1e-9:
+                raise ValueError(f"Direct relation matrix must have zero on the diagonal; got {self.direct_matrix[i][i]} at [{i}][{i}].")
+            for j in range(n):
+                val = self.direct_matrix[i][j]
+                if val < 0:
+                    raise ValueError(f"Direct influence at [{i}][{j}] must be non-negative (got {val}).")
+        return self
+
+
+class InfluenceEdge(BaseModel):
+    source: str
+    target: str
+    weight: float
+
+
+class DEMATELCriterionSummary(BaseModel):
+    criterion: str
+    d: float
+    r: float
+    prominence: float  # D + R
+    relation: float    # D - R
+    causal_type: str   # Cause (Dispatcher) vs Effect (Receiver)
+    prominence_weight: float
+
+
+class DEMATELResponse(BaseModel):
+    criteria: list[str]
+    scale_factor: float
+    normalized_matrix: list[list[float]]
+    total_relation_matrix: list[list[float]]
+    summary: list[DEMATELCriterionSummary]
+    prominence_weights: dict[str, float]
+    threshold: float
+    edges: list[InfluenceEdge]
+
+
+# --------------------------------------------------------------------------- #
+# 4. Compare Endpoint Schemas
+# --------------------------------------------------------------------------- #
+
+class CompareRequest(BaseModel):
+    methods: list[Literal["AHP", "FUZZY_AHP", "TOPSIS", "FUZZY_TOPSIS", "VIKOR"]] = Field(
+        default=["AHP", "TOPSIS", "VIKOR"], min_length=1
+    )
+    criteria: list[CriterionDef] = Field(..., min_length=1)
+    weights: dict[str, float | list[float]] = Field(...)
+    alternatives: list[AlternativeDef] = Field(..., min_length=1)
+    vikor_v: float = Field(0.5, ge=0.0, le=1.0)
+    ahp_normalization: Literal["minmax", "sum"] = "minmax"
+
+
+class MethodRankingSummary(BaseModel):
+    method: str
+    rankings: list[RankedAlternative]
+
+
+class CompareResponse(BaseModel):
+    alternatives: list[str]
+    method_results: dict[str, list[RankedAlternative]]
+    comparison_table: list[dict[str, Any]]
+    spearman_correlations: dict[str, float]

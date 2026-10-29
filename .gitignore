@@ -38,6 +38,11 @@ papers/
 # Standalone services
 trystero-tracker/
 
-# WhatsApp Bot
-whatsapp-bot/node_modules/
-whatsapp-bot/auth_store/
+# Frontend
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+.env.local
+.env.*.local
+
+
