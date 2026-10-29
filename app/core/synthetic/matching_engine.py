@@ -19,6 +19,7 @@ class MatchingEngine:
 
     def __init__(self, seed: int = config.DEFAULT_SEED):
         self.rng = np.random.default_rng(seed)
+        self.stats: dict[str, int] = {}
 
     def _generate_random_date(self, start_year: int, end_year: int) -> str:
         """Generates a random YYYY-MM-DD within the specified years."""
@@ -27,6 +28,17 @@ class MatchingEngine:
         days_between = (end_date - start_date).days
         random_days = self.rng.integers(0, days_between + 1)
         return (start_date + datetime.timedelta(days=int(random_days))).strftime("%Y-%m-%d")
+
+    def _draw_start_year(self, first_year: int, lo: int, hi: int) -> int:
+        """Start year in [lo, hi]: ~FIRST_YEAR_START_SHARE in first_year, the rest spread evenly."""
+        years = np.arange(lo, hi + 1)
+        n_later = max(1, len(years) - 1)
+        weights = np.where(
+            years == first_year,
+            config.FIRST_YEAR_START_SHARE,
+            (1.0 - config.FIRST_YEAR_START_SHARE) / n_later,
+        )
+        return int(self.rng.choice(years, p=weights / weights.sum()))
 
     def _determine_quality_and_status(self, score: float) -> tuple[str, str]:
         """Maps final normalized synergy score to relationship quality and operational status."""
@@ -53,11 +65,17 @@ class MatchingEngine:
         buyers_df: pd.DataFrame,
         suppliers_df: pd.DataFrame,
         start_year: int = config.DEFAULT_YEAR_START,
-        end_year: int = config.DEFAULT_YEAR_END
+        end_year: int = config.DEFAULT_YEAR_END,
+        disqualified_ids: set[str] | None = None,
     ) -> pd.DataFrame:
         """
         Executes Capacity-Constrained Bipartite Matching based on Bi-Directional Utility.
+
+        disqualified_ids: entities that fail a qualification gate in end_year; an Active
+        relationship with such a counterparty is set to Under Review / Weak (risk Medium).
         """
+        disqualified_ids = disqualified_ids or set()
+        self.stats = {"inactive_terminated": 0, "disqualified_under_review": 0, "excellent_disputes_capped": 0}
         # 1. Initialize Capacities based on scale
         buyer_capacities = {}
         for _, b in buyers_df.iterrows():
@@ -164,8 +182,7 @@ class MatchingEngine:
         for edge in accepted_edges:
             buyer = edge["buyer_data"]
             supplier = edge["supplier_data"]
-            
-            import datetime
+
             # Normalize score to determine categorical quality
             norm_score = 0.2 + 0.75 * ((edge["synergy"] - min_syn) / range_syn)
             quality, status = self.determine_quality_and_status(norm_score)
@@ -184,14 +201,22 @@ class MatchingEngine:
             if min_s_year > max_s_year:
                 continue # Entities never overlapped in active timeframe
                 
-            # weighted randomly
-            s_year = self.rng.integers(min_s_year, max_s_year + 1)
-            
+            # Network growth: about a third of the relationships start in the first year
+            s_year = self._draw_start_year(start_year, min_s_year, max_s_year)
+
+            # Every relationship with an entity that stopped operating is Terminated
             if s_deact_year <= end_year or b_deact_year <= end_year:
                 status = "Terminated"
                 quality = "Terminated"
+                self.stats["inactive_terminated"] += 1
                 # s_year is already guaranteed <= min(b_deact_year, s_deact_year)
-            
+            elif status == "Active" and (
+                buyer["entity_id"] in disqualified_ids or supplier["entity_id"] in disqualified_ids
+            ):
+                status = "Under Review"
+                quality = "Weak"
+                self.stats["disqualified_under_review"] += 1
+
             start_date_str = self._generate_random_date(s_year, s_year)
             start_dt = datetime.datetime.strptime(start_date_str, "%Y-%m-%d")
             
@@ -202,16 +227,17 @@ class MatchingEngine:
                 max_days = (max_dt - start_dt).days
                 
                 # if already too close to horizon, push back start_dt
-                if max_days < 120:
-                    start_dt = max_dt - datetime.timedelta(days=120)
+                min_days = config.MIN_RELATIONSHIP_DAYS
+                if max_days < min_days:
+                    start_dt = max_dt - datetime.timedelta(days=min_days)
                     start_date_str = start_dt.strftime("%Y-%m-%d")
-                    max_days = 120
-                    
-                dur = int(self.rng.integers(120, max(121, max_days + 1)))
+                    max_days = min_days
+
+                dur = int(self.rng.integers(min_days, max_days + 1))
                 end_dt = start_dt + datetime.timedelta(days=dur)
                 end_date = end_dt.strftime("%Y-%m-%d")
             else:
-                end_date = ""
+                end_date = None
             
             contract_type = self.rng.choice(config.CONTRACT_TYPES)
             order_freq = self.rng.choice(config.ORDER_FREQUENCIES)
@@ -241,7 +267,9 @@ class MatchingEngine:
             
             dispute_count = max(0, int(self.rng.normal(5, 3) - (norm_score * 5)))
             if quality == "Excellent":
-                dispute_count = min(dispute_count, int(self.rng.integers(0, 3)))
+                capped = min(dispute_count, int(self.rng.integers(0, 3)))
+                self.stats["excellent_disputes_capped"] += int(capped < dispute_count)
+                dispute_count = capped
                 
             order_changes = max(0, int(self.rng.normal(10, 5) - (buyer.get("operational_maturity", 0.0) * 3)))
             
@@ -250,6 +278,9 @@ class MatchingEngine:
             satisfaction = round(np.clip(norm_score * 10 + self.rng.normal(0, 1), 1.0, 10.0), 1)
             
             risk_lvl = "Low" if norm_score > 0.7 else ("Medium" if norm_score > 0.5 else "High")
+            # Under Review / Weak relationships carry at least Medium risk
+            if quality == "Weak" and risk_lvl == "Low":
+                risk_lvl = "Medium"
             
             relationships.append({
                 "relationship_id": f"REL-{rel_counter:06d}",
