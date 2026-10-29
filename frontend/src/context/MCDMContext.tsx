@@ -16,6 +16,7 @@ interface MCDMContextType {
   setCriteria: React.Dispatch<React.SetStateAction<CriterionDef[]>>;
   addCriterion: (crit: CriterionDef) => void;
   removeCriterion: (name: string) => void;
+  updateCriterion: (oldName: string, newName: string, type: "benefit" | "cost") => void;
   updateCriterionType: (name: string, type: "benefit" | "cost") => void;
 
   alternatives: AlternativeDef[];
@@ -107,6 +108,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const data = await api.getDemoData();
       if (scenario === "supplier") {
+        setRole("supplier");
         const sc = data.supplier_scenario;
         setCriteria(sc.criteria);
         setWeights(sc.weights);
@@ -134,6 +136,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
           );
         }
       } else if (scenario === "buyer") {
+        setRole("buyer");
         const bc = data.buyer_scenario;
         setCriteria(bc.criteria);
         setWeights(bc.weights);
@@ -250,19 +253,30 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
 
     const n = newCrits.length;
-    setPairwiseMatrix(
+    setPairwiseMatrix((prev) =>
       Array.from({ length: n }, (_, i) =>
-        Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
+        Array.from({ length: n }, (_, j) => {
+          if (i < prev.length && j < (prev[i]?.length ?? 0)) {
+            return prev[i][j];
+          }
+          return i === j ? 1.0 : 1.0;
+        })
       )
     );
-    setDematelMatrix(
+    setDematelMatrix((prev) =>
       Array.from({ length: n }, (_, i) =>
-        Array.from({ length: n }, (_, j) => (i === j ? 0.0 : 1.0))
+        Array.from({ length: n }, (_, j) => {
+          if (i < prev.length && j < (prev[i]?.length ?? 0)) {
+            return prev[i][j];
+          }
+          return i === j ? 0.0 : 1.0;
+        })
       )
     );
   };
 
   const removeCriterion = (name: string) => {
+    const idx = criteria.findIndex((c) => c.name === name);
     const newCrits = criteria.filter((c) => c.name !== name);
     setCriteria(newCrits);
 
@@ -278,16 +292,46 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
       })
     );
 
-    const n = newCrits.length;
-    setPairwiseMatrix(
-      Array.from({ length: n }, (_, i) =>
-        Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
-      )
+    if (idx !== -1) {
+      setPairwiseMatrix((prev) =>
+        prev
+          .filter((_, r) => r !== idx)
+          .map((row) => row.filter((_, c) => c !== idx))
+      );
+      setDematelMatrix((prev) =>
+        prev
+          .filter((_, r) => r !== idx)
+          .map((row) => row.filter((_, c) => c !== idx))
+      );
+    }
+  };
+
+  const updateCriterion = (oldName: string, newName: string, type: "benefit" | "cost") => {
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+
+    setCriteria((prev) =>
+      prev.map((c) => (c.name === oldName ? { name: trimmed, type } : c))
     );
-    setDematelMatrix(
-      Array.from({ length: n }, (_, i) =>
-        Array.from({ length: n }, (_, j) => (i === j ? 0.0 : 1.0))
-      )
+
+    setWeights((prev) => {
+      const next: Record<string, number> = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        if (k === oldName) next[trimmed] = v;
+        else next[k] = v;
+      });
+      return next;
+    });
+
+    setAlternatives((prev) =>
+      prev.map((alt) => {
+        const nextScores: Record<string, number | number[] | string> = {};
+        Object.entries(alt.scores).forEach(([k, v]) => {
+          if (k === oldName) nextScores[trimmed] = v;
+          else nextScores[k] = v;
+        });
+        return { ...alt, scores: nextScores };
+      })
     );
   };
 
@@ -338,6 +382,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setCriteria,
         addCriterion,
         removeCriterion,
+        updateCriterion,
         updateCriterionType,
         alternatives,
         setAlternatives,

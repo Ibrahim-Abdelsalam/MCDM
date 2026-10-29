@@ -41,7 +41,7 @@ export const WeightsPage: React.FC = () => {
     setCalculatedWeights(weights);
     setConsistency(null);
     setErrorMsg(null);
-  }, [role, weights]);
+  }, [role, criteria, weights]);
 
   const n = criteria.length;
   const isSupplier = role === "supplier";
@@ -51,7 +51,14 @@ export const WeightsPage: React.FC = () => {
     let val = parseFloat(valStr) || 1.0;
     if (val <= 0) val = 1.0;
 
-    const nextMatrix = pairwiseMatrix.map((row) => [...row]);
+    const base =
+      pairwiseMatrix.length === n && pairwiseMatrix.every((r) => r.length === n)
+        ? pairwiseMatrix
+        : Array.from({ length: n }, (_, r) =>
+            Array.from({ length: n }, (_, c) => (r === c ? 1.0 : 1.0))
+          );
+
+    const nextMatrix = base.map((row) => [...row]);
     nextMatrix[i][j] = val;
     nextMatrix[j][i] = parseFloat((1.0 / val).toFixed(4));
     setPairwiseMatrix(nextMatrix);
@@ -67,10 +74,17 @@ export const WeightsPage: React.FC = () => {
 
     try {
       const critNames = criteria.map((c) => c.name);
+      const matrixToUse =
+        pairwiseMatrix.length === n && pairwiseMatrix.every((row) => row.length === n)
+          ? pairwiseMatrix
+          : Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
+            );
+
       const res = await api.computeWeights({
         method: "AHP",
         criteria: critNames,
-        matrix: pairwiseMatrix,
+        matrix: matrixToUse,
       });
 
       setCalculatedWeights(res.weights);

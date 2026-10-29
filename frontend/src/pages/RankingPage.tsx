@@ -33,10 +33,14 @@ export const RankingPage: React.FC = () => {
   );
 
   useEffect(() => {
-    setResults([]);
     setErrorMsg(null);
     setSelectedRadarAlts(alternatives.slice(0, 3).map((a) => a.id));
-  }, [role, alternatives]);
+    if (alternatives.length > 0 && criteria.length > 0) {
+      handleRunSolve();
+    } else {
+      setResults([]);
+    }
+  }, [role, criteria, alternatives]);
 
   const isSupplier = role === "supplier";
 

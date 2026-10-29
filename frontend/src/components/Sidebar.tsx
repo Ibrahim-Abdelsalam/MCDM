@@ -141,7 +141,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <button
             onClick={() => {
-              loadDemoData("supplier");
+              switchRole("supplier");
               setActiveTab("setup");
               setIsOpen(false);
             }}
@@ -153,7 +153,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <button
             onClick={() => {
-              loadDemoData("buyer");
+              switchRole("buyer");
               setActiveTab("setup");
               setIsOpen(false);
             }}

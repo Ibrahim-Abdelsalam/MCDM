@@ -32,9 +32,13 @@ export const ComparePage: React.FC = () => {
   const [activeMetricTab, setActiveMetricTab] = useState<"all" | "spearman" | "kendall" | "shifts">("all");
 
   useEffect(() => {
-    setCompareResult(null);
     setErrorMsg(null);
-  }, [role, alternatives]);
+    if (alternatives.length > 0 && criteria.length >= 2 && selectedMethods.length >= 2) {
+      handleRunCompare();
+    } else {
+      setCompareResult(null);
+    }
+  }, [role, criteria, alternatives]);
 
   const isSupplier = role === "supplier";
 

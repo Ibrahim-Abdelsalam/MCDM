@@ -26,20 +26,20 @@ export const DematelPage: React.FC = () => {
   const n = criteria.length;
   const isSupplier = role === "supplier";
 
-  // Reset results when role or criteria count changes
-  useEffect(() => {
-    setDematelResult(null);
-    setThresholdAlpha(null);
-    setErrorMsg(null);
-  }, [role, criteria]);
-
   const handleCellChange = (i: number, j: number, valStr: string) => {
     let val = parseFloat(valStr) || 0;
     if (i === j) val = 0; // diagonal remains 0
     if (val < 0) val = 0;
     if (val > 4) val = 4;
 
-    const nextMatrix = dematelMatrix.map((row) => [...row]);
+    const base =
+      dematelMatrix.length === n && dematelMatrix.every((r) => r.length === n)
+        ? dematelMatrix
+        : Array.from({ length: n }, (_, r) =>
+            Array.from({ length: n }, (_, c) => (r === c ? 0 : 1))
+          );
+
+    const nextMatrix = base.map((row) => [...row]);
     nextMatrix[i][j] = val;
     setDematelMatrix(nextMatrix);
   };
@@ -55,16 +55,22 @@ export const DematelPage: React.FC = () => {
     try {
       const critNames = criteria.map((c) => c.name);
       const alphaToUse = customAlpha !== undefined ? customAlpha : thresholdAlpha;
+
+      const matrixToUse =
+        dematelMatrix.length === n && dematelMatrix.every((row) => row.length === n)
+          ? dematelMatrix
+          : Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i + j) % 3))
+            );
+
       const res = await api.runDematel({
         criteria: critNames,
-        direct_matrix: dematelMatrix,
+        direct_matrix: matrixToUse,
         threshold: alphaToUse,
       });
 
       setDematelResult(res);
-      if (thresholdAlpha === null) {
-        setThresholdAlpha(res.threshold);
-      }
+      setThresholdAlpha(alphaToUse !== null && alphaToUse !== undefined ? alphaToUse : res.threshold);
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to execute DEMATEL analysis.");
     } finally {
@@ -72,13 +78,21 @@ export const DematelPage: React.FC = () => {
     }
   };
 
-  // Auto-update model when user edits the direct relation matrix
+  // Auto-run DEMATEL whenever role or criteria list changes so diagrams are never stale or empty
   useEffect(() => {
-    if (!dematelResult) return;
-    const timer = setTimeout(() => {
+    if (criteria.length >= 2) {
       handleRunAnalysis();
-    }, 400);
-    return () => clearTimeout(timer);
+    }
+  }, [role, criteria]);
+
+  // Auto-update model when user edits the direct relation matrix cells
+  useEffect(() => {
+    if (criteria.length >= 2 && dematelResult) {
+      const timer = setTimeout(() => {
+        handleRunAnalysis();
+      }, 350);
+      return () => clearTimeout(timer);
+    }
   }, [dematelMatrix]);
 
   const currentThreshold = thresholdAlpha ?? dematelResult?.threshold ?? 0;
