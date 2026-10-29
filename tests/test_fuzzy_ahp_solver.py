@@ -212,13 +212,45 @@ def test_solve_sum_normalization_matches_manual(ranking_case):
     assert got["Fuzzy_AHP_Score"].idxmax() == got["Fuzzy_AHP_Rank"].idxmin()
 
 
-@pytest.mark.xfail(
-    strict=True, raises=TypeError,
-    reason="fuzzy_ahp.py passes criteria_types to Normalizer.minmax_normalize, which on this "
-           "branch does not accept it (the criteria_types-aware Normalizer is on origin/integration branch)",
-)
-def test_solve_minmax_normalization(ranking_case):
+def _minmax_scores(scores: pd.DataFrame, weights: dict, cost: set[str]) -> pd.Series:
+    crit = list(weights)
+    X = scores[crit].to_numpy(float)
+    lo, hi = X.min(axis=0), X.max(axis=0)
+    is_cost = np.array([c in cost for c in crit])
+    norm = np.where(is_cost, (hi - X) / (hi - lo), (X - lo) / (hi - lo))
+    w = np.array([weights[c] for c in crit])
+    return pd.Series(norm @ (w / w.sum()), index=scores["ID"])
+
+
+def test_solve_minmax_normalization_matches_manual(ranking_case):
     scores, weights = ranking_case
-    with pytest.warns(UserWarning):
+    with pytest.warns(UserWarning, match="Normalization Note"):
         res = FuzzyAHPSolver().solve(weights, scores)
-    assert res["Fuzzy_AHP_Rank"].min() == 1
+
+    expected = _minmax_scores(scores, weights, {"Cost / Price Competitiveness"})
+    got = res.set_index("ID")
+    np.testing.assert_allclose(got["Fuzzy_AHP_Score"].reindex(expected.index), expected, atol=EXACT_TOL)
+    assert got["Fuzzy_AHP_Rank"].min() == 1
+    assert got["Fuzzy_AHP_Score"].idxmax() == got["Fuzzy_AHP_Rank"].idxmin()
+
+
+def test_solve_minmax_respects_criteria_types_override(ranking_case):
+    """criteria_types overrides the registered direction (here: Quality treated as cost)."""
+    scores, weights = ranking_case
+    override = {"Quality Performance": "cost"}
+    with pytest.warns(UserWarning):
+        res = FuzzyAHPSolver().solve(weights, scores, criteria_types=override)
+
+    expected = _minmax_scores(scores, weights, {"Cost / Price Competitiveness", "Quality Performance"})
+    got = res.set_index("ID")["Fuzzy_AHP_Score"].reindex(expected.index)
+    np.testing.assert_allclose(got, expected, atol=EXACT_TOL)
+
+
+def test_solve_with_fuzzy_weights_ranks_like_their_centroids(ranking_case):
+    """TFN weights give the same ranking as crisp weights equal to their centroids."""
+    scores, weights = ranking_case
+    tfn = {c: (0.8 * w, w, 1.2 * w) for c, w in weights.items()}
+    with pytest.warns(UserWarning):
+        fuzzy = FuzzyAHPSolver().solve(tfn, scores).set_index("ID")
+        crisp = FuzzyAHPSolver().solve(weights, scores).set_index("ID")
+    assert (fuzzy["Fuzzy_AHP_Rank"] == crisp["Fuzzy_AHP_Rank"].reindex(fuzzy.index)).all()
