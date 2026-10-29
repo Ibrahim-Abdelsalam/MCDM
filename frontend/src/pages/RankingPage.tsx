@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import ReactECharts from "echarts-for-react";
 import {
   Award,
@@ -31,6 +31,12 @@ export const RankingPage: React.FC = () => {
   const [selectedRadarAlts, setSelectedRadarAlts] = useState<string[]>(
     alternatives.slice(0, 3).map((a) => a.id)
   );
+
+  useEffect(() => {
+    setResults([]);
+    setErrorMsg(null);
+    setSelectedRadarAlts(alternatives.slice(0, 3).map((a) => a.id));
+  }, [role, alternatives]);
 
   const isSupplier = role === "supplier";
 
@@ -148,11 +154,6 @@ export const RankingPage: React.FC = () => {
           <>
             Execute classical and fuzzy multi-criteria decision algorithms across your active {role} evaluation dataset.
           </>
-        }
-        badge={
-          <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15 text-white border border-white/20">
-            {selectedMethod.replace("_", " ")}
-          </span>
         }
         actions={
           <button
@@ -351,7 +352,12 @@ export const RankingPage: React.FC = () => {
             <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">Score Hierarchy</h3>
               <div className="h-80">
-                <ReactECharts option={barChartOption} style={{ height: "100%", width: "100%" }} />
+                <ReactECharts
+                  option={barChartOption}
+                  notMerge={true}
+                  lazyUpdate={true}
+                  style={{ height: "100%", width: "100%" }}
+                />
               </div>
             </div>
           </div>
@@ -394,7 +400,12 @@ export const RankingPage: React.FC = () => {
             </div>
 
             <div className="h-96">
-              <ReactECharts option={radarChartOption} style={{ height: "100%", width: "100%" }} />
+              <ReactECharts
+                option={radarChartOption}
+                notMerge={true}
+                lazyUpdate={true}
+                style={{ height: "100%", width: "100%" }}
+              />
             </div>
           </div>
         </div>

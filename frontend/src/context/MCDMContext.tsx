@@ -112,34 +112,54 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setWeights(sc.weights);
         setAlternatives(sc.alternatives);
 
-        const n = sc.criteria.length;
-        setPairwiseMatrix(
-          Array.from({ length: n }, (_, i) =>
-            Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
-          )
-        );
-        setDematelMatrix(
-          Array.from({ length: n }, (_, i) =>
-            Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i + j) % 3))
-          )
-        );
+        if (sc.pairwise_matrix) {
+          setPairwiseMatrix(sc.pairwise_matrix);
+        } else {
+          const n = sc.criteria.length;
+          setPairwiseMatrix(
+            Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
+            )
+          );
+        }
+
+        if (sc.dematel_direct_matrix) {
+          setDematelMatrix(sc.dematel_direct_matrix);
+        } else {
+          const n = sc.criteria.length;
+          setDematelMatrix(
+            Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i + j) % 3))
+            )
+          );
+        }
       } else if (scenario === "buyer") {
         const bc = data.buyer_scenario;
         setCriteria(bc.criteria);
         setWeights(bc.weights);
         setAlternatives(bc.alternatives);
 
-        const n = bc.criteria.length;
-        setPairwiseMatrix(
-          Array.from({ length: n }, (_, i) =>
-            Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
-          )
-        );
-        setDematelMatrix(
-          Array.from({ length: n }, (_, i) =>
-            Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i * 2 + j) % 4))
-          )
-        );
+        if (bc.pairwise_matrix) {
+          setPairwiseMatrix(bc.pairwise_matrix);
+        } else {
+          const n = bc.criteria.length;
+          setPairwiseMatrix(
+            Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
+            )
+          );
+        }
+
+        if (bc.dematel_direct_matrix) {
+          setDematelMatrix(bc.dematel_direct_matrix);
+        } else {
+          const n = bc.criteria.length;
+          setDematelMatrix(
+            Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i * 2 + j) % 4))
+            )
+          );
+        }
       } else {
         const tb = data.textbook_scenario;
         setCriteria(tb.criteria);

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import ReactECharts from "echarts-for-react";
 import {
   GitBranch,
@@ -26,6 +26,13 @@ export const DematelPage: React.FC = () => {
   const n = criteria.length;
   const isSupplier = role === "supplier";
 
+  // Reset results when role or criteria count changes
+  useEffect(() => {
+    setDematelResult(null);
+    setThresholdAlpha(null);
+    setErrorMsg(null);
+  }, [role, criteria]);
+
   const handleCellChange = (i: number, j: number, valStr: string) => {
     let val = parseFloat(valStr) || 0;
     if (i === j) val = 0; // diagonal remains 0
@@ -37,7 +44,7 @@ export const DematelPage: React.FC = () => {
     setDematelMatrix(nextMatrix);
   };
 
-  const handleRunAnalysis = async () => {
+  const handleRunAnalysis = async (customAlpha?: number) => {
     if (n < 2) {
       setErrorMsg("Please define at least 2 criteria in Setup.");
       return;
@@ -47,10 +54,11 @@ export const DematelPage: React.FC = () => {
 
     try {
       const critNames = criteria.map((c) => c.name);
+      const alphaToUse = customAlpha !== undefined ? customAlpha : thresholdAlpha;
       const res = await api.runDematel({
         criteria: critNames,
         direct_matrix: dematelMatrix,
-        threshold: thresholdAlpha,
+        threshold: alphaToUse,
       });
 
       setDematelResult(res);
@@ -63,6 +71,45 @@ export const DematelPage: React.FC = () => {
       setLoading(false);
     }
   };
+
+  // Auto-update model when user edits the direct relation matrix
+  useEffect(() => {
+    if (!dematelResult) return;
+    const timer = setTimeout(() => {
+      handleRunAnalysis();
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [dematelMatrix]);
+
+  const currentThreshold = thresholdAlpha ?? dematelResult?.threshold ?? 0;
+
+  // Reactively calculate active edges that pass the threshold
+  const activeEdges = useMemo(() => {
+    if (!dematelResult) return [];
+    const crits = dematelResult.criteria;
+    const T = dematelResult.total_relation_matrix;
+    const res: Array<{ source: string; target: string; weight: number }> = [];
+
+    if (T && T.length === crits.length) {
+      for (let i = 0; i < crits.length; i++) {
+        for (let j = 0; j < crits.length; j++) {
+          if (i !== j) {
+            const val = T[i][j];
+            if (val >= currentThreshold) {
+              res.push({
+                source: crits[i],
+                target: crits[j],
+                weight: Number(val.toFixed(4)),
+              });
+            }
+          }
+        }
+      }
+    } else {
+      return (dematelResult.edges || []).filter((e) => e.weight >= currentThreshold);
+    }
+    return res;
+  }, [dematelResult, currentThreshold]);
 
   const handleApplyProminenceWeights = () => {
     if (!dematelResult) return;
@@ -168,14 +215,14 @@ export const DematelPage: React.FC = () => {
                 itemStyle: { color: isCause ? "#2e7d5e" : isSupplier ? "#0f4662" : "#39466c" },
               };
             }),
-            links: dematelResult.edges.map((e) => ({
+            links: activeEdges.map((e) => ({
               source: e.source,
               target: e.target,
               value: e.weight,
               lineStyle: {
-                width: Math.max(1, e.weight * 5),
+                width: Math.max(1.5, Math.min(6, e.weight * 10)),
                 curveness: 0.2,
-                color: "#64748b",
+                color: isSupplier ? "#0f4662" : "#39466c",
               },
             })),
             lineStyle: { opacity: 0.85 },
@@ -194,14 +241,9 @@ export const DematelPage: React.FC = () => {
             Analyze criteria interdependencies, classify factors into Cause and Effect groups, and model influence networks.
           </>
         }
-        badge={
-          <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15 text-white border border-white/20">
-            {role.toUpperCase()} CAUSAL
-          </span>
-        }
         actions={
           <button
-            onClick={handleRunAnalysis}
+            onClick={() => handleRunAnalysis()}
             disabled={loading || n < 2}
             className="flex items-center gap-2 px-6 py-2.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl transition-all shadow-md shadow-emerald-600/30 disabled:opacity-50"
           >
@@ -291,7 +333,12 @@ export const DematelPage: React.FC = () => {
                 <span className="text-xs text-slate-500">Green = Cause, Blue = Effect</span>
               </div>
               <div className="h-80">
-                <ReactECharts option={causalPlotOption} style={{ height: "100%", width: "100%" }} />
+                <ReactECharts
+                  option={causalPlotOption}
+                  notMerge={true}
+                  lazyUpdate={true}
+                  style={{ height: "100%", width: "100%" }}
+                />
               </div>
             </div>
 
@@ -303,31 +350,63 @@ export const DematelPage: React.FC = () => {
                     Influence Network Diagram
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Arrows indicate influence above threshold <MathSym>α</MathSym>
+                    Directional arrows depict causal influences meeting threshold <MathSym>α</MathSym>
                   </p>
                 </div>
+              </div>
 
-                {/* Threshold Slider */}
-                <div className="flex items-center gap-2 text-xs">
+              {/* Real-time Interactive Threshold Controls */}
+              <div className="flex flex-wrap items-center gap-2.5 text-xs bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Sliders className="w-3.5 h-3.5 text-brand-600" />
                   <span className="font-semibold text-slate-700 dark:text-slate-300">
                     Threshold (<MathSym>α</MathSym>):
                   </span>
-                  <input
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    max="1"
-                    value={thresholdAlpha ?? dematelResult.threshold}
-                    onChange={(e) => {
-                      setThresholdAlpha(parseFloat(e.target.value) || 0);
-                      handleRunAnalysis();
-                    }}
-                    className="w-20 px-2 py-0.5 font-mono text-center border rounded dark:bg-slate-800 dark:border-slate-700"
-                  />
                 </div>
+
+                <input
+                  type="range"
+                  min={0}
+                  max={0.8}
+                  step={0.005}
+                  value={currentThreshold}
+                  onChange={(e) => setThresholdAlpha(parseFloat(e.target.value))}
+                  className="w-24 sm:w-32 accent-brand-600 cursor-pointer"
+                  title="Drag to dynamically filter influence arrows"
+                />
+
+                <input
+                  type="number"
+                  step="0.005"
+                  min="0"
+                  max="2"
+                  value={Number(currentThreshold.toFixed(4))}
+                  onChange={(e) => setThresholdAlpha(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="w-20 px-2 py-0.5 font-mono text-center border rounded-lg dark:bg-slate-800 dark:border-slate-700 text-xs shadow-inner"
+                  title="Direct threshold value"
+                />
+
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300 font-semibold border border-brand-200 dark:border-brand-800 shrink-0">
+                  {activeEdges.length} arrow{activeEdges.length === 1 ? "" : "s"}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setThresholdAlpha(dematelResult.threshold)}
+                  title="Reset threshold to matrix mean"
+                  className="text-[11px] text-slate-500 hover:text-brand-600 underline ml-auto cursor-pointer"
+                >
+                  Reset Mean ({dematelResult.threshold.toFixed(4)})
+                </button>
               </div>
+
               <div className="h-80">
-                <ReactECharts option={networkOption} style={{ height: "100%", width: "100%" }} />
+                <ReactECharts
+                  option={networkOption}
+                  notMerge={true}
+                  lazyUpdate={true}
+                  style={{ height: "100%", width: "100%" }}
+                />
               </div>
             </div>
           </div>

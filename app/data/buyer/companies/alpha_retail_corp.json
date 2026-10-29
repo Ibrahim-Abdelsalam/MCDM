@@ -1,0 +1,15 @@
+{
+  "company_name": "Alpha Retail Corp",
+  "entity_type": "buyer",
+  "scores": {
+    "Compliance & Regulatory Standards": 8.9,
+    "Demand Stability & Predictability": 8.4,
+    "Financial Stability & Creditworthiness": 9.2,
+    "Long-Term Strategic Value": 9.0,
+    "Market Reputation & Brand Impact": 9.4,
+    "Order Volume & Growth Potential": 9.5,
+    "Payment Performance": 9.0,
+    "Responsiveness & Collaboration": 8.5,
+    "Technical Sophistication (Systems)": 8.8
+  }
+}

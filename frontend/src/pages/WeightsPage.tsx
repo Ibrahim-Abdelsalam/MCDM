@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import ReactECharts from "echarts-for-react";
 import {
   Scale,
@@ -36,6 +36,12 @@ export const WeightsPage: React.FC = () => {
   const [appliedNotice, setAppliedNotice] = useState(false);
   const [schemeNameInput, setSchemeNameInput] = useState("");
   const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCalculatedWeights(weights);
+    setConsistency(null);
+    setErrorMsg(null);
+  }, [role, weights]);
 
   const n = criteria.length;
   const isSupplier = role === "supplier";
@@ -152,11 +158,6 @@ export const WeightsPage: React.FC = () => {
             Build reciprocal pairwise comparisons on Saaty's 1–9 fundamental scale and verify consistency ratio (
             <MathSym>CR</MathSym> &lt; 0.10).
           </>
-        }
-        badge={
-          <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15 text-white border border-white/20">
-            {role.toUpperCase()} WEIGHTS
-          </span>
         }
         actions={
           <button
@@ -356,7 +357,12 @@ export const WeightsPage: React.FC = () => {
           </span>
         </div>
         <div className="h-72">
-          <ReactECharts option={chartOption} style={{ height: "100%", width: "100%" }} />
+          <ReactECharts
+            option={chartOption}
+            notMerge={true}
+            lazyUpdate={true}
+            style={{ height: "100%", width: "100%" }}
+          />
         </div>
       </div>
     </div>

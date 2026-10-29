@@ -220,11 +220,19 @@ class MethodRankingSummary(BaseModel):
     rankings: list[RankedAlternative]
 
 
+class RankShiftMetric(BaseModel):
+    mean_abs_shift: float = Field(..., description="Mean absolute difference in alternative ranks")
+    max_shift: int = Field(..., description="Maximum rank change experienced by any alternative")
+    rank_reversals: int = Field(..., description="Number of pairwise alternative rank inversions")
+
+
 class CompareResponse(BaseModel):
     alternatives: list[str]
     method_results: dict[str, list[RankedAlternative]]
     comparison_table: list[dict[str, Any]]
     spearman_correlations: dict[str, float]
+    kendall_correlations: dict[str, float] = {}
+    rank_shift_metrics: dict[str, RankShiftMetric] = {}
 
 
 # --------------------------------------------------------------------------- #

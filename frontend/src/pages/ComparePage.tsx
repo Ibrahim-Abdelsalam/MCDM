@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import ReactECharts from "echarts-for-react";
 import {
   BarChart3,
@@ -6,6 +6,9 @@ import {
   RefreshCw,
   Check,
   TrendingUp,
+  ArrowUpDown,
+  Layers,
+  Activity,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
@@ -26,6 +29,12 @@ export const ComparePage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [compareResult, setCompareResult] = useState<CompareResponse | null>(null);
+  const [activeMetricTab, setActiveMetricTab] = useState<"all" | "spearman" | "kendall" | "shifts">("all");
+
+  useEffect(() => {
+    setCompareResult(null);
+    setErrorMsg(null);
+  }, [role, alternatives]);
 
   const isSupplier = role === "supplier";
 
@@ -129,11 +138,6 @@ export const ComparePage: React.FC = () => {
             Examine ranking stability, visualize trajectory rank shifts across algorithms, and calculate pairwise Spearman rank correlation (<MathSym>r<sub>s</sub></MathSym>).
           </>
         }
-        badge={
-          <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15 text-white border border-white/20">
-            {role.toUpperCase()} BENCHMARK
-          </span>
-        }
         actions={
           <button
             onClick={handleRunCompare}
@@ -189,44 +193,148 @@ export const ComparePage: React.FC = () => {
       {/* Comparison Results */}
       {compareResult && (
         <div className="space-y-6">
-          {/* Spearman Correlation Cards */}
-          <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Spearman Rank Correlation Matrix (<MathSym>r<sub>s</sub></MathSym>)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Quantifies ranking agreement between methods (+1.0 = identical ranking, 0.0 = no correlation, -1.0 = inverse ranking).
-              </p>
+          {/* Multi-Method Ranking Stability & Correlation Analytics */}
+          <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-brand-600" />
+                  <span>Ranking Concordance & Stability Analytics</span>
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Evaluates ranking robustness across solvers using non-parametric correlations (Spearman <MathSym>r<sub>s</sub></MathSym>, Kendall <MathSym>τ<sub>b</sub></MathSym>) and rank inversion dynamics.
+                </p>
+              </div>
+
+              {/* View filter tabs */}
+              <div className="flex items-center gap-1 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-lg text-xs font-semibold self-start sm:self-auto">
+                <button
+                  onClick={() => setActiveMetricTab("all")}
+                  className={`px-2.5 py-1 rounded-md transition-all ${
+                    activeMetricTab === "all"
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
+                  }`}
+                >
+                  Overview
+                </button>
+                <button
+                  onClick={() => setActiveMetricTab("spearman")}
+                  className={`px-2.5 py-1 rounded-md transition-all ${
+                    activeMetricTab === "spearman"
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
+                  }`}
+                >
+                  Spearman (ρ)
+                </button>
+                <button
+                  onClick={() => setActiveMetricTab("kendall")}
+                  className={`px-2.5 py-1 rounded-md transition-all ${
+                    activeMetricTab === "kendall"
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
+                  }`}
+                >
+                  Kendall (τ)
+                </button>
+                <button
+                  onClick={() => setActiveMetricTab("shifts")}
+                  className={`px-2.5 py-1 rounded-md transition-all ${
+                    activeMetricTab === "shifts"
+                      ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
+                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400"
+                  }`}
+                >
+                  Rank Shifts (Δ)
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-              {Object.entries(compareResult.spearman_correlations).map(([pair, corr]) => (
-                <div
-                  key={pair}
-                  className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 dark:bg-slate-800/40 dark:border-slate-700 flex items-center justify-between"
-                >
-                  <div>
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-                      {pair.replace("_vs_", " ↔ ")}
-                    </span>
-                    <span className="text-lg font-black font-mono text-slate-900 dark:text-white">
-                      {corr.toFixed(4)}
-                    </span>
-                  </div>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      corr >= 0.8
-                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-                        : corr >= 0.5
-                        ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                        : "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
-                    }`}
+            {/* Pairwise Metric Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {Object.keys(compareResult.spearman_correlations).map((pair) => {
+                const spearmanVal = compareResult.spearman_correlations[pair] ?? 1.0;
+                const kendallVal = compareResult.kendall_correlations?.[pair] ?? spearmanVal;
+                const shiftData = compareResult.rank_shift_metrics?.[pair] ?? {
+                  mean_abs_shift: 0,
+                  max_shift: 0,
+                  rank_reversals: 0,
+                };
+
+                const isHigh = spearmanVal >= 0.8 && kendallVal >= 0.7;
+                const isModerate = spearmanVal >= 0.5;
+
+                return (
+                  <div
+                    key={pair}
+                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 dark:bg-slate-800/40 dark:border-slate-700 flex flex-col justify-between gap-3"
                   >
-                    {corr >= 0.8 ? "High Agreement" : corr >= 0.5 ? "Moderate" : "Divergent"}
-                  </span>
-                </div>
-              ))}
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        {pair.replace("_vs_", " ↔ ").replace(/_/g, " ")}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          isHigh
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                            : isModerate
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                            : "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                        }`}
+                      >
+                        {isHigh ? "Strong Agreement" : isModerate ? "Moderate Agreement" : "Sensitive / Divergent"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
+                      {(activeMetricTab === "all" || activeMetricTab === "spearman") && (
+                        <div className="bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-medium">
+                            Spearman (<MathSym>r<sub>s</sub></MathSym>)
+                          </span>
+                          <span className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                            {spearmanVal.toFixed(4)}
+                          </span>
+                        </div>
+                      )}
+
+                      {(activeMetricTab === "all" || activeMetricTab === "kendall") && (
+                        <div className="bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-medium">
+                            Kendall (<MathSym>τ<sub>b</sub></MathSym>)
+                          </span>
+                          <span className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                            {kendallVal.toFixed(4)}
+                          </span>
+                        </div>
+                      )}
+
+                      {(activeMetricTab === "all" || activeMetricTab === "shifts") && (
+                        <>
+                          <div className="bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-medium">
+                              Mean Shift (<MathSym>Δ<sub>mean</sub></MathSym>)
+                            </span>
+                            <span className="text-base font-bold font-mono text-slate-900 dark:text-white">
+                              {shiftData.mean_abs_shift.toFixed(2)} pos
+                            </span>
+                          </div>
+
+                          <div className="bg-white dark:bg-slate-800 p-2 rounded-lg border border-slate-100 dark:border-slate-700">
+                            <span className="text-[10px] text-slate-500 dark:text-slate-400 block font-medium">
+                              Inversions / Max Δ
+                            </span>
+                            <span className="text-base font-bold font-mono text-brand-600 dark:text-brand-400">
+                              {shiftData.rank_reversals} rev / ±{shiftData.max_shift}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -242,7 +350,12 @@ export const ComparePage: React.FC = () => {
               <span className="text-xs text-slate-500">Lines show rank transitions across solvers</span>
             </div>
             <div className="h-96">
-              <ReactECharts option={bumpChartOption} style={{ height: "100%", width: "100%" }} />
+              <ReactECharts
+                option={bumpChartOption}
+                notMerge={true}
+                lazyUpdate={true}
+                style={{ height: "100%", width: "100%" }}
+              />
             </div>
           </div>
 

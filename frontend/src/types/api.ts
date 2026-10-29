@@ -100,11 +100,19 @@ export interface CompareRequest {
   ahp_normalization?: "minmax" | "sum";
 }
 
+export interface RankShiftMetric {
+  mean_abs_shift: number;
+  max_shift: number;
+  rank_reversals: number;
+}
+
 export interface CompareResponse {
   alternatives: string[];
   method_results: Record<string, RankedAlternative[]>;
   comparison_table: Array<Record<string, any>>;
   spearman_correlations: Record<string, number>;
+  kendall_correlations?: Record<string, number>;
+  rank_shift_metrics?: Record<string, RankShiftMetric>;
 }
 
 export type EntityRole = "supplier" | "buyer";

@@ -1,0 +1,15 @@
+{
+  "scheme_name": "Equal Weights",
+  "entity_type": "buyer",
+  "weights": {
+    "Compliance & Regulatory Standards": 1.0,
+    "Demand Stability & Predictability": 1.0,
+    "Financial Stability & Creditworthiness": 1.0,
+    "Long-Term Strategic Value": 1.0,
+    "Market Reputation & Brand Impact": 1.0,
+    "Order Volume & Growth Potential": 1.0,
+    "Payment Performance": 1.0,
+    "Responsiveness & Collaboration": 1.0,
+    "Technical Sophistication (Systems)": 1.0
+  }
+}

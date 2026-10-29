@@ -6,6 +6,8 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException
 
+from scipy.stats import kendalltau
+
 from app.core.ahp import AHPSolver
 from app.core.fuzzy_ahp import FuzzyAHPSolver
 from app.core.fuzzy_topsis import FuzzyTOPSISSolver
@@ -14,6 +16,7 @@ from app.core.vikor import VIKORSolver
 from backend.schemas import (
     CompareRequest,
     CompareResponse,
+    RankShiftMetric,
     RankedAlternative,
 )
 
@@ -151,22 +154,52 @@ def compare_mcdm_methods(request: CompareRequest) -> CompareResponse:
                 row_dict[f"{m}_Rank"] = rank_map[m].get(aid, 0)
             comparison_table.append(row_dict)
 
-        # Pairwise Spearman correlations
+        # Pairwise Spearman & Kendall correlations, plus rank shifts
         spearman_correlations = {}
+        kendall_correlations = {}
+        rank_shift_metrics: dict[str, RankShiftMetric] = {}
         methods = list(request.methods)
         for i in range(len(methods)):
             for j in range(i + 1, len(methods)):
                 m1, m2 = methods[i], methods[j]
                 r1 = [rank_map[m1][aid] for aid in alt_ids]
                 r2 = [rank_map[m2][aid] for aid in alt_ids]
+                pair_key = f"{m1}_vs_{m2}"
+
+                # Spearman rho
                 corr = _compute_spearman(r1, r2)
-                spearman_correlations[f"{m1}_vs_{m2}"] = round(corr, 4)
+                spearman_correlations[pair_key] = round(corr, 4)
+
+                # Kendall tau
+                tau_val, _ = kendalltau(r1, r2)
+                kendall_correlations[pair_key] = round(float(tau_val) if not np.isnan(tau_val) else 1.0, 4)
+
+                # Shifts & reversals
+                shifts = [abs(a - b) for a, b in zip(r1, r2)]
+                mean_shift = round(float(np.mean(shifts)), 3) if shifts else 0.0
+                max_shift = int(np.max(shifts)) if shifts else 0
+
+                reversals = 0
+                for idx_a in range(len(r1)):
+                    for idx_b in range(idx_a + 1, len(r1)):
+                        diff1 = r1[idx_a] - r1[idx_b]
+                        diff2 = r2[idx_a] - r2[idx_b]
+                        if (diff1 > 0 and diff2 < 0) or (diff1 < 0 and diff2 > 0):
+                            reversals += 1
+
+                rank_shift_metrics[pair_key] = RankShiftMetric(
+                    mean_abs_shift=mean_shift,
+                    max_shift=max_shift,
+                    rank_reversals=reversals,
+                )
 
         return CompareResponse(
             alternatives=alt_ids,
             method_results=method_results,
             comparison_table=comparison_table,
             spearman_correlations=spearman_correlations,
+            kendall_correlations=kendall_correlations,
+            rank_shift_metrics=rank_shift_metrics,
         )
 
     except Exception as exc:

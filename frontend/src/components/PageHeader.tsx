@@ -5,14 +5,12 @@ interface PageHeaderProps {
   title: React.ReactNode;
   description: React.ReactNode;
   actions?: React.ReactNode;
-  badge?: React.ReactNode;
 }
 
 export const PageHeader: React.FC<PageHeaderProps> = ({
   title,
   description,
   actions,
-  badge,
 }) => {
   const { role } = useMCDM();
   const isSupplier = role === "supplier";
@@ -26,10 +24,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
       }`}
     >
       <div className="space-y-1 relative z-10 max-w-3xl">
-        <div className="flex items-center gap-2.5">
-          <h2 className="text-2xl font-bold tracking-tight text-white">{title}</h2>
-          {badge}
-        </div>
+        <h2 className="text-2xl font-bold tracking-tight text-white">{title}</h2>
         <p className="text-sm text-slate-200 leading-relaxed font-normal">{description}</p>
       </div>
 

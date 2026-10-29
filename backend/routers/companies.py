@@ -27,7 +27,8 @@ def list_companies(
     records: list[CompanyRecord] = []
 
     for name in company_names:
-        data = manager.get_company(entity_type, name)
+        path = manager._find_company_file(entity_type, name)
+        data = manager._load_company_file(path) if path else {}
         records.append(
             CompanyRecord(
                 company_name=data.get("company_name", name),
@@ -44,7 +45,7 @@ def save_company(payload: CompanyRecord) -> CompanyRecord:
     """Save or update a company record with criterion evaluation scores."""
     manager = CompanyManager()
     try:
-        manager.save_company(payload.entity_type, payload.company_name, payload.scores)
+        manager.add_company(payload.entity_type, payload.company_name, payload.scores)
         return payload
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -60,8 +61,10 @@ def delete_company(
     """Delete a company record by name."""
     manager = CompanyManager()
     try:
-        manager.delete_company(entity_type, company_name)
+        manager.remove_company(entity_type, company_name)
         return {"status": "success", "message": f"Company '{company_name}' deleted."}
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except Exception as exc:
@@ -88,7 +91,7 @@ def generate_synthetic_companies(payload: GenerateCompaniesRequest) -> CompanyLi
 
         if payload.persist:
             try:
-                manager.save_company(payload.entity_type, comp_id, scores)
+                manager.add_company(payload.entity_type, comp_id, scores)
             except Exception:
                 pass
 
