@@ -9,6 +9,7 @@ import pandas as pd
 
 from .ahp import AHPSolver
 from .dematel import DEMATELResult, DEMATELSolver
+from .fuzzy_ahp import FuzzyAHPSolver
 from .fuzzy_topsis import FuzzyTOPSISSolver
 from .topsis import TOPSISSolver
 from .vikor import VIKORSolver
@@ -22,6 +23,7 @@ class MCDMSolverEngine:
         """Initialize the solver engine."""
         self.weight_manager = WeightSchemeManager()
         self.ahp_solver = AHPSolver()
+        self.fuzzy_ahp_solver = FuzzyAHPSolver()
         self.dematel_solver = DEMATELSolver()
         self.topsis_solver = TOPSISSolver()
         self.fuzzy_topsis_solver = FuzzyTOPSISSolver()
@@ -79,6 +81,7 @@ class MCDMSolverEngine:
         methods: list[str],
         v: float = 0.5,
         custom_weights: Mapping[str, Mapping[str, Any]] | None = None,
+        ahp_normalization: str = "minmax",
     ) -> pd.DataFrame:
         """
         Run complete MCDM analysis across one or more weight schemes and methods.
@@ -87,10 +90,11 @@ class MCDMSolverEngine:
             entity_type: "supplier" or "buyer"
             scores_df: DataFrame with ID column and criterion score columns
             weight_scheme_names: list of weight scheme names to apply
-            methods: list of method names: "AHP", "TOPSIS", "FUZZY_TOPSIS", "VIKOR"
+            methods: list of method names: "AHP", "FUZZY_AHP", "TOPSIS", "FUZZY_TOPSIS", "VIKOR"
             v: VIKOR v parameter (0.0–1.0, default 0.5)
             custom_weights: optional mapping {scheme_name: weight_dict} (e.g., DEMATEL-derived
                 or fuzzy weights) that can be used directly without disk lookup
+            ahp_normalization: "minmax" (rescales into [0, 1]) or "sum" (Saaty priority normalization)
         
         Returns:
             Merged DataFrame with columns: [ID, {METHOD}_{SCHEME}_Score, {METHOD}_{SCHEME}_Rank, ...]
@@ -100,7 +104,7 @@ class MCDMSolverEngine:
         if not methods:
             raise ValueError("At least one method must be selected.")
         
-        valid_methods = {"AHP", "TOPSIS", "FUZZY_TOPSIS", "Fuzzy_TOPSIS", "VIKOR"}
+        valid_methods = {"AHP", "FUZZY_AHP", "Fuzzy_AHP", "TOPSIS", "FUZZY_TOPSIS", "Fuzzy_TOPSIS", "VIKOR"}
         invalid_methods = set(methods) - valid_methods
         if invalid_methods:
             raise ValueError(f"Unknown methods: {invalid_methods}")
@@ -120,9 +124,18 @@ class MCDMSolverEngine:
             
             # Run requested methods
             if "AHP" in normalized_methods:
-                ahp_result = self.ahp_solver.solve(weight_vector, scores_df)
+                ahp_result = self.ahp_solver.solve(
+                    weight_vector, scores_df, normalization=ahp_normalization
+                )
                 merged_results[f"AHP_{safe_scheme_name}_Score"] = ahp_result["AHP_Score"]
                 merged_results[f"AHP_{safe_scheme_name}_Rank"] = ahp_result["AHP_Rank"]
+
+            if "FUZZY_AHP" in normalized_methods:
+                fahp_result = self.fuzzy_ahp_solver.solve(
+                    weight_vector, scores_df, normalization=ahp_normalization
+                )
+                merged_results[f"Fuzzy_AHP_{safe_scheme_name}_Score"] = fahp_result["Fuzzy_AHP_Score"]
+                merged_results[f"Fuzzy_AHP_{safe_scheme_name}_Rank"] = fahp_result["Fuzzy_AHP_Rank"]
             
             if "TOPSIS" in normalized_methods:
                 topsis_result = self.topsis_solver.solve(weight_vector, scores_df)

@@ -6,8 +6,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.core.ahp import AHPSolver
+from app.core.ahp import AHP_NORMALIZATION_WARNING, AHPSolver
+from app.core.fuzzy_ahp import FuzzyAHPSolver
 from app.core.normalizer import Normalizer
+from app.core.solver_engine import MCDMSolverEngine
+from app.core.synthetic.ahp_generator import AHPGenerator
 from app.core.topsis import TOPSISSolver
 
 # --------------------------------------------------------------------------- #
@@ -343,3 +346,148 @@ def test_ahp_consistency_inconsistent_matrix_detected():
     metrics = AHPSolver().compute_consistency(mat)
     assert metrics["CR"] > 0.10
     assert metrics["is_consistent"] is False
+
+
+# =========================================================================== #
+# 6. AHP Normalization Options ("sum" vs "minmax") & Warning Note
+# =========================================================================== #
+
+def test_ahp_reproduces_methods_tex_sum_normalization():
+    """Verify exact reproduction of Methods.tex Section 4.4 Part B AHP alternative scoring with sum-normalization."""
+    # Weights from Methods.tex Section 4.4 Part A
+    ahp_w = {PRICE: 0.6038, STORAGE: 0.1365, CAMERA: 0.1958, LOOKS: 0.0646}
+    
+    with pytest.warns(UserWarning, match="AHP Alternative Normalization Note"):
+        res = AHPSolver().solve(ahp_w, PHONES_3, criteria_types=PHONE_TYPES, normalization="sum")
+    
+    scores = res.set_index("ID")["AHP_Score"]
+    ranks = res.set_index("ID")["AHP_Rank"]
+    
+    # Expected from Methods.tex Table:
+    # Mobile 1: 0.3221 (Rank 3)
+    # Mobile 2: 0.3386 (Rank 2)
+    # Mobile 3: 0.3400 (Rank 1)
+    assert scores["Mobile 3"] == pytest.approx(0.3400, abs=1e-3)
+    assert scores["Mobile 2"] == pytest.approx(0.3386, abs=1e-3)
+    assert scores["Mobile 1"] == pytest.approx(0.3221, abs=1e-3)
+    
+    assert ranks["Mobile 3"] == 1
+    assert ranks["Mobile 2"] == 2
+    assert ranks["Mobile 1"] == 3
+
+
+def test_ahp_normalization_warning_always_triggered():
+    """The methodological design note must always be triggered for both minmax and sum."""
+    with pytest.warns(UserWarning, match="AHP Alternative Normalization Note"):
+        AHPSolver().solve(EQUAL_W_4, PHONES_3, normalization="minmax")
+        
+    with pytest.warns(UserWarning, match="AHP Alternative Normalization Note"):
+        AHPSolver().solve(EQUAL_W_4, PHONES_3, normalization="sum")
+
+
+def test_ahp_unknown_normalization_raises():
+    with pytest.raises(ValueError, match="Unknown normalization"):
+        AHPSolver().solve(EQUAL_W_4, PHONES_3, normalization="invalid_mode")
+
+
+# =========================================================================== #
+# 7. Dedicated FuzzyAHPSolver in app/core/fuzzy_ahp.py
+# =========================================================================== #
+
+def test_fuzzy_ahp_solver_isolated_module():
+    """Verify FuzzyAHPSolver operates independently in app/core/fuzzy_ahp.py."""
+    pairwise_data = [
+        {"criterion_i": "Price", "criterion_j": "Storage", "l": 4.0, "m": 5.0, "u": 6.0},
+        {"criterion_i": "Price", "criterion_j": "Camera", "l": 3.0, "m": 4.0, "u": 5.0},
+        {"criterion_i": "Price", "criterion_j": "Looks", "l": 6.0, "m": 7.0, "u": 8.0},
+        {"criterion_i": "Storage", "criterion_j": "Camera", "l": 1/3, "m": 0.5, "u": 1.0},
+        {"criterion_i": "Storage", "criterion_j": "Looks", "l": 2.0, "m": 3.0, "u": 4.0},
+        {"criterion_i": "Camera", "criterion_j": "Looks", "l": 2.0, "m": 3.0, "u": 4.0},
+    ]
+    pairwise_df = pd.DataFrame(pairwise_data)
+    
+    solver = FuzzyAHPSolver()
+    weights = solver.derive_weights(pairwise_df)
+    assert weights["Price"] == pytest.approx(0.598, abs=3e-3)
+    assert sum(weights.values()) == pytest.approx(1.0, abs=1e-9)
+    
+    # Fuzzy non-defuzzified weights
+    fuzzy_w = solver.derive_fuzzy_weights(pairwise_df)
+    assert len(fuzzy_w) == 4
+    for k, (wl, wm, wu) in fuzzy_w.items():
+        assert wl <= wm <= wu
+        assert wl > 0
+        
+    # Solve alternative ranking using fuzzy weights
+    res_fuzzy = solver.solve(fuzzy_w, PHONES_3, criteria_types=PHONE_TYPES, normalization="sum")
+    assert "Fuzzy_AHP_Score" in res_fuzzy.columns
+    assert "Fuzzy_AHP_Rank" in res_fuzzy.columns
+    assert list(res_fuzzy["Fuzzy_AHP_Rank"]) == [1, 2, 3]
+
+
+def test_fuzzy_ahp_compute_consistency_methods():
+    pairwise_data = [
+        {"criterion_i": "A", "criterion_j": "B", "l": 2.0, "m": 3.0, "u": 4.0},
+        {"criterion_i": "B", "criterion_j": "C", "l": 1.0, "m": 2.0, "u": 3.0},
+        {"criterion_i": "A", "criterion_j": "C", "l": 4.0, "m": 6.0, "u": 8.0},
+    ]
+    df = pd.DataFrame(pairwise_data)
+    solver = FuzzyAHPSolver()
+    
+    c_graded = solver.compute_consistency(df, defuzz_method="graded_mean")
+    c_tri = solver.compute_consistency(df, defuzz_method="triangular_mean")
+    c_modal = solver.compute_consistency(df, defuzz_method="modal")
+    
+    assert c_graded["is_consistent"] is True
+    assert c_tri["is_consistent"] is True
+    assert c_modal["is_consistent"] is True
+
+
+# =========================================================================== #
+# 8. Saaty Scale 1-9 in AHPGenerator
+# =========================================================================== #
+
+def test_ahp_generator_saaty_scale_1_to_9():
+    """Verify that AHPGenerator._to_tfn supports the full Saaty 1-9 scale without truncation at 6."""
+    gen = AHPGenerator()
+    
+    # Check values 7, 8, 9
+    tfn_7 = gen._to_tfn(7.0)
+    assert tfn_7 == (6.0, 7.0, 8.0)
+    
+    tfn_8 = gen._to_tfn(8.0)
+    assert tfn_8 == (7.0, 8.0, 9.0)
+    
+    tfn_9 = gen._to_tfn(9.0)
+    assert tfn_9 == (8.0, 9.0, 9.0)
+    
+    # Check reciprocals 1/9, 1/8, 1/7
+    inv_9 = gen._to_tfn(1.0 / 9.0)
+    assert inv_9 == (1.0 / 9.0, 1.0 / 9.0, 1.0 / 8.0)
+    
+    inv_7 = gen._to_tfn(1.0 / 7.0)
+    assert inv_7 == (1.0 / 8.0, 1.0 / 7.0, 1.0 / 6.0)
+
+
+# =========================================================================== #
+# 9. MCDMSolverEngine Integration with Crisp AHP and Fuzzy AHP
+# =========================================================================== #
+
+def test_solver_engine_supports_crisp_and_fuzzy_ahp():
+    engine = MCDMSolverEngine()
+    methods = ["AHP", "FUZZY_AHP", "TOPSIS"]
+    res = engine.run_analysis(
+        entity_type="supplier",
+        scores_df=PHONES_3,
+        weight_scheme_names=["custom_w"],
+        methods=methods,
+        custom_weights={"custom_w": EQUAL_W_4},
+        ahp_normalization="sum",
+    )
+    
+    assert "AHP_custom_w_Score" in res.columns
+    assert "AHP_custom_w_Rank" in res.columns
+    assert "Fuzzy_AHP_custom_w_Score" in res.columns
+    assert "Fuzzy_AHP_custom_w_Rank" in res.columns
+    assert "TOPSIS_custom_w_Score" in res.columns
+
