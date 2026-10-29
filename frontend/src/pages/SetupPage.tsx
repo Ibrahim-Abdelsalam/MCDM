@@ -108,27 +108,63 @@ export const SetupPage: React.FC = () => {
         const text = evt.target?.result as string;
         const lines = text.split("\n").filter((l) => l.trim().length > 0);
         if (lines.length < 2) {
-          throw new Error("CSV file must contain a header and at least one data row.");
+          throw new Error("File is empty or contains only a header. (Usable: 0 rows). Please provide data rows.");
         }
-        const headerCols = lines[0].split(",").map((c) => c.trim());
+        const headerCols = lines[0].split(",").map((c) => c.trim()).filter((c) => c.length > 0);
+        if (headerCols.length < 2) {
+          throw new Error("File must contain an ID column and at least one criterion column.");
+        }
+
         const importedCrits = headerCols.slice(1).map((col) => {
           const isCost = col.toLowerCase().includes("(cost)");
           const cleanName = col.replace(/\s*\((benefit|cost)\)/i, "").trim();
           return { name: cleanName, type: (isCost ? "cost" : "benefit") as "benefit" | "cost" };
         });
 
-        const importedAlts = lines.slice(1).map((line) => {
+        let usableCount = 0;
+        let unusableCount = 0;
+        const validAlts: { id: string; scores: Record<string, number> }[] = [];
+
+        lines.slice(1).forEach((line) => {
           const parts = line.split(",").map((p) => p.trim());
           const altId = parts[0];
+          if (!altId || parts.length < headerCols.length) {
+            unusableCount++;
+            return;
+          }
           const scores: Record<string, number> = {};
+          let hasInvalidScore = false;
           importedCrits.forEach((c, idx) => {
-            scores[c.name] = parseFloat(parts[idx + 1]) || 0;
+            const rawVal = parts[idx + 1];
+            const parsed = parseFloat(rawVal);
+            if (rawVal === "" || rawVal === undefined || isNaN(parsed)) {
+              hasInvalidScore = true;
+            } else {
+              scores[c.name] = parsed;
+            }
           });
-          return { id: altId, scores };
+
+          if (hasInvalidScore) {
+            unusableCount++;
+          } else {
+            validAlts.push({ id: altId, scores });
+            usableCount++;
+          }
         });
 
+        if (usableCount === 0) {
+          throw new Error(`File has no usable rows. (0 usable rows, ${unusableCount} unusable rows with missing/empty data). Nothing was fabricated.`);
+        }
+
         importedCrits.forEach((c) => addCriterion(c));
-        importedAlts.forEach((a) => addAlternative(a));
+        validAlts.forEach((a) => addAlternative(a));
+
+        if (unusableCount > 0) {
+          setSavedSuccessMsg(`Imported ${usableCount} usable entities (${unusableCount} unusable rows with missing data were skipped).`);
+        } else {
+          setSavedSuccessMsg(`Successfully imported all ${usableCount} usable entities!`);
+        }
+        setTimeout(() => setSavedSuccessMsg(null), 5000);
       } catch (err: any) {
         setImportError(err.message || "Failed to parse CSV file.");
       }

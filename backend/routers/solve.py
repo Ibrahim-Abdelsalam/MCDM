@@ -101,6 +101,7 @@ def solve_mcdm(request: SolveRequest) -> SolveResponse:
                 scores_df=scores_df,
                 weights=request.weights,
                 criteria_types=criteria_types,
+                fuzzify_scalars=True,
             )
 
             res_df = detailed_res.result_df

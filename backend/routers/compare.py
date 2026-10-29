@@ -85,7 +85,9 @@ def compare_mcdm_methods(request: CompareRequest) -> CompareResponse:
 
             elif method == "FUZZY_TOPSIS":
                 solver = FuzzyTOPSISSolver()
-                df_res = solver.solve(request.weights, scores_df, criteria_types=criteria_types)
+                df_res = solver.solve(
+                    request.weights, scores_df, criteria_types=criteria_types, fuzzify_scalars=True
+                )
                 rankings = []
                 for _, r in df_res.iterrows():
                     aid = str(r["ID"])

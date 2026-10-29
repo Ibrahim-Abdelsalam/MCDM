@@ -56,6 +56,27 @@ LINGUISTIC_SCALE_5PT: dict[str, tuple[float, float, float]] = {
 }
 
 
+def map_score_to_standard_linguistic(score: float) -> tuple[float, float, float]:
+    """
+    Map a numerical score on a 1-10 scale into Table 20 5-Point Linguistic TFN:
+    - [1.0, 3.0)  -> VL = (1.0, 1.0, 3.0)
+    - [3.0, 5.0)  -> L  = (1.0, 3.0, 5.0)
+    - [5.0, 7.0)  -> A  = (3.0, 5.0, 7.0)
+    - [7.0, 8.5)  -> H  = (5.0, 7.0, 9.0)
+    - [8.5, 10.0] -> VH = (7.0, 9.0, 9.0)
+    """
+    val = float(score)
+    if val < 3.0:
+        return LINGUISTIC_SCALE_5PT["VL"]
+    if val < 5.0:
+        return LINGUISTIC_SCALE_5PT["L"]
+    if val < 7.0:
+        return LINGUISTIC_SCALE_5PT["A"]
+    if val < 8.5:
+        return LINGUISTIC_SCALE_5PT["H"]
+    return LINGUISTIC_SCALE_5PT["VH"]
+
+
 @dataclass(frozen=True)
 class FuzzyTOPSISResult:
     """Container for complete Fuzzy TOPSIS intermediate and final outputs."""
@@ -616,27 +637,24 @@ class FuzzyTOPSISSolver:
             result_df=result_df,
         )
 
-    def solve(
+    def solve_detailed(
         self,
-        weight_vector: Mapping[str, Any],
         scores_df: pd.DataFrame,
+        weights: Mapping[str, Any],
         criteria_types: Mapping[str, str] | None = None,
-    ) -> pd.DataFrame:
+        fuzzify_scalars: bool = False,
+    ) -> FuzzyTOPSISResult:
         """
-        Solve using Fuzzy TOPSIS aligned with the existing MCDMSolverEngine DataFrame interface.
+        Execute Fuzzy TOPSIS on a DataFrame and return the complete FuzzyTOPSISResult object
+        containing FPIS, FNIS, distance matrices, closeness coefficients, and result_df.
 
         Args:
-            weight_vector: Mapping of criterion names to crisp weights (e.g., from WeightSchemeManager
-                or DEMATEL), fuzzy weights (a, b, c), linguistic strings ("H", "VH"), or group weight lists.
-            scores_df: DataFrame with 'ID' column and criterion columns containing fuzzy tuples (a, b, c),
-                linguistic rating strings ("VL".."VH"), lists of K decision-maker ratings (["A", "H", "A"]),
-                or crisp numbers.
-            criteria_types: Optional mapping {criterion_name: "benefit" | "cost"} overriding CriteriaConfig.
-
-        Returns:
-            DataFrame with columns:
-            [ID, Fuzzy_TOPSIS_Score, Fuzzy_TOPSIS_Rank, Fuzzy_TOPSIS_D_Plus, Fuzzy_TOPSIS_D_Minus, Fuzzy_TOPSIS_CC]
-            sorted by Fuzzy_TOPSIS_Rank (preserving the input DataFrame index).
+            scores_df: DataFrame with 'ID' and criterion columns.
+            weights: Mapping of criterion names to weights.
+            criteria_types: Optional mapping of criterion types.
+            fuzzify_scalars: If True, numerical scalars on a 1-10 scale are mapped to
+                the Table 20 5-Point Linguistic Scale TFNs ((1,1,3) to (7,9,9)).
+                If False, scalars are treated as crisp singleton TFNs (x, x, x).
         """
         if not isinstance(scores_df, pd.DataFrame):
             raise FuzzyTOPSISValidationError("scores_df must be a pandas DataFrame.")
@@ -646,17 +664,17 @@ class FuzzyTOPSISSolver:
             raise FuzzyTOPSISValidationError(
                 "scores_df must contain at least one alternative."
             )
-        if not weight_vector:
+        if not weights:
             raise FuzzyTOPSISValidationError("weight_vector cannot be empty.")
 
         # Validate all provided weights upfront (even if a column is missing in scores_df)
         parsed_weights: dict[str, tuple[float, ...]] = {}
-        for name, w_val in weight_vector.items():
+        for name, w_val in weights.items():
             parsed_weights[name] = parse_cell_or_group_fuzzy(
                 w_val, context=f"weight['{name}']"
             )
 
-        criteria_names = [k for k in weight_vector if k in scores_df.columns]
+        criteria_names = [k for k in weights if k in scores_df.columns]
         if not criteria_names:
             raise FuzzyTOPSISValidationError(
                 "None of the weighted criteria exist in scores_df."
@@ -664,7 +682,7 @@ class FuzzyTOPSISSolver:
 
         ignored = [
             k
-            for k in weight_vector
+            for k in weights
             if k not in scores_df.columns and max(parsed_weights[k]) > _EPS
         ]
         if ignored:
@@ -679,12 +697,15 @@ class FuzzyTOPSISSolver:
         # Build 2D grid of cell values from scores_df[criteria_names]
         grid: list[list[Any]] = []
         for row_idx in range(len(scores_df)):
-            row_cells = [
-                scores_df.iloc[row_idx][col_name] for col_name in criteria_names
-            ]
+            row_cells = []
+            for col_name in criteria_names:
+                val = scores_df.iloc[row_idx][col_name]
+                if fuzzify_scalars and isinstance(val, (int, float, np.number)) and not isinstance(val, bool):
+                    val = map_score_to_standard_linguistic(float(val))
+                row_cells.append(val)
             grid.append(row_cells)
 
-        analysis = self.analyze(
+        return self.analyze(
             grid,
             active_weights,
             criteria_types=criteria_types,
@@ -692,15 +713,34 @@ class FuzzyTOPSISSolver:
             criteria_names=criteria_names,
         )
 
-        result = scores_df[["ID"]].copy()
-        result["Fuzzy_TOPSIS_Score"] = analysis.closeness_coefficients
-        result["Fuzzy_TOPSIS_Rank"] = (
-            pd.Series(np.round(analysis.closeness_coefficients, 12), index=result.index)
-            .rank(method="min", ascending=False)
-            .astype(int)
-        )
-        result["Fuzzy_TOPSIS_D_Plus"] = analysis.d_plus
-        result["Fuzzy_TOPSIS_D_Minus"] = analysis.d_minus
-        result["Fuzzy_TOPSIS_CC"] = analysis.closeness_coefficients
+    def solve(
+        self,
+        weight_vector: Mapping[str, Any],
+        scores_df: pd.DataFrame,
+        criteria_types: Mapping[str, str] | None = None,
+        fuzzify_scalars: bool = False,
+    ) -> pd.DataFrame:
+        """
+        Solve using Fuzzy TOPSIS aligned with the existing MCDMSolverEngine DataFrame interface.
 
-        return result.sort_values("Fuzzy_TOPSIS_Rank", kind="stable")
+        Args:
+            weight_vector: Mapping of criterion names to crisp weights (e.g., from WeightSchemeManager
+                or DEMATEL), fuzzy weights (a, b, c), linguistic strings ("H", "VH"), or group weight lists.
+            scores_df: DataFrame with 'ID' column and criterion columns containing fuzzy tuples (a, b, c),
+                linguistic rating strings ("VL".."VH"), lists of K decision-maker ratings (["A", "H", "A"]),
+                or crisp numbers.
+            criteria_types: Optional mapping {criterion_name: "benefit" | "cost"} overriding CriteriaConfig.
+            fuzzify_scalars: If True, numerical scalars are converted to standard 5-point linguistic TFNs.
+
+        Returns:
+            DataFrame with columns:
+            [ID, Fuzzy_TOPSIS_Score, Fuzzy_TOPSIS_Rank, Fuzzy_TOPSIS_D_Plus, Fuzzy_TOPSIS_D_Minus, Fuzzy_TOPSIS_CC]
+            sorted by Fuzzy_TOPSIS_Rank (preserving the input DataFrame index).
+        """
+        analysis = self.solve_detailed(
+            scores_df=scores_df,
+            weights=weight_vector,
+            criteria_types=criteria_types,
+            fuzzify_scalars=fuzzify_scalars,
+        )
+        return analysis.result_df
