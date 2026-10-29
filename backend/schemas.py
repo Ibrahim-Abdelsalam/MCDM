@@ -225,3 +225,43 @@ class CompareResponse(BaseModel):
     method_results: dict[str, list[RankedAlternative]]
     comparison_table: list[dict[str, Any]]
     spearman_correlations: dict[str, float]
+
+
+# --------------------------------------------------------------------------- #
+# 5. Entity Criteria, Company & Weight Scheme Schemas
+# --------------------------------------------------------------------------- #
+
+class CriteriaResponse(BaseModel):
+    entity_type: Literal["supplier", "buyer"]
+    criteria: list[CriterionDef]
+
+
+class CompanyRecord(BaseModel):
+    company_name: str = Field(..., min_length=1, description="Company name")
+    entity_type: Literal["supplier", "buyer"] = "supplier"
+    scores: dict[str, float] = Field(..., description="Scores across criteria (1-10)")
+
+
+class CompanyListResponse(BaseModel):
+    entity_type: Literal["supplier", "buyer"]
+    companies: list[CompanyRecord]
+
+
+class GenerateCompaniesRequest(BaseModel):
+    entity_type: Literal["supplier", "buyer"] = "supplier"
+    count: int = Field(5, ge=2, le=500, description="Number of companies to generate")
+    seed: int | None = Field(42, description="Random seed for reproducibility")
+    persist: bool = Field(False, description="Whether to save the generated companies to disk")
+
+
+class WeightSchemeRecord(BaseModel):
+    scheme_name: str = Field(..., min_length=1, description="Unique name for the weight scheme")
+    entity_type: Literal["supplier", "buyer"] = "supplier"
+    weights: dict[str, float] = Field(..., description="Raw weights dictionary")
+    normalized_weights: dict[str, float] | None = None
+
+
+class WeightSchemeListResponse(BaseModel):
+    entity_type: Literal["supplier", "buyer"]
+    schemes: list[WeightSchemeRecord]
+

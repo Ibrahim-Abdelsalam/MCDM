@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { Moon, Sun, Menu, CheckCircle2, AlertCircle } from "lucide-react";
+import {
+  Moon,
+  Sun,
+  Menu,
+  CheckCircle2,
+  AlertCircle,
+  Building2,
+  ShoppingCart,
+  ArrowLeftRight,
+} from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
+import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
 
 interface NavbarProps {
@@ -9,7 +19,9 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
   const { theme, toggleTheme } = useTheme();
+  const { role, switchRole } = useMCDM();
   const [backendStatus, setBackendStatus] = useState<"checking" | "online" | "offline">("checking");
+  const [switching, setSwitching] = useState(false);
 
   useEffect(() => {
     api
@@ -18,8 +30,17 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
       .catch(() => setBackendStatus("offline"));
   }, []);
 
+  const handleToggleRole = async () => {
+    setSwitching(true);
+    const nextRole = role === "supplier" ? "buyer" : "supplier";
+    await switchRole(nextRole);
+    setSwitching(false);
+  };
+
+  const isSupplier = role === "supplier";
+
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between h-16 px-4 md:px-8 bg-white/80 backdrop-blur border-b border-slate-200 dark:bg-slate-900/80 dark:border-slate-800">
+    <header className="sticky top-0 z-30 flex items-center justify-between h-16 px-4 md:px-8 bg-white border-b border-slate-200 dark:bg-slate-900 dark:border-slate-800 shadow-sm">
       <div className="flex items-center gap-3">
         <button
           onClick={onToggleSidebar}
@@ -29,13 +50,31 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
           <Menu className="w-5 h-5" />
         </button>
 
-        <div className="hidden sm:flex items-center gap-2">
-          <span className="font-semibold text-slate-800 dark:text-slate-200 text-sm">
-            Bidirectional Evaluation Engine
-          </span>
-          <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 font-mono">
-            v1.0.0
-          </span>
+        {/* Role Portal Switcher */}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleToggleRole}
+            disabled={switching}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all shadow-sm ${
+              isSupplier
+                ? "bg-brand-50 text-brand-900 border-brand-200 hover:bg-brand-100 dark:bg-brand-950 dark:text-brand-100 dark:border-brand-800"
+                : "bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700"
+            }`}
+            title="Click to switch evaluation portal between Supplier and Buyer"
+          >
+            {isSupplier ? (
+              <Building2 className="w-4 h-4 text-brand-700 dark:text-brand-300" />
+            ) : (
+              <ShoppingCart className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            )}
+            <span className="font-bold">
+              {isSupplier ? "Supplier Portal" : "Buyer Portal"}
+            </span>
+            <span className="text-[10px] opacity-75 font-normal hidden sm:inline">
+              ({isSupplier ? "Evaluating Suppliers" : "Evaluating Buyers"})
+            </span>
+            <ArrowLeftRight className={`w-3.5 h-3.5 opacity-60 ml-1 ${switching ? "animate-spin" : ""}`} />
+          </button>
         </div>
       </div>
 
@@ -45,7 +84,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
           {backendStatus === "online" ? (
             <>
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
-              <span className="text-emerald-700 dark:text-emerald-400 font-medium">FastAPI Ready</span>
+              <span className="text-emerald-700 dark:text-emerald-400 font-medium hidden sm:inline">
+                FastAPI Online
+              </span>
             </>
           ) : backendStatus === "offline" ? (
             <>
@@ -53,7 +94,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
               <span className="text-rose-700 dark:text-rose-400 font-medium">Backend Offline</span>
             </>
           ) : (
-            <span className="text-slate-400 font-medium">Checking...</span>
+            <span className="text-slate-400 font-medium">Connecting...</span>
           )}
         </div>
 

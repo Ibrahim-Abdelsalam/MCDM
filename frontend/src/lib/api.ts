@@ -1,10 +1,17 @@
 import {
+  CompanyListResponse,
+  CompanyRecord,
   CompareRequest,
   CompareResponse,
+  CriteriaResponse,
   DEMATELRequest,
   DEMATELResponse,
+  EntityRole,
+  GenerateCompaniesRequest,
   SolveRequest,
   SolveResponse,
+  WeightSchemeListResponse,
+  WeightSchemeRecord,
   WeightsRequest,
   WeightsResponse,
 } from "../types/api";
@@ -72,5 +79,61 @@ export const api = {
       body: JSON.stringify(data),
     });
     return handleResponse<CompareResponse>(res);
+  },
+
+  getCriteria: async (entityType: EntityRole): Promise<CriteriaResponse> => {
+    const res = await fetch(`${API_BASE}/criteria?entity_type=${entityType}`);
+    return handleResponse<CriteriaResponse>(res);
+  },
+
+  listCompanies: async (entityType: EntityRole): Promise<CompanyListResponse> => {
+    const res = await fetch(`${API_BASE}/companies?entity_type=${entityType}`);
+    return handleResponse<CompanyListResponse>(res);
+  },
+
+  saveCompany: async (data: CompanyRecord): Promise<CompanyRecord> => {
+    const res = await fetch(`${API_BASE}/companies`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<CompanyRecord>(res);
+  },
+
+  deleteCompany: async (name: string, entityType: EntityRole): Promise<{ status: string; message: string }> => {
+    const res = await fetch(`${API_BASE}/companies/${encodeURIComponent(name)}?entity_type=${entityType}`, {
+      method: "DELETE",
+    });
+    return handleResponse<{ status: string; message: string }>(res);
+  },
+
+  generateCompanies: async (data: GenerateCompaniesRequest): Promise<CompanyListResponse> => {
+    const res = await fetch(`${API_BASE}/companies/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<CompanyListResponse>(res);
+  },
+
+  listWeightSchemes: async (entityType: EntityRole): Promise<WeightSchemeListResponse> => {
+    const res = await fetch(`${API_BASE}/weight-schemes?entity_type=${entityType}`);
+    return handleResponse<WeightSchemeListResponse>(res);
+  },
+
+  saveWeightScheme: async (data: WeightSchemeRecord): Promise<WeightSchemeRecord> => {
+    const res = await fetch(`${API_BASE}/weight-schemes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<WeightSchemeRecord>(res);
+  },
+
+  deleteWeightScheme: async (name: string, entityType: EntityRole): Promise<{ status: string; message: string }> => {
+    const res = await fetch(`${API_BASE}/weight-schemes/${encodeURIComponent(name)}?entity_type=${entityType}`, {
+      method: "DELETE",
+    });
+    return handleResponse<{ status: string; message: string }>(res);
   },
 };

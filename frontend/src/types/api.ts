@@ -106,3 +106,41 @@ export interface CompareResponse {
   comparison_table: Array<Record<string, any>>;
   spearman_correlations: Record<string, number>;
 }
+
+export type EntityRole = "supplier" | "buyer";
+
+export interface CriteriaResponse {
+  entity_type: EntityRole;
+  criteria: CriterionDef[];
+}
+
+export interface CompanyRecord {
+  company_name: string;
+  entity_type: EntityRole;
+  scores: Record<string, number>;
+}
+
+export interface CompanyListResponse {
+  entity_type: EntityRole;
+  companies: CompanyRecord[];
+}
+
+export interface GenerateCompaniesRequest {
+  entity_type: EntityRole;
+  count: number;
+  seed?: number;
+  persist?: boolean;
+}
+
+export interface WeightSchemeRecord {
+  scheme_name: string;
+  entity_type: EntityRole;
+  weights: Record<string, number>;
+  normalized_weights?: Record<string, number>;
+}
+
+export interface WeightSchemeListResponse {
+  entity_type: EntityRole;
+  schemes: WeightSchemeRecord[];
+}
+

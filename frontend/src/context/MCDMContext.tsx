@@ -1,8 +1,17 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { AlternativeDef, CriterionDef } from "../types/api";
+import {
+  AlternativeDef,
+  CompanyRecord,
+  CriterionDef,
+  EntityRole,
+  WeightSchemeRecord,
+} from "../types/api";
 import { api } from "../lib/api";
 
 interface MCDMContextType {
+  role: EntityRole;
+  switchRole: (newRole: EntityRole) => Promise<void>;
+
   criteria: CriterionDef[];
   setCriteria: React.Dispatch<React.SetStateAction<CriterionDef[]>>;
   addCriterion: (crit: CriterionDef) => void;
@@ -27,13 +36,27 @@ interface MCDMContextType {
   dematelMatrix: number[][];
   setDematelMatrix: React.Dispatch<React.SetStateAction<number[][]>>;
 
-  loadDemoData: (scenario?: "supplier" | "textbook") => Promise<void>;
+  savedCompanies: CompanyRecord[];
+  refreshCompanies: () => Promise<void>;
+  saveCurrentCompany: (companyName: string, scores: Record<string, number>) => Promise<void>;
+  deleteCompanyRecord: (companyName: string) => Promise<void>;
+  loadCompaniesIntoMatrix: (companiesToLoad?: CompanyRecord[]) => void;
+  generateSyntheticAndLoad: (count: number, seed?: number) => Promise<void>;
+
+  savedSchemes: WeightSchemeRecord[];
+  refreshSchemes: () => Promise<void>;
+  saveCurrentScheme: (schemeName: string) => Promise<void>;
+  deleteSchemeRecord: (schemeName: string) => Promise<void>;
+  applyWeightScheme: (scheme: WeightSchemeRecord) => void;
+
+  loadDemoData: (scenario?: "supplier" | "buyer" | "textbook") => Promise<void>;
   resetAll: () => void;
 }
 
 const MCDMContext = createContext<MCDMContextType | undefined>(undefined);
 
 export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [role, setRole] = useState<EntityRole>("supplier");
   const [criteria, setCriteria] = useState<CriterionDef[]>([]);
   const [alternatives, setAlternatives] = useState<AlternativeDef[]>([]);
   const [weights, setWeights] = useState<Record<string, number>>({});
@@ -41,12 +64,46 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [fuzzyPairwiseMatrix, setFuzzyPairwiseMatrix] = useState<number[][][]>([]);
   const [dematelMatrix, setDematelMatrix] = useState<number[][]>([]);
 
-  // Load default demo data on first start
+  const [savedCompanies, setSavedCompanies] = useState<CompanyRecord[]>([]);
+  const [savedSchemes, setSavedSchemes] = useState<WeightSchemeRecord[]>([]);
+
+  // Load default supplier data on first start
   useEffect(() => {
     loadDemoData("supplier");
+    refreshCompanies();
+    refreshSchemes();
   }, []);
 
-  const loadDemoData = async (scenario: "supplier" | "textbook" = "supplier") => {
+  const refreshCompanies = async (entityRole: EntityRole = role) => {
+    try {
+      const res = await api.listCompanies(entityRole);
+      setSavedCompanies(res.companies);
+    } catch (err) {
+      console.warn("Could not load saved companies:", err);
+    }
+  };
+
+  const refreshSchemes = async (entityRole: EntityRole = role) => {
+    try {
+      const res = await api.listWeightSchemes(entityRole);
+      setSavedSchemes(res.schemes);
+    } catch (err) {
+      console.warn("Could not load saved schemes:", err);
+    }
+  };
+
+  const switchRole = async (newRole: EntityRole) => {
+    setRole(newRole);
+    try {
+      await loadDemoData(newRole);
+      await refreshCompanies(newRole);
+      await refreshSchemes(newRole);
+    } catch (e) {
+      console.error("Failed to switch role data", e);
+    }
+  };
+
+  const loadDemoData = async (scenario: "supplier" | "buyer" | "textbook" = role) => {
     try {
       const data = await api.getDemoData();
       if (scenario === "supplier") {
@@ -56,16 +113,33 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAlternatives(sc.alternatives);
 
         const n = sc.criteria.length;
-        // Generate identity/neutral matrices
-        const pw = Array.from({ length: n }, (_, i) =>
-          Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
+        setPairwiseMatrix(
+          Array.from({ length: n }, (_, i) =>
+            Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
+          )
         );
-        setPairwiseMatrix(pw);
+        setDematelMatrix(
+          Array.from({ length: n }, (_, i) =>
+            Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i + j) % 3))
+          )
+        );
+      } else if (scenario === "buyer") {
+        const bc = data.buyer_scenario;
+        setCriteria(bc.criteria);
+        setWeights(bc.weights);
+        setAlternatives(bc.alternatives);
 
-        const dm = Array.from({ length: n }, (_, i) =>
-          Array.from({ length: n }, (_, j) => (i === j ? 0.0 : Math.round(Math.random() * 3)))
+        const n = bc.criteria.length;
+        setPairwiseMatrix(
+          Array.from({ length: n }, (_, i) =>
+            Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
+          )
         );
-        setDematelMatrix(dm);
+        setDematelMatrix(
+          Array.from({ length: n }, (_, i) =>
+            Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i * 2 + j) % 4))
+          )
+        );
       } else {
         const tb = data.textbook_scenario;
         setCriteria(tb.criteria);
@@ -80,26 +154,81 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const saveCurrentCompany = async (companyName: string, scores: Record<string, number>) => {
+    await api.saveCompany({
+      company_name: companyName,
+      entity_type: role,
+      scores,
+    });
+    await refreshCompanies(role);
+  };
+
+  const deleteCompanyRecord = async (companyName: string) => {
+    await api.deleteCompany(companyName, role);
+    await refreshCompanies(role);
+  };
+
+  const loadCompaniesIntoMatrix = (companiesToLoad?: CompanyRecord[]) => {
+    const target = companiesToLoad ?? savedCompanies;
+    if (target.length === 0) return;
+
+    const newAlts: AlternativeDef[] = target.map((c) => ({
+      id: c.company_name,
+      scores: c.scores,
+    }));
+    setAlternatives(newAlts);
+  };
+
+  const generateSyntheticAndLoad = async (count: number, seed: number = 42) => {
+    const res = await api.generateCompanies({
+      entity_type: role,
+      count,
+      seed,
+      persist: false,
+    });
+    const newAlts: AlternativeDef[] = res.companies.map((c) => ({
+      id: c.company_name,
+      scores: c.scores,
+    }));
+    setAlternatives(newAlts);
+  };
+
+  const saveCurrentScheme = async (schemeName: string) => {
+    await api.saveWeightScheme({
+      scheme_name: schemeName,
+      entity_type: role,
+      weights,
+    });
+    await refreshSchemes(role);
+  };
+
+  const deleteSchemeRecord = async (schemeName: string) => {
+    await api.deleteWeightScheme(schemeName, role);
+    await refreshSchemes(role);
+  };
+
+  const applyWeightScheme = (scheme: WeightSchemeRecord) => {
+    const targetWeights = scheme.normalized_weights ?? scheme.weights;
+    setWeights(targetWeights);
+  };
+
   const addCriterion = (crit: CriterionDef) => {
     if (criteria.some((c) => c.name.toLowerCase() === crit.name.toLowerCase())) return;
     const newCrits = [...criteria, crit];
     setCriteria(newCrits);
 
-    // Expand weights
     const equalW = 1.0 / newCrits.length;
     const newW: Record<string, number> = {};
     newCrits.forEach((c) => (newW[c.name] = equalW));
     setWeights(newW);
 
-    // Update alternatives with default score 0
     setAlternatives((prev) =>
       prev.map((alt) => ({
         ...alt,
-        scores: { ...alt.scores, [crit.name]: 0 },
+        scores: { ...alt.scores, [crit.name]: 5.0 },
       }))
     );
 
-    // Expand square matrices
     const n = newCrits.length;
     setPairwiseMatrix(
       Array.from({ length: n }, (_, i) =>
@@ -183,6 +312,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <MCDMContext.Provider
       value={{
+        role,
+        switchRole,
         criteria,
         setCriteria,
         addCriterion,
@@ -201,6 +332,17 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setFuzzyPairwiseMatrix,
         dematelMatrix,
         setDematelMatrix,
+        savedCompanies,
+        refreshCompanies,
+        saveCurrentCompany,
+        deleteCompanyRecord,
+        loadCompaniesIntoMatrix,
+        generateSyntheticAndLoad,
+        savedSchemes,
+        refreshSchemes,
+        saveCurrentScheme,
+        deleteSchemeRecord,
+        applyWeightScheme,
         loadDemoData,
         resetAll,
       }}

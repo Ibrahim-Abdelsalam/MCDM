@@ -1,50 +1,70 @@
 import React, { useState } from "react";
 import ReactECharts from "echarts-for-react";
-import { Scale, CheckCircle2, AlertTriangle, ArrowRight, RefreshCw, Sparkles } from "lucide-react";
+import {
+  Scale,
+  CheckCircle2,
+  AlertTriangle,
+  RefreshCw,
+  ArrowRight,
+  BookmarkCheck,
+  Save,
+  Check,
+} from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
 import { ConsistencyMetrics } from "../types/api";
+import { PageHeader } from "../components/PageHeader";
+import { MathSym } from "../components/MathSym";
 
 export const WeightsPage: React.FC = () => {
-  const { criteria, weights, setWeights, pairwiseMatrix, setPairwiseMatrix } = useMCDM();
+  const {
+    role,
+    criteria,
+    weights,
+    setWeights,
+    pairwiseMatrix,
+    setPairwiseMatrix,
+    savedSchemes,
+    applyWeightScheme,
+    saveCurrentScheme,
+  } = useMCDM();
 
-  const [method, setMethod] = useState<"AHP" | "FUZZY_AHP">("AHP");
-  const [consistency, setConsistency] = useState<ConsistencyMetrics | null>(null);
-  const [calculatedWeights, setCalculatedWeights] = useState<Record<string, number>>(weights);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [consistency, setConsistency] = useState<ConsistencyMetrics | null>(null);
+  const [calculatedWeights, setCalculatedWeights] = useState<Record<string, number>>(weights);
   const [appliedNotice, setAppliedNotice] = useState(false);
+  const [schemeNameInput, setSchemeNameInput] = useState("");
+  const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
 
   const n = criteria.length;
+  const isSupplier = role === "supplier";
 
-  // Initialize matrix if shape doesn't match criteria
-  const currentMatrix =
-    pairwiseMatrix.length === n && pairwiseMatrix[0]?.length === n
-      ? pairwiseMatrix
-      : Array.from({ length: n }, (_, i) =>
-          Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
-        );
+  // Handle cell change with automatic reciprocal assignment
+  const handleCellChange = (i: number, j: number, valStr: string) => {
+    let val = parseFloat(valStr) || 1.0;
+    if (val <= 0) val = 1.0;
 
-  const handleCellChange = (i: number, j: number, rawVal: number) => {
-    if (i === j) return;
-    const val = Math.max(0.001, rawVal);
-    const updated = currentMatrix.map((row) => [...row]);
-    updated[i][j] = val;
-    updated[j][i] = parseFloat((1.0 / val).toFixed(4));
-    setPairwiseMatrix(updated);
+    const nextMatrix = pairwiseMatrix.map((row) => [...row]);
+    nextMatrix[i][j] = val;
+    nextMatrix[j][i] = parseFloat((1.0 / val).toFixed(4));
+    setPairwiseMatrix(nextMatrix);
   };
 
   const handleCompute = async () => {
-    setLoading(true);
+    if (n < 2) {
+      setErrorMsg("Please define at least 2 criteria to construct pairwise comparisons.");
+      return;
+    }
     setErrorMsg(null);
-    setAppliedNotice(false);
+    setLoading(true);
 
     try {
-      const crits = criteria.map((c) => c.name);
+      const critNames = criteria.map((c) => c.name);
       const res = await api.computeWeights({
         method: "AHP",
-        criteria: crits,
-        matrix: currentMatrix,
+        criteria: critNames,
+        matrix: pairwiseMatrix,
       });
 
       setCalculatedWeights(res.weights);
@@ -52,7 +72,7 @@ export const WeightsPage: React.FC = () => {
         setConsistency(res.consistency);
       }
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to derive weights.");
+      setErrorMsg(err.message || "Failed to compute weights.");
     } finally {
       setLoading(false);
     }
@@ -62,6 +82,19 @@ export const WeightsPage: React.FC = () => {
     setWeights(calculatedWeights);
     setAppliedNotice(true);
     setTimeout(() => setAppliedNotice(false), 3000);
+  };
+
+  const handleSaveScheme = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!schemeNameInput.trim()) return;
+    try {
+      await saveCurrentScheme(schemeNameInput.trim());
+      setSavedSuccessMsg(`Scheme '${schemeNameInput.trim()}' saved to repository!`);
+      setSchemeNameInput("");
+      setTimeout(() => setSavedSuccessMsg(null), 3000);
+    } catch (err: any) {
+      setErrorMsg(err.message || "Failed to save weight scheme.");
+    }
   };
 
   // ECharts Bar Chart Option
@@ -95,7 +128,7 @@ export const WeightsPage: React.FC = () => {
         type: "bar",
         data: Object.values(calculatedWeights),
         itemStyle: {
-          color: "#0f4662",
+          color: isSupplier ? "#0f4662" : "#39466c",
           borderRadius: [0, 4, 4, 0],
         },
         label: {
@@ -111,31 +144,83 @@ export const WeightsPage: React.FC = () => {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
-      {/* Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 bg-gradient-to-r from-slate-900 to-brand-900 rounded-2xl text-white shadow-lg">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">Criteria Weight Derivation (AHP)</h2>
-          <p className="text-sm text-slate-300 mt-1">
-            Build reciprocal pairwise comparisons on Saaty's 1–9 fundamental scale and verify consistency ratio ($CR &lt; 0.10$).
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
+      {/* Page Header (Consistent Dark Blue Rectangle) */}
+      <PageHeader
+        title="Criteria Weight Derivation (AHP)"
+        description={
+          <>
+            Build reciprocal pairwise comparisons on Saaty's 1–9 fundamental scale and verify consistency ratio (
+            <MathSym>CR</MathSym> &lt; 0.10).
+          </>
+        }
+        badge={
+          <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15 text-white border border-white/20">
+            {role.toUpperCase()} WEIGHTS
+          </span>
+        }
+        actions={
           <button
             onClick={handleCompute}
             disabled={loading || n < 2}
-            className="flex items-center gap-2 px-5 py-2.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 rounded-xl transition-all shadow-md shadow-emerald-600/30 disabled:opacity-50"
+            className="flex items-center gap-2 px-5 py-2.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl transition-all shadow-md shadow-emerald-600/30 disabled:opacity-50"
           >
             {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Scale className="w-4 h-4" />}
             <span>Calculate Weights</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {errorMsg && (
         <div className="p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900">
           {errorMsg}
         </div>
       )}
+
+      {savedSuccessMsg && (
+        <div className="flex items-center gap-2 p-4 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900">
+          <Check className="w-4 h-4 flex-shrink-0 text-emerald-600" />
+          <span>{savedSuccessMsg}</span>
+        </div>
+      )}
+
+      {/* Quick Schemes Selector Bar */}
+      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <BookmarkCheck className="w-4 h-4 text-emerald-600" />
+          <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+            Saved Weight Profiles:
+          </span>
+          <div className="flex flex-wrap gap-1.5 ml-1">
+            {savedSchemes.map((sch) => (
+              <button
+                key={sch.scheme_name}
+                onClick={() => applyWeightScheme(sch)}
+                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-slate-700 border border-slate-200/70 transition-all dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
+              >
+                {sch.scheme_name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Save Current Weights */}
+        <form onSubmit={handleSaveScheme} className="flex items-center gap-2">
+          <input
+            type="text"
+            placeholder="Scheme name..."
+            value={schemeNameInput}
+            onChange={(e) => setSchemeNameInput(e.target.value)}
+            className="px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg dark:bg-slate-800 dark:border-slate-700 dark:text-white"
+          />
+          <button
+            type="submit"
+            className="flex items-center gap-1 px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors shadow-sm"
+          >
+            <Save className="w-3 h-3" />
+            <span>Save Profile</span>
+          </button>
+        </form>
+      </div>
 
       {/* Grid: Matrix & Consistency Badge */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -144,7 +229,7 @@ export const WeightsPage: React.FC = () => {
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
             <div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Saaty Pairwise Comparison Matrix ($A$)
+                Saaty Pairwise Comparison Matrix (<MathSym>A</MathSym>)
               </h3>
               <p className="text-xs text-slate-500">
                 1 = Equal, 3 = Moderate, 5 = Strong, 7 = Very Strong, 9 = Extreme. Reciprocals update automatically.
@@ -167,26 +252,24 @@ export const WeightsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {criteria.map((rowCrit, i) => (
-                  <tr key={rowCrit.name} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                {criteria.map((ci, i) => (
+                  <tr key={ci.name} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="p-3 text-left font-semibold text-slate-800 dark:text-slate-200">
-                      {rowCrit.name}
+                      {ci.name}
                     </td>
-                    {criteria.map((colCrit, j) => {
-                      const isDiag = i === j;
-                      const val = currentMatrix[i]?.[j] ?? 1.0;
+                    {criteria.map((cj, j) => {
+                      const val = pairwiseMatrix[i]?.[j] ?? 1.0;
+                      const isDiagonal = i === j;
                       return (
-                        <td key={colCrit.name} className="p-1.5">
-                          {isDiag ? (
-                            <span className="inline-block px-2 py-1 font-mono font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 rounded">
-                              1.0
-                            </span>
+                        <td key={cj.name} className="p-2">
+                          {isDiagonal ? (
+                            <span className="font-mono text-slate-400 font-bold">1</span>
                           ) : (
                             <input
                               type="number"
                               step="any"
                               value={val}
-                              onChange={(e) => handleCellChange(i, j, parseFloat(e.target.value) || 1)}
+                              onChange={(e) => handleCellChange(i, j, e.target.value)}
                               className="w-16 px-1.5 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-brand-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
                             />
                           )}
@@ -204,7 +287,9 @@ export const WeightsPage: React.FC = () => {
         <div className="space-y-6">
           {/* Consistency Card */}
           <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Consistency Ratio ($CR$)</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Consistency Ratio (<MathSym>CR</MathSym>)
+            </h3>
             {consistency ? (
               <div
                 className={`p-4 rounded-xl border flex flex-col gap-2 ${
@@ -250,7 +335,7 @@ export const WeightsPage: React.FC = () => {
               disabled={Object.keys(calculatedWeights).length === 0}
               className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-md shadow-brand-600/20 disabled:opacity-50"
             >
-              <span>Apply to System Weights</span>
+              <span>Apply to Global System Weights</span>
               <ArrowRight className="w-4 h-4" />
             </button>
             {appliedNotice && (

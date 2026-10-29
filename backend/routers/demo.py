@@ -8,98 +8,196 @@ from fastapi import APIRouter
 router = APIRouter(prefix="/api/demo-data", tags=["Demo"])
 
 DEMO_SUPPLIER_CRITERIA = [
-    {"name": "Quality and Defect Rate", "type": "cost"},
-    {"name": "Delivery Reliability", "type": "benefit"},
+    {"name": "Quality Performance", "type": "benefit"},
+    {"name": "Delivery Performance", "type": "benefit"},
     {"name": "Cost / Price Competitiveness", "type": "cost"},
-    {"name": "Technical Capability", "type": "benefit"},
+    {"name": "Technical Capability / Process Capability", "type": "benefit"},
     {"name": "Financial Stability", "type": "benefit"},
     {"name": "Compliance and Sustainability", "type": "benefit"},
-    {"name": "Flexibility and Responsiveness", "type": "benefit"},
+    {"name": "Flexibility", "type": "benefit"},
     {"name": "Experience and Track Record", "type": "benefit"},
-    {"name": "Geographic Proximity", "type": "benefit"},
+    {"name": "Systems Integration", "type": "benefit"},
 ]
 
 DEMO_SUPPLIER_WEIGHTS = {
-    "Quality and Defect Rate": 0.20,
-    "Delivery Reliability": 0.18,
+    "Quality Performance": 0.22,
+    "Delivery Performance": 0.18,
     "Cost / Price Competitiveness": 0.16,
-    "Technical Capability": 0.12,
+    "Technical Capability / Process Capability": 0.12,
     "Financial Stability": 0.10,
     "Compliance and Sustainability": 0.08,
-    "Flexibility and Responsiveness": 0.06,
+    "Flexibility": 0.05,
     "Experience and Track Record": 0.05,
-    "Geographic Proximity": 0.05,
+    "Systems Integration": 0.04,
 }
 
 DEMO_SUPPLIER_ALTERNATIVES = [
     {
         "id": "Supplier 1 (Apex Logistics)",
         "scores": {
-            "Quality and Defect Rate": 1.2,
-            "Delivery Reliability": 96.5,
-            "Cost / Price Competitiveness": 85.0,
-            "Technical Capability": 8.8,
+            "Quality Performance": 9.2,
+            "Delivery Performance": 8.5,
+            "Cost / Price Competitiveness": 7.0,
+            "Technical Capability / Process Capability": 8.8,
             "Financial Stability": 9.0,
             "Compliance and Sustainability": 8.5,
-            "Flexibility and Responsiveness": 8.0,
+            "Flexibility": 8.0,
             "Experience and Track Record": 9.5,
-            "Geographic Proximity": 7.0,
+            "Systems Integration": 7.5,
         },
     },
     {
         "id": "Supplier 2 (Global Components)",
         "scores": {
-            "Quality and Defect Rate": 2.5,
-            "Delivery Reliability": 91.0,
-            "Cost / Price Competitiveness": 72.0,
-            "Technical Capability": 9.2,
+            "Quality Performance": 8.0,
+            "Delivery Performance": 7.5,
+            "Cost / Price Competitiveness": 5.5,
+            "Technical Capability / Process Capability": 9.2,
             "Financial Stability": 8.5,
             "Compliance and Sustainability": 7.8,
-            "Flexibility and Responsiveness": 8.8,
+            "Flexibility": 8.8,
             "Experience and Track Record": 8.0,
-            "Geographic Proximity": 9.0,
+            "Systems Integration": 9.0,
         },
     },
     {
         "id": "Supplier 3 (Nexus Manufacturing)",
         "scores": {
-            "Quality and Defect Rate": 0.8,
-            "Delivery Reliability": 98.2,
-            "Cost / Price Competitiveness": 94.0,
-            "Technical Capability": 9.5,
+            "Quality Performance": 9.6,
+            "Delivery Performance": 9.4,
+            "Cost / Price Competitiveness": 8.5,
+            "Technical Capability / Process Capability": 9.5,
             "Financial Stability": 9.2,
             "Compliance and Sustainability": 9.0,
-            "Flexibility and Responsiveness": 7.5,
+            "Flexibility": 7.5,
             "Experience and Track Record": 9.0,
-            "Geographic Proximity": 6.5,
+            "Systems Integration": 8.0,
         },
     },
     {
         "id": "Supplier 4 (Vanguard Industrial)",
         "scores": {
-            "Quality and Defect Rate": 3.1,
-            "Delivery Reliability": 88.5,
-            "Cost / Price Competitiveness": 65.0,
-            "Technical Capability": 7.5,
+            "Quality Performance": 7.4,
+            "Delivery Performance": 7.0,
+            "Cost / Price Competitiveness": 4.5,
+            "Technical Capability / Process Capability": 7.5,
             "Financial Stability": 7.8,
             "Compliance and Sustainability": 7.0,
-            "Flexibility and Responsiveness": 9.2,
+            "Flexibility": 9.2,
             "Experience and Track Record": 6.5,
-            "Geographic Proximity": 8.5,
+            "Systems Integration": 6.8,
         },
     },
     {
         "id": "Supplier 5 (Precision Dynamics)",
         "scores": {
-            "Quality and Defect Rate": 1.5,
-            "Delivery Reliability": 94.0,
-            "Cost / Price Competitiveness": 80.0,
-            "Technical Capability": 8.4,
+            "Quality Performance": 8.8,
+            "Delivery Performance": 8.9,
+            "Cost / Price Competitiveness": 6.5,
+            "Technical Capability / Process Capability": 8.4,
             "Financial Stability": 8.1,
             "Compliance and Sustainability": 8.2,
-            "Flexibility and Responsiveness": 8.4,
+            "Flexibility": 8.4,
             "Experience and Track Record": 8.2,
-            "Geographic Proximity": 8.0,
+            "Systems Integration": 8.5,
+        },
+    },
+]
+
+# Buyer Evaluation Scenario (Evaluating Buyers from a Supplier's Perspective)
+DEMO_BUYER_CRITERIA = [
+    {"name": "Order Volume & Growth Potential", "type": "benefit"},
+    {"name": "Payment Performance", "type": "benefit"},
+    {"name": "Financial Stability & Creditworthiness", "type": "benefit"},
+    {"name": "Demand Stability & Predictability", "type": "benefit"},
+    {"name": "Long-Term Strategic Value", "type": "benefit"},
+    {"name": "Responsiveness & Collaboration", "type": "benefit"},
+    {"name": "Technical Sophistication (Systems)", "type": "benefit"},
+    {"name": "Market Reputation & Brand Impact", "type": "benefit"},
+    {"name": "Compliance & Regulatory Standards", "type": "benefit"},
+]
+
+DEMO_BUYER_WEIGHTS = {
+    "Order Volume & Growth Potential": 0.20,
+    "Payment Performance": 0.20,
+    "Financial Stability & Creditworthiness": 0.15,
+    "Demand Stability & Predictability": 0.12,
+    "Long-Term Strategic Value": 0.10,
+    "Responsiveness & Collaboration": 0.08,
+    "Technical Sophistication (Systems)": 0.06,
+    "Market Reputation & Brand Impact": 0.05,
+    "Compliance & Regulatory Standards": 0.04,
+}
+
+DEMO_BUYER_ALTERNATIVES = [
+    {
+        "id": "Buyer 1 (Alpha Retail Corp)",
+        "scores": {
+            "Order Volume & Growth Potential": 9.5,
+            "Payment Performance": 9.0,
+            "Financial Stability & Creditworthiness": 9.2,
+            "Demand Stability & Predictability": 8.4,
+            "Long-Term Strategic Value": 9.0,
+            "Responsiveness & Collaboration": 8.5,
+            "Technical Sophistication (Systems)": 8.8,
+            "Market Reputation & Brand Impact": 9.4,
+            "Compliance & Regulatory Standards": 8.9,
+        },
+    },
+    {
+        "id": "Buyer 2 (Zenith Automotive)",
+        "scores": {
+            "Order Volume & Growth Potential": 8.8,
+            "Payment Performance": 8.5,
+            "Financial Stability & Creditworthiness": 8.7,
+            "Demand Stability & Predictability": 9.1,
+            "Long-Term Strategic Value": 8.8,
+            "Responsiveness & Collaboration": 7.9,
+            "Technical Sophistication (Systems)": 9.2,
+            "Market Reputation & Brand Impact": 8.6,
+            "Compliance & Regulatory Standards": 9.4,
+        },
+    },
+    {
+        "id": "Buyer 3 (Titan Aerospace)",
+        "scores": {
+            "Order Volume & Growth Potential": 7.8,
+            "Payment Performance": 9.8,
+            "Financial Stability & Creditworthiness": 9.6,
+            "Demand Stability & Predictability": 7.5,
+            "Long-Term Strategic Value": 9.5,
+            "Responsiveness & Collaboration": 9.0,
+            "Technical Sophistication (Systems)": 9.7,
+            "Market Reputation & Brand Impact": 9.6,
+            "Compliance & Regulatory Standards": 9.9,
+        },
+    },
+    {
+        "id": "Buyer 4 (Omega Consumer Goods)",
+        "scores": {
+            "Order Volume & Growth Potential": 9.2,
+            "Payment Performance": 7.6,
+            "Financial Stability & Creditworthiness": 8.0,
+            "Demand Stability & Predictability": 8.2,
+            "Long-Term Strategic Value": 7.8,
+            "Responsiveness & Collaboration": 8.2,
+            "Technical Sophistication (Systems)": 7.5,
+            "Market Reputation & Brand Impact": 8.8,
+            "Compliance & Regulatory Standards": 8.2,
+        },
+    },
+    {
+        "id": "Buyer 5 (Pinnacle Energy)",
+        "scores": {
+            "Order Volume & Growth Potential": 8.4,
+            "Payment Performance": 8.9,
+            "Financial Stability & Creditworthiness": 8.5,
+            "Demand Stability & Predictability": 8.6,
+            "Long-Term Strategic Value": 8.4,
+            "Responsiveness & Collaboration": 8.0,
+            "Technical Sophistication (Systems)": 8.1,
+            "Market Reputation & Brand Impact": 8.3,
+            "Compliance & Regulatory Standards": 8.7,
         },
     },
 ]
@@ -155,12 +253,17 @@ DEMO_METHODS_TEX_EXAMPLE = {
 
 @router.get("")
 def get_demo_data() -> dict[str, Any]:
-    """Return ready-to-run demo datasets for supplier evaluation and textbook verification."""
+    """Return ready-to-run demo datasets for supplier, buyer, and textbook verification."""
     return {
         "supplier_scenario": {
             "criteria": DEMO_SUPPLIER_CRITERIA,
             "weights": DEMO_SUPPLIER_WEIGHTS,
             "alternatives": DEMO_SUPPLIER_ALTERNATIVES,
+        },
+        "buyer_scenario": {
+            "criteria": DEMO_BUYER_CRITERIA,
+            "weights": DEMO_BUYER_WEIGHTS,
+            "alternatives": DEMO_BUYER_ALTERNATIVES,
         },
         "textbook_scenario": DEMO_METHODS_TEX_EXAMPLE,
     }

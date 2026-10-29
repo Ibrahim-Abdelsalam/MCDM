@@ -1,19 +1,25 @@
 import React, { useState } from "react";
 import {
-  Plus,
-  Trash2,
   Download,
   Upload,
-  ArrowUpDown,
+  Plus,
+  Trash2,
   Sparkles,
   Search,
-  Check,
   AlertCircle,
+  Building2,
+  BookmarkCheck,
+  Wand2,
+  Save,
+  Check,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
+import { PageHeader } from "../components/PageHeader";
+import { MathSym } from "../components/MathSym";
 
 export const SetupPage: React.FC = () => {
   const {
+    role,
     criteria,
     alternatives,
     addCriterion,
@@ -23,6 +29,15 @@ export const SetupPage: React.FC = () => {
     removeAlternative,
     updateScore,
     loadDemoData,
+    savedCompanies,
+    loadCompaniesIntoMatrix,
+    generateSyntheticAndLoad,
+    saveCurrentCompany,
+    deleteCompanyRecord,
+    savedSchemes,
+    applyWeightScheme,
+    saveCurrentScheme,
+    deleteSchemeRecord,
   } = useMCDM();
 
   const [newCritName, setNewCritName] = useState("");
@@ -30,6 +45,15 @@ export const SetupPage: React.FC = () => {
   const [newAltId, setNewAltId] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
+
+  // Modal / Drawer states
+  const [showCompanyModal, setShowCompanyModal] = useState(false);
+  const [showSchemeModal, setShowSchemeModal] = useState(false);
+  const [newSchemeName, setNewSchemeName] = useState("");
+  const [genCount, setGenCount] = useState(5);
+  const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
+
+  const isSupplier = role === "supplier";
 
   const handleAddCriterion = (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +85,7 @@ export const SetupPage: React.FC = () => {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "mcdm_decision_matrix.csv");
+    link.setAttribute("download", `mcdm_${role}_decision_matrix.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -98,7 +122,6 @@ export const SetupPage: React.FC = () => {
           return { id: altId, scores };
         });
 
-        // Add to state
         importedCrits.forEach((c) => addCriterion(c));
         importedAlts.forEach((a) => addAlternative(a));
       } catch (err: any) {
@@ -108,43 +131,82 @@ export const SetupPage: React.FC = () => {
     reader.readAsText(file);
   };
 
+  // Save current active alternatives to Company Repository
+  const handleSaveAllToCompanies = async () => {
+    try {
+      for (const alt of alternatives) {
+        const scores: Record<string, number> = {};
+        for (const c of criteria) {
+          const val = alt.scores[c.name];
+          scores[c.name] = typeof val === "number" ? val : parseFloat(String(val)) || 5.0;
+        }
+        await saveCurrentCompany(alt.id, scores);
+      }
+      setSavedSuccessMsg(`Saved ${alternatives.length} companies to repository!`);
+      setTimeout(() => setSavedSuccessMsg(null), 3000);
+    } catch (err: any) {
+      setImportError(err.message || "Failed to save companies.");
+    }
+  };
+
+  const handleSaveScheme = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSchemeName.trim()) return;
+    try {
+      await saveCurrentScheme(newSchemeName.trim());
+      setNewSchemeName("");
+      setSavedSuccessMsg(`Scheme '${newSchemeName.trim()}' saved!`);
+      setTimeout(() => setSavedSuccessMsg(null), 3000);
+    } catch (err: any) {
+      setImportError(err.message || "Failed to save scheme.");
+    }
+  };
+
   const filteredAlternatives = alternatives.filter((a) =>
     a.id.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
-      {/* Top Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 bg-gradient-to-r from-brand-700 to-brand-900 rounded-2xl text-white shadow-lg">
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight">Decision Matrix Configuration</h2>
-          <p className="text-sm text-brand-200 mt-1">
-            Specify your criteria attributes (benefit vs. cost) and enter evaluation scores across alternatives.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={() => loadDemoData("supplier")}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 rounded-lg backdrop-blur border border-white/20 transition-colors"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-            <span>Load 5-Supplier Demo</span>
-          </button>
-          <button
-            onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 rounded-lg backdrop-blur border border-white/20 transition-colors"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </button>
-          <label className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white text-brand-900 hover:bg-brand-50 rounded-lg cursor-pointer transition-colors shadow-sm">
-            <Upload className="w-3.5 h-3.5" />
-            <span>Import CSV</span>
-            <input type="file" accept=".csv" onChange={handleImportCSV} className="hidden" />
-          </label>
-        </div>
-      </div>
+      {/* Top Banner (Consistent Dark Blue Rectangle) */}
+      <PageHeader
+        title={`${isSupplier ? "Supplier" : "Buyer"} Evaluation Setup`}
+        description={
+          isSupplier
+            ? "Configure criteria (benefit vs. cost) and evaluation scores for candidate suppliers from a buyer perspective."
+            : "Configure criteria and performance ratings for client buyers from a supplier perspective."
+        }
+        badge={
+          <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15 text-white border border-white/20">
+            {role.toUpperCase()} PORTAL
+          </span>
+        }
+        actions={
+          <>
+            <button
+              onClick={() => loadDemoData(role)}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 rounded-lg backdrop-blur border border-white/20 transition-colors shadow-sm"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              <span>Load 5-{isSupplier ? "Supplier" : "Buyer"} Demo</span>
+            </button>
+            <button
+              onClick={handleExportCSV}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 rounded-lg backdrop-blur border border-white/20 transition-colors shadow-sm"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+            <label className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-white text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors shadow-sm">
+              <Upload className="w-3.5 h-3.5 text-slate-700" />
+              <span>Import CSV</span>
+              <input type="file" accept=".csv" onChange={handleImportCSV} className="hidden" />
+            </label>
+          </>
+        }
+      />
 
+      {/* Notification Banners */}
       {importError && (
         <div className="flex items-center gap-2 p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900">
           <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -152,7 +214,117 @@ export const SetupPage: React.FC = () => {
         </div>
       )}
 
-      {/* Grid: Criteria Manager & Alternative Manager */}
+      {savedSuccessMsg && (
+        <div className="flex items-center gap-2 p-4 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900">
+          <Check className="w-4 h-4 flex-shrink-0 text-emerald-600" />
+          <span>{savedSuccessMsg}</span>
+        </div>
+      )}
+
+      {/* Managers Quick Bar: Companies Manager & Weight Schemes */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Companies Manager Card */}
+        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                <Building2 className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  {isSupplier ? "Suppliers" : "Buyers"} Repository
+                </h4>
+                <p className="text-xs text-slate-500">
+                  {savedCompanies.length} saved records stored in <code className="text-[11px] font-mono">data/{role}/companies</code>
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowCompanyModal(true)}
+              className="text-xs font-semibold px-2.5 py-1 text-brand-700 bg-brand-50 hover:bg-brand-100 dark:bg-slate-800 dark:text-brand-300 rounded-lg transition-colors border border-brand-200/50 dark:border-slate-700"
+            >
+              Manage ({savedCompanies.length})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+            <button
+              onClick={() => loadCompaniesIntoMatrix()}
+              disabled={savedCompanies.length === 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              <BookmarkCheck className="w-3.5 h-3.5" />
+              <span>Load into Matrix</span>
+            </button>
+            <button
+              onClick={handleSaveAllToCompanies}
+              disabled={alternatives.length === 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200 rounded-lg transition-colors disabled:opacity-40"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Save Table to Repo</span>
+            </button>
+            <div className="flex items-center gap-1 ml-auto">
+              <select
+                value={genCount}
+                onChange={(e) => setGenCount(Number(e.target.value))}
+                className="px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded dark:bg-slate-800 dark:border-slate-700 dark:text-white"
+              >
+                <option value={5}>5 entities</option>
+                <option value={10}>10 entities</option>
+                <option value={20}>20 entities</option>
+              </select>
+              <button
+                onClick={() => generateSyntheticAndLoad(genCount)}
+                className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700 rounded transition-colors shadow-sm"
+              >
+                <Wand2 className="w-3 h-3" />
+                <span>Generate</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Weight Schemes Quick Card */}
+        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                <BookmarkCheck className="w-4 h-4" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Weight Schemes Profiles
+                </h4>
+                <p className="text-xs text-slate-500">
+                  {savedSchemes.length} saved profiles stored in <code className="text-[11px] font-mono">data/{role}/weights</code>
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setShowSchemeModal(true)}
+              className="text-xs font-semibold px-2.5 py-1 text-emerald-700 bg-emerald-50 hover:bg-emerald-100 dark:bg-slate-800 dark:text-emerald-300 rounded-lg transition-colors border border-emerald-200/50 dark:border-slate-700"
+            >
+              Schemes ({savedSchemes.length})
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-xs text-slate-500 font-medium">Quick Apply:</span>
+            {savedSchemes.slice(0, 3).map((sch) => (
+              <button
+                key={sch.scheme_name}
+                onClick={() => applyWeightScheme(sch)}
+                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-slate-700 border border-slate-200/70 transition-all dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
+              >
+                {sch.scheme_name}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Grid: Criteria Manager & Alternative Decision Matrix */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left: Criteria Manager */}
         <div className="lg:col-span-1 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-5">
@@ -236,7 +408,9 @@ export const SetupPage: React.FC = () => {
         <div className="lg:col-span-2 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
             <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Decision Matrix ($X$)</h3>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Decision Matrix (<MathSym>X</MathSym>)
+              </h3>
               <p className="text-xs text-slate-500">{alternatives.length} alternatives evaluated</p>
             </div>
 
@@ -346,6 +520,181 @@ export const SetupPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Companies Manager Modal */}
+      {showCompanyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full p-6 space-y-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  {isSupplier ? "Suppliers" : "Buyers"} Repository
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Individual company profiles stored on disk in <code className="text-brand-600">data/{role}/companies/</code>
+                </p>
+              </div>
+              <button
+                onClick={() => setShowCompanyModal(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-white text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {savedCompanies.length === 0 ? (
+                <div className="p-8 text-center text-slate-400 text-sm">
+                  No saved companies in this repository yet. Click "Save Table to Repo" to save the active matrix!
+                </div>
+              ) : (
+                savedCompanies.map((comp) => (
+                  <div
+                    key={comp.company_name}
+                    className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-800 dark:border-slate-700"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-slate-800 dark:text-white">
+                        {comp.company_name}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {Object.keys(comp.scores).length} criteria scores recorded
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => {
+                          loadCompaniesIntoMatrix([comp]);
+                          setShowCompanyModal(false);
+                        }}
+                        className="px-2.5 py-1 text-xs font-semibold rounded bg-brand-50 text-brand-700 hover:bg-brand-100 dark:bg-slate-700 dark:text-brand-300"
+                      >
+                        Load Row
+                      </button>
+                      <button
+                        onClick={() => deleteCompanyRecord(comp.company_name)}
+                        className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="flex justify-between items-center pt-3 border-t border-slate-100 dark:border-slate-800">
+              <button
+                onClick={() => {
+                  loadCompaniesIntoMatrix();
+                  setShowCompanyModal(false);
+                }}
+                disabled={savedCompanies.length === 0}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-brand-600 text-white hover:bg-brand-700 transition-colors disabled:opacity-40"
+              >
+                Load All ({savedCompanies.length}) into Matrix
+              </button>
+              <button
+                onClick={() => setShowCompanyModal(false)}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Weight Schemes Modal */}
+      {showSchemeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-xl w-full p-6 space-y-4 max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  Weight Schemes Profiles
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Named weight vectors stored on disk in <code className="text-brand-600">data/{role}/weights/</code>
+                </p>
+              </div>
+              <button
+                onClick={() => setShowSchemeModal(false)}
+                className="text-slate-400 hover:text-slate-600 dark:hover:text-white text-sm font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Save current weights form */}
+            <form onSubmit={handleSaveScheme} className="flex items-center gap-2">
+              <input
+                type="text"
+                placeholder="New Scheme Name (e.g. Quality Priority)..."
+                value={newSchemeName}
+                onChange={(e) => setNewSchemeName(e.target.value)}
+                className="flex-1 px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
+              />
+              <button
+                type="submit"
+                className="px-3.5 py-2 text-xs font-bold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-sm"
+              >
+                Save Active
+              </button>
+            </form>
+
+            <div className="flex-1 overflow-y-auto space-y-2 pr-1">
+              {savedSchemes.map((sch) => (
+                <div
+                  key={sch.scheme_name}
+                  className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-800 dark:border-slate-700"
+                >
+                  <div>
+                    <p className="text-sm font-bold text-slate-800 dark:text-white">
+                      {sch.scheme_name}
+                    </p>
+                    <p className="text-[11px] text-slate-500 font-mono">
+                      {Object.entries(sch.normalized_weights ?? sch.weights)
+                        .slice(0, 3)
+                        .map(([k, v]) => `${k.slice(0, 8)}: ${(Number(v) * 100).toFixed(0)}%`)
+                        .join(", ")}
+                      ...
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        applyWeightScheme(sch);
+                        setShowSchemeModal(false);
+                      }}
+                      className="px-2.5 py-1 text-xs font-semibold rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200 dark:bg-slate-700 dark:text-emerald-300"
+                    >
+                      Apply
+                    </button>
+                    {sch.scheme_name !== "Equal Weights" && (
+                      <button
+                        onClick={() => deleteSchemeRecord(sch.scheme_name)}
+                        className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
+              <button
+                onClick={() => setShowSchemeModal(false)}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -148,3 +148,41 @@ def test_api_validation_errors():
     # Non-zero diagonal in DEMATEL
     res = client.post("/api/dematel", json={"criteria": ["A", "B"], "direct_matrix": [[1, 2], [2, 0]]})
     assert res.status_code == 422
+
+
+def test_api_criteria_and_demo():
+    """Verify criteria retrieval and updated demo endpoint."""
+    res_sup = client.get("/api/criteria?entity_type=supplier")
+    assert res_sup.status_code == 200
+    assert len(res_sup.json()["criteria"]) == 9
+
+    res_buy = client.get("/api/criteria?entity_type=buyer")
+    assert res_buy.status_code == 200
+    assert len(res_buy.json()["criteria"]) == 9
+
+    res_demo = client.get("/api/demo-data")
+    assert res_demo.status_code == 200
+    data = res_demo.json()
+    assert "supplier_scenario" in data
+    assert "buyer_scenario" in data
+    assert len(data["buyer_scenario"]["alternatives"]) == 5
+
+
+def test_api_weight_schemes_and_companies_generate():
+    """Verify weight scheme management and synthetic companies generation."""
+    # Weight schemes for supplier
+    res_schemes = client.get("/api/weight-schemes?entity_type=supplier")
+    assert res_schemes.status_code == 200
+    schemes = res_schemes.json()["schemes"]
+    assert any(s["scheme_name"] == "Equal Weights" for s in schemes)
+
+    # Generate synthetic companies
+    res_gen = client.post(
+        "/api/companies/generate",
+        json={"entity_type": "supplier", "count": 5, "seed": 42, "persist": False},
+    )
+    assert res_gen.status_code == 200
+    gen_data = res_gen.json()
+    assert len(gen_data["companies"]) == 5
+    assert "Quality Performance" in gen_data["companies"][0]["scores"]
+
