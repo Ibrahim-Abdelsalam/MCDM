@@ -53,6 +53,24 @@ class AHPGenerator:
     def __init__(self, seed: int = config.DEFAULT_SEED):
         self.rng = np.random.default_rng(seed)
 
+    def _to_tfn(self, val: float) -> tuple[float, float, float]:
+        """Projects a continuous ratio to the TFN linguistic scale."""
+        if val >= 1.0:
+            k = int(np.clip(round(val), 1, 9))
+            if k == 1:
+                return (1.0, 1.0, 1.0)
+            else:
+                return (float(max(1, k - 1)), float(k), float(min(9, k + 1)))
+        else:
+            inv_val = 1.0 / val
+            k = int(np.clip(round(inv_val), 1, 9))
+            if k == 1:
+                return (1.0, 1.0, 1.0)
+            else:
+                l = max(1, k - 1)
+                u = min(9, k + 1)
+                return (1.0 / float(u), 1.0 / float(k), 1.0 / float(l))
+
     def _compute_ahp_metrics(self, matrix: np.ndarray) -> tuple[np.ndarray, float, float, float]:
         """
         Calculates principal eigenvector, lambda_max, CI, and CR.

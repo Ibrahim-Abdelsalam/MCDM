@@ -146,16 +146,18 @@ class AHPSolver:
         self,
         pairwise_input: pd.DataFrame | np.ndarray,
         criteria_names: Sequence[str] | None = None,
+        method: str = "geometric_mean",
     ) -> dict[str, float]:
         """
         Derive criteria weights from pairwise comparisons.
         If pairwise_input contains TFN columns, delegates to FuzzyAHPSolver.
-        Otherwise computes crisp weights using Saaty's principal eigenvector method.
+        Otherwise computes crisp weights using geometric mean (default) or Saaty's principal eigenvector.
 
         Args:
             pairwise_input: Square matrix (numpy array or DataFrame) OR long-format DataFrame
                 with columns [criterion_i, criterion_j, comparison_value] (or TFN columns).
             criteria_names: Optional criteria names when passing a raw 2D numpy array.
+            method: "geometric_mean" (classical Logarithmic Least Squares) or "eigenvector".
 
         Returns:
             dict mapping criterion name to normalized crisp weight.
@@ -203,27 +205,27 @@ class AHPSolver:
                     if not np.isfinite(comp) or comp <= 0:
                         raise ValueError(f"Pairwise comparison at ({row['criterion_i']}, {row['criterion_j']}) must be finite and > 0.")
                     mat[i, j] = comp
-                    if i != j and (row["criterion_j"], row["criterion_i"]) not in provided_pairs:
+                    if i != j:
                         mat[j, i] = 1.0 / comp
 
-                weights = self._weights_from_crisp_matrix(mat)
+                weights = self._weights_from_crisp_matrix(mat, method=method)
                 return {c: float(weights[i]) for i, c in enumerate(crits)}
 
             # Square DataFrame
             mat = pairwise_input.to_numpy(dtype=float)
             crits = list(pairwise_input.columns)
-            weights = self._weights_from_crisp_matrix(mat)
+            weights = self._weights_from_crisp_matrix(mat, method=method)
             return {c: float(weights[i]) for i, c in enumerate(crits)}
 
         # Raw numpy array
         mat = np.asarray(pairwise_input, dtype=float)
         n = mat.shape[0]
         crits = list(criteria_names) if criteria_names is not None else [f"C{i+1}" for i in range(n)]
-        weights = self._weights_from_crisp_matrix(mat)
+        weights = self._weights_from_crisp_matrix(mat, method=method)
         return {c: float(weights[i]) for i, c in enumerate(crits)}
 
-    def _weights_from_crisp_matrix(self, mat: np.ndarray) -> np.ndarray:
-        """Derive normalized weights from a square positive reciprocal matrix via principal eigenvector."""
+    def _weights_from_crisp_matrix(self, mat: np.ndarray, method: str = "geometric_mean") -> np.ndarray:
+        """Derive normalized weights from a square positive reciprocal matrix via geometric mean or principal eigenvector."""
         if mat.ndim != 2 or mat.shape[0] != mat.shape[1]:
             raise ValueError(f"Pairwise matrix must be square 2D, got shape {mat.shape}.")
         n = mat.shape[0]
@@ -231,6 +233,13 @@ class AHPSolver:
             raise ValueError(f"AHP requires at least 2 criteria, found {n}.")
         if not np.isfinite(mat).all() or (mat <= 0).any():
             raise ValueError("Pairwise matrix must contain finite, strictly positive values.")
+
+        if method == "geometric_mean":
+            gm = np.prod(mat, axis=1) ** (1.0 / n)
+            w_sum = float(np.sum(gm))
+            if w_sum <= _EPS:
+                raise ValueError("Computed geometric mean has non-positive sum.")
+            return gm / w_sum
 
         eigenvalues, eigenvectors = np.linalg.eig(mat)
         max_idx = int(np.argmax(np.real(eigenvalues)))
