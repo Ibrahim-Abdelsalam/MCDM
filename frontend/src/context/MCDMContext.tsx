@@ -248,6 +248,9 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const newCrits = [...criteria, crit];
     setCriteria(newCrits);
 
+    // Persist to backend dynamically
+    api.addCriterion(role, crit).catch((err) => console.warn("Failed to persist criterion to backend:", err));
+
     const equalW = 1.0 / newCrits.length;
     const newW: Record<string, number> = {};
     newCrits.forEach((c) => (newW[c.name] = equalW));
@@ -288,6 +291,9 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const newCrits = criteria.filter((c) => c.name !== name);
     setCriteria(newCrits);
 
+    // Delete from backend dynamically
+    api.deleteCriterion(role, name).catch((err) => console.warn("Failed to delete criterion from backend:", err));
+
     const newW = { ...weights };
     delete newW[name];
     setWeights(newW);
@@ -322,6 +328,11 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
       prev.map((c) => (c.name === oldName ? { name: trimmed, type } : c))
     );
 
+    // Update in backend dynamically
+    api.updateCriterion(role, oldName, { name: trimmed, type }).catch((err) =>
+      console.warn("Failed to update criterion in backend:", err)
+    );
+
     setWeights((prev) => {
       const next: Record<string, number> = {};
       Object.entries(prev).forEach(([k, v]) => {
@@ -346,6 +357,11 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateCriterionType = (name: string, type: "benefit" | "cost") => {
     setCriteria((prev) =>
       prev.map((c) => (c.name === name ? { ...c, type } : c))
+    );
+
+    // Update in backend dynamically
+    api.updateCriterion(role, name, { name, type }).catch((err) =>
+      console.warn("Failed to update criterion type in backend:", err)
     );
   };
 

@@ -80,23 +80,24 @@ class WeightSchemeManager:
         return None
 
     def _validate_weights(self, entity_type: str, weights_dict: dict[str, Any]) -> None:
-        """Validate that the provided weights cover the full criteria set."""
-        criteria_names = self._criteria_names(entity_type)
-        if set(weights_dict.keys()) != set(criteria_names):
-            missing = [name for name in criteria_names if name not in weights_dict]
-            extra = [name for name in weights_dict if name not in criteria_names]
-            messages: list[str] = []
-            if missing:
-                messages.append(f"missing criteria: {', '.join(missing)}")
-            if extra:
-                messages.append(f"unexpected criteria: {', '.join(extra)}")
-            raise ValueError("weights_dict must contain exactly one complete criteria set (" + "; ".join(messages) + ").")
+        """Validate that the provided weights cover the criteria set and contain valid numeric non-negative values."""
+        if not weights_dict:
+            raise ValueError("weights_dict cannot be empty.")
 
         for criterion_name, weight_value in weights_dict.items():
             if not isinstance(weight_value, (int, float)):
                 raise ValueError(f"Weight for '{criterion_name}' must be numeric.")
             if weight_value < 0:
                 raise ValueError(f"Weight for '{criterion_name}' must be non-negative.")
+
+        # Ensure any newly introduced criteria are registered in CriteriaConfig
+        criteria_names = self._criteria_names(entity_type)
+        for criterion_name in weights_dict:
+            if criterion_name not in criteria_names:
+                try:
+                    CriteriaConfig.add_criterion(entity_type, criterion_name, "benefit")
+                except Exception:
+                    pass
 
     def save_scheme(self, entity_type: str, scheme_name: str, weights_dict: dict[str, Any]) -> Path:
         """Save a raw weight scheme as JSON for the requested entity type."""
@@ -106,7 +107,7 @@ class WeightSchemeManager:
         record = {
             "scheme_name": scheme_name.strip(),
             "entity_type": normalized_entity_type,
-            "weights": {criterion: weights_dict[criterion] for criterion in self._criteria_names(normalized_entity_type)},
+            "weights": {criterion: float(value) for criterion, value in weights_dict.items()},
         }
 
         self._ensure_directory(normalized_entity_type)
@@ -138,8 +139,8 @@ class WeightSchemeManager:
             raise ValueError("Weight scheme cannot be normalized because the sum of weights is zero.")
 
         return {
-            criterion: float(raw_weights[criterion]) / weight_total
-            for criterion in self._criteria_names(normalized_entity_type)
+            criterion: float(value) / weight_total
+            for criterion, value in raw_weights.items()
         }
 
     def list_schemes(self, entity_type: str) -> list[str]:

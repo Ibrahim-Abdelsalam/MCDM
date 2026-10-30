@@ -4,6 +4,7 @@ import {
   CompareRequest,
   CompareResponse,
   CriteriaResponse,
+  CriterionDef,
   DEMATELRequest,
   DEMATELResponse,
   EntityRole,
@@ -83,6 +84,31 @@ export const api = {
 
   getCriteria: async (entityType: EntityRole): Promise<CriteriaResponse> => {
     const res = await fetch(`${API_BASE}/criteria?entity_type=${entityType}`);
+    return handleResponse<CriteriaResponse>(res);
+  },
+
+  addCriterion: async (entityType: EntityRole, data: CriterionDef): Promise<CriteriaResponse> => {
+    const res = await fetch(`${API_BASE}/criteria?entity_type=${entityType}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<CriteriaResponse>(res);
+  },
+
+  deleteCriterion: async (entityType: EntityRole, name: string): Promise<CriteriaResponse> => {
+    const res = await fetch(`${API_BASE}/criteria/${encodeURIComponent(name)}?entity_type=${entityType}`, {
+      method: "DELETE",
+    });
+    return handleResponse<CriteriaResponse>(res);
+  },
+
+  updateCriterion: async (entityType: EntityRole, oldName: string, data: CriterionDef): Promise<CriteriaResponse> => {
+    const res = await fetch(`${API_BASE}/criteria/${encodeURIComponent(oldName)}?entity_type=${entityType}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
     return handleResponse<CriteriaResponse>(res);
   },
 

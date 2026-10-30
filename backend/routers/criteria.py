@@ -25,3 +25,43 @@ def get_criteria(
         return CriteriaResponse(entity_type=entity_type, criteria=criteria_list)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("", response_model=CriteriaResponse)
+def add_criterion_endpoint(
+    criterion: CriterionDef,
+    entity_type: Literal["supplier", "buyer"] = Query("supplier", description="Entity type: 'supplier' or 'buyer'")
+) -> CriteriaResponse:
+    """Add a new criterion for the specified entity type."""
+    try:
+        CriteriaConfig.add_criterion(entity_type, criterion.name.strip(), criterion.type)
+        return get_criteria(entity_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/{criterion_name}", response_model=CriteriaResponse)
+def delete_criterion_endpoint(
+    criterion_name: str,
+    entity_type: Literal["supplier", "buyer"] = Query("supplier", description="Entity type: 'supplier' or 'buyer'")
+) -> CriteriaResponse:
+    """Delete a criterion for the specified entity type."""
+    try:
+        CriteriaConfig.delete_criterion(entity_type, criterion_name.strip())
+        return get_criteria(entity_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.put("/{criterion_name}", response_model=CriteriaResponse)
+def update_criterion_endpoint(
+    criterion_name: str,
+    criterion: CriterionDef,
+    entity_type: Literal["supplier", "buyer"] = Query("supplier", description="Entity type: 'supplier' or 'buyer'")
+) -> CriteriaResponse:
+    """Update an existing criterion's name or type."""
+    try:
+        CriteriaConfig.update_criterion(entity_type, criterion_name.strip(), criterion.name.strip(), criterion.type)
+        return get_criteria(entity_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))

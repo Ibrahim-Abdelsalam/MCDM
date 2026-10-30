@@ -96,12 +96,18 @@ export const ComparePage: React.FC = () => {
           bottom: 0,
           textStyle: { color: "#64748b" },
         },
-        grid: { left: "4%", right: "8%", bottom: "12%", top: "8%", containLabel: true },
+        grid: { left: "5%", right: "6%", bottom: "14%", top: "12%", containLabel: true },
         xAxis: {
           type: "category",
           data: selectedMethods.map((m) => m.replace("_", " ")),
           boundaryGap: false,
           axisLine: { lineStyle: { color: "#cbd5e1" } },
+          axisLabel: {
+            color: "#64748b",
+            fontSize: 11,
+            fontWeight: 600,
+            margin: 12,
+          },
         },
         yAxis: {
           type: "value",
@@ -110,7 +116,18 @@ export const ComparePage: React.FC = () => {
           max: compareResult.alternatives.length,
           interval: 1,
           name: "Rank",
-          axisLabel: { formatter: "#{value}" },
+          nameLocation: "start", // Position at top above Rank #1 (prevents collision with x-axis tick label at bottom)
+          nameGap: 16,
+          nameTextStyle: {
+            color: "#64748b",
+            fontSize: 11,
+            fontWeight: 600,
+          },
+          axisLabel: {
+            formatter: "#{value}",
+            color: "#64748b",
+            fontSize: 11,
+          },
           splitLine: { lineStyle: { type: "dashed", color: "#f1f5f9" } },
         },
         series: compareResult.alternatives.map((altId) => {
