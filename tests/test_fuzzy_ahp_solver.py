@@ -8,6 +8,7 @@ on triangular fuzzy numbers built here from a stored crisp matrix.
 from __future__ import annotations
 
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,7 @@ repo_root = Path(__file__).resolve().parent.parent
 if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
+from app.core import fuzzy_ahp
 from app.core.fuzzy_ahp import FuzzyAHPSolver
 from app.core.synthetic import PlatformDatasetGenerator
 
@@ -25,6 +27,16 @@ EXACT_TOL = 1e-9
 TOL_4DP = 5e-5 + 1e-12
 # Geometric mean vs principal eigenvector, seed 42: mean 0.0028, worst 0.0277
 REF_MEAN_LIMIT, REF_MAX_LIMIT = 0.005, 0.035
+
+
+@pytest.fixture(autouse=True)
+def fresh_run(monkeypatch):
+    """Each test starts as a new run: the min-max note has not been shown yet."""
+    monkeypatch.setattr(fuzzy_ahp, "_normalization_note_shown", False)
+
+
+def _note_count(record) -> int:
+    return sum("Normalization Note" in str(w.message) for w in record)
 
 
 @pytest.fixture(scope="module")
@@ -130,7 +142,24 @@ def test_all_ones_matrix_gives_equal_weights_and_zero_cr(matrices):
         w = solver.derive_weights(p_sub)
         np.testing.assert_allclose([w[c] for c in crit], 1.0 / len(crit), atol=EXACT_TOL, err_msg=str(key))
         res = solver.compute_consistency(p_sub)
-        assert abs(res["CR"]) < 1e-12 and round(res["CR"], 4) == 0.0, key
+        assert res["CI"] == 0.0 and res["CR"] == 0.0, key  # clipped, not -1.5e-16
+
+
+def test_cr_of_exactly_010_counts_as_consistent(monkeypatch):
+    """Saaty's rule is CR <= 0.10; RI is set so the classic 3x3 matrix lands exactly on 0.10."""
+    a, b, c = "A", "B", "C"
+    m3 = pd.DataFrame([(a, b, 3.0), (a, c, 5.0), (b, c, 3.0)],
+                      columns=["criterion_i", "criterion_j", "comparison_value"])
+    solver = FuzzyAHPSolver()
+    ci = solver.compute_consistency(m3)["CI"]
+    monkeypatch.setitem(fuzzy_ahp.SAATY_RI_TABLE, 3, ci * 10)
+    res = solver.compute_consistency(m3)
+    assert res["CR"] == 0.10
+    assert res["is_consistent"]
+
+    worse = m3.assign(comparison_value=[5.0, 9.0, 0.5])  # CR 0.1596 with the real RI
+    monkeypatch.setitem(fuzzy_ahp.SAATY_RI_TABLE, 3, 0.58)
+    assert not solver.compute_consistency(worse)["is_consistent"]
 
 
 # ── TFN mode, on fuzzy numbers built from a stored matrix ────────────────────
@@ -195,7 +224,8 @@ def ranking_case(sheets, matrices):
 
 def test_solve_sum_normalization_matches_manual(ranking_case):
     scores, weights = ranking_case
-    with pytest.warns(UserWarning, match="Normalization Note"):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # classical sum normalization raises no note
         res = FuzzyAHPSolver().solve(weights, scores, normalization="sum")
 
     crit = list(weights)
@@ -246,11 +276,44 @@ def test_solve_minmax_respects_criteria_types_override(ranking_case):
     np.testing.assert_allclose(got, expected, atol=EXACT_TOL)
 
 
-def test_solve_with_fuzzy_weights_ranks_like_their_centroids(ranking_case):
-    """TFN weights give the same ranking as crisp weights equal to their centroids."""
+def test_normalization_note_once_per_run_and_only_for_minmax(ranking_case):
     scores, weights = ranking_case
-    tfn = {c: (0.8 * w, w, 1.2 * w) for c, w in weights.items()}
+    solver = FuzzyAHPSolver()
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        solver.solve(weights, scores, normalization="sum")
+        assert _note_count(record) == 0
+        solver.solve(weights, scores)
+        solver.solve(weights, scores)
+        solver.solve(weights, scores, normalization="sum")
+    assert _note_count(record) == 1
+
+
+def test_solve_with_fuzzy_weights_matches_their_centroids(ranking_case):
+    """TFN weights whose centroids sum to 1.1 score the same as crisp weights equal to the centroids."""
+    scores, weights = ranking_case
+    tfn = {c: (0.7 * w, w, 1.6 * w) for c, w in weights.items()}
     with pytest.warns(UserWarning):
         fuzzy = FuzzyAHPSolver().solve(tfn, scores).set_index("ID")
         crisp = FuzzyAHPSolver().solve(weights, scores).set_index("ID")
-    assert (fuzzy["Fuzzy_AHP_Rank"] == crisp["Fuzzy_AHP_Rank"].reindex(fuzzy.index)).all()
+    crisp = crisp.reindex(fuzzy.index)
+    np.testing.assert_allclose(fuzzy["Fuzzy_AHP_Score"], crisp["Fuzzy_AHP_Score"], atol=EXACT_TOL)
+    assert (fuzzy["Fuzzy_AHP_Rank"] == crisp["Fuzzy_AHP_Rank"]).all()
+    assert fuzzy["Fuzzy_AHP_Score"].between(0.0, 1.0).all()
+
+
+def test_solve_with_buckley_fuzzy_weights_matches_derive_weights(tfn_case):
+    """Buckley's fuzzy weights (centroids sum above 1) score the same as derive_weights."""
+    _, crit, _, tfn, _ = tfn_case
+    solver = FuzzyAHPSolver()
+    fw = solver.derive_fuzzy_weights(tfn)
+    assert sum(sum(v) / 3.0 for v in fw.values()) > 1.0 + 1e-6
+
+    rng = np.random.default_rng(0)
+    scores = pd.DataFrame(rng.uniform(1.0, 10.0, size=(12, len(crit))), columns=crit)
+    scores.insert(0, "ID", range(12))
+    fuzzy = solver.solve(fw, scores, normalization="sum")
+    crisp = solver.solve(solver.derive_weights(tfn), scores, normalization="sum")
+    np.testing.assert_allclose(fuzzy.sort_values("ID")["Fuzzy_AHP_Score"],
+                               crisp.sort_values("ID")["Fuzzy_AHP_Score"], atol=EXACT_TOL)
+    assert fuzzy["Fuzzy_AHP_Score"].sum() == pytest.approx(1.0, abs=EXACT_TOL)
