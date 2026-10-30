@@ -209,13 +209,13 @@ export const SetupPage: React.FC = () => {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
-      {/* Top Banner (Consistent Dark Blue Rectangle) */}
+      {/* Top Banner */}
       <PageHeader
-        title={`${isSupplier ? "Supplier" : "Buyer"} Evaluation Setup`}
+        title={`Decision Matrix Setup (${isSupplier ? "Suppliers Evaluation Pool" : "Buyers Evaluation Pool"})`}
         description={
           isSupplier
-            ? "Configure criteria (benefit vs. cost) and evaluation scores for candidate suppliers from a buyer perspective."
-            : "Configure criteria and performance ratings for client buyers from a supplier perspective."
+            ? "Neutral 3rd-party decision matrix evaluating industrial suppliers on Quality, Cost, Delivery, Technical Capability, and qualification gates."
+            : "Neutral 3rd-party decision matrix evaluating enterprise buyers on Demand Stability, Creditworthiness, Payment Behavior, and qualification gates."
         }
         actions={
           <>

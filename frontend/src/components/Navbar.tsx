@@ -50,7 +50,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
           <Menu className="w-5 h-5" />
         </button>
 
-        {/* Role Portal Switcher */}
+        {/* 3rd-Party Evaluation Perspective Switcher */}
         <div className="flex items-center gap-2">
           <button
             onClick={handleToggleRole}
@@ -60,7 +60,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
                 ? "bg-brand-50 text-brand-900 border-brand-200 hover:bg-brand-100 dark:bg-brand-950 dark:text-brand-100 dark:border-brand-800"
                 : "bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700"
             }`}
-            title="Click to switch evaluation portal between Supplier and Buyer"
+            title="Click to toggle evaluation perspective between Suppliers and Buyers"
           >
             {isSupplier ? (
               <Building2 className="w-4 h-4 text-brand-700 dark:text-brand-300" />
@@ -68,10 +68,10 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
               <ShoppingCart className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
             )}
             <span className="font-bold">
-              {isSupplier ? "Supplier Portal" : "Buyer Portal"}
+              {isSupplier ? "Evaluating: Suppliers Pool" : "Evaluating: Buyers Pool"}
             </span>
             <span className="text-[10px] opacity-75 font-normal hidden sm:inline">
-              ({isSupplier ? "Evaluating Suppliers" : "Evaluating Buyers"})
+              (3rd-Party Mode)
             </span>
             <ArrowLeftRight className={`w-3.5 h-3.5 opacity-60 ml-1 ${switching ? "animate-spin" : ""}`} />
           </button>
@@ -79,6 +79,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
       </div>
 
       <div className="flex items-center gap-3.5">
+        {/* 3rd-Party Clearinghouse Badge */}
+        <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700">
+          <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></span>
+          <span>Independent 3rd-Party Platform</span>
+        </div>
         {/* Backend health status badge */}
         <div className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60">
           {backendStatus === "online" ? (

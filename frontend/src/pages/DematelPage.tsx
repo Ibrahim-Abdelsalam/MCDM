@@ -247,12 +247,12 @@ export const DematelPage: React.FC = () => {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
-      {/* Page Header (Consistent Dark Blue Rectangle) */}
+      {/* Page Header */}
       <PageHeader
-        title="DEMATEL Structural Modeling"
+        title={`DEMATEL Causal Interdependency Modeling (${isSupplier ? "Suppliers Criteria" : "Buyers Criteria"})`}
         description={
           <>
-            Analyze criteria interdependencies, classify factors into Cause and Effect groups, and model influence networks.
+            Analyze criteria interdependencies, classify factors into Cause and Effect groups, and model influence networks neutrally.
           </>
         }
         actions={

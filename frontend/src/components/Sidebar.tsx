@@ -68,16 +68,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <div>
             <h1 className="text-base font-bold text-slate-900 dark:text-white leading-tight">
-              MCDM DSS
+              MCDM Platform
             </h1>
-            <p className="text-xs text-brand-600 dark:text-brand-400 font-medium">
-              Decision Support System
+            <p className="text-[11px] text-brand-600 dark:text-brand-400 font-medium">
+              3rd-Party Decision Support
             </p>
           </div>
         </div>
 
-        {/* Role Portal Selector in Sidebar */}
+        {/* 3rd-Party Entity Evaluation Selector */}
         <div className="p-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-1.5 px-1">
+            Target Evaluation Pool
+          </div>
           <div className="flex rounded-lg p-0.5 bg-slate-100 dark:bg-slate-800">
             <button
               onClick={() => switchRole("supplier")}
@@ -86,9 +89,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   ? "bg-white text-[#0f4662] shadow-sm dark:bg-slate-700 dark:text-white"
                   : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
               }`}
+              title="Neutral evaluation of Suppliers pool using Buyer criteria"
             >
               <Building2 className="w-3.5 h-3.5" />
-              <span>Supplier</span>
+              <span>Suppliers</span>
             </button>
             <button
               onClick={() => switchRole("buyer")}
@@ -97,9 +101,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   ? "bg-white text-[#39466c] shadow-sm dark:bg-slate-700 dark:text-white"
                   : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
               }`}
+              title="Neutral evaluation of Buyers pool using Supplier criteria"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
-              <span>Buyer</span>
+              <span>Buyers</span>
             </button>
           </div>
         </div>
@@ -179,9 +184,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Footer info */}
         <div className="p-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 dark:text-slate-500 space-y-1">
           <div className="flex justify-between">
-            <span>Portal Mode:</span>
+            <span>Platform Role:</span>
+            <span className="font-semibold text-brand-600 dark:text-brand-400">
+              3rd-Party Decision System
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span>Target Pool:</span>
             <span className="font-semibold capitalize text-slate-700 dark:text-slate-200">
-              {role}
+              {role === "supplier" ? "Suppliers Pool" : "Buyers Pool"}
             </span>
           </div>
           <div className="flex justify-between">

@@ -134,12 +134,12 @@ export const ComparePage: React.FC = () => {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
-      {/* Page Header (Consistent Dark Blue Rectangle) */}
+      {/* Page Header */}
       <PageHeader
-        title={`${isSupplier ? "Supplier" : "Buyer"} Multi-Method Comparison`}
+        title={`Multi-Method Robustness Audit (${isSupplier ? "Suppliers Evaluation" : "Buyers Evaluation"})`}
         description={
           <>
-            Examine ranking stability, visualize trajectory rank shifts across algorithms, and calculate pairwise Spearman rank correlation (<MathSym>r<sub>s</sub></MathSym>).
+            Examine ranking stability, visualize trajectory rank shifts across algorithms, and calculate pairwise Spearman rank correlation (<MathSym>r<sub>s</sub></MathSym>) to ensure neutral, robust decision support.
           </>
         }
         actions={

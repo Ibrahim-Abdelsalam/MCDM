@@ -151,12 +151,12 @@ export const RankingPage: React.FC = () => {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
-      {/* Page Header (Consistent Dark Blue Rectangle) */}
+      {/* Page Header */}
       <PageHeader
-        title={`${isSupplier ? "Supplier" : "Buyer"} Ranking Analysis`}
+        title={`MCDM Evaluation & Ranking (${isSupplier ? "Suppliers Evaluation" : "Buyers Evaluation"})`}
         description={
           <>
-            Execute classical and fuzzy multi-criteria decision algorithms across your active {role} evaluation dataset.
+            Execute VIKOR compromise ranking, TOPSIS distance to ideal, and AHP weighted scoring neutrally across active {role} entities.
           </>
         }
         actions={

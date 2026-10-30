@@ -164,13 +164,13 @@ export const WeightsPage: React.FC = () => {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
-      {/* Page Header (Consistent Dark Blue Rectangle) */}
+      {/* Page Header */}
       <PageHeader
-        title="Criteria Weight Derivation (AHP)"
+        title={`Criteria Weights & Expert Consensus (${isSupplier ? "Suppliers Evaluation" : "Buyers Evaluation"})`}
         description={
           <>
-            Build reciprocal pairwise comparisons on Saaty's 1–9 fundamental scale and verify consistency ratio (
-            <MathSym>CR</MathSym> &lt; 0.10).
+            Derive objective criteria weights using Saaty's 1–9 pairwise comparisons and verify mathematical consistency (
+            <MathSym>CR</MathSym> &lt; 0.10) across expert judgments.
           </>
         }
         actions={
