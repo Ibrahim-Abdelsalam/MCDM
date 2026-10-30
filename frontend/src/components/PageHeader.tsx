@@ -24,12 +24,6 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
       }`}
     >
       <div className="space-y-1 relative z-10 max-w-3xl">
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-white/10 text-white/90 border border-white/15 mb-1 w-fit">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-          <span>3rd-Party Decision Platform</span>
-          <span className="text-white/40">•</span>
-          <span>{isSupplier ? "Evaluating Suppliers Pool" : "Evaluating Buyers Pool"}</span>
-        </div>
         <h2 className="text-2xl font-bold tracking-tight text-white">{title}</h2>
         <p className="text-sm text-slate-200 leading-relaxed font-normal">{description}</p>
       </div>
