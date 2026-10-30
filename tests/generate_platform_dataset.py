@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-CLI script to generate the 19-sheet synthetic MCDM platform dataset.
+CLI script to generate the 16-sheet synthetic MCDM platform dataset.
 
-Reproduces the modular architecture of syn_data_slim.xlsx with:
-- 19 sheets in canonical order
-- Upper-triangle pairwise matrices
-- Triangular Fuzzy Numbers (TFNs) with confidence mapping
-- Longitudinal expert panel (70 experts)
-- De-normalized qualifications
-- Slim business variables and relationships
+Reproduces the layout of syn_data_corrected_1.xlsx with:
+- 16 sheets in canonical order
+- Full 9x9 Saaty pairwise matrices (1-9 and reciprocals, diagonal = 1)
+- Principal-eigenvector AHP weights with CR repair bookkeeping
+- Longitudinal expert panel (70 experts) and direct vs AHP weight comparison
+- Business variables and relationships
+- Metadata, Validation and Change_Log computed from the generated data
 """
 
 from __future__ import annotations
@@ -24,11 +24,12 @@ if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
 from app.core.synthetic import PlatformDatasetGenerator
+from app.core.synthetic.config import PLATFORM_SHEETS
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Generate 19-sheet MCDM platform synthetic dataset."
+        description="Generate 16-sheet MCDM platform synthetic dataset."
     )
     parser.add_argument(
         "--suppliers",
@@ -90,7 +91,7 @@ def main() -> None:
     start_time = time.time()
     generator = PlatformDatasetGenerator(seed=args.seed)
 
-    print("\nGenerating 19 platform sheets...")
+    print(f"\nGenerating {len(PLATFORM_SHEETS)} platform sheets...")
     sheets = generator.generate_all(
         n_suppliers=args.suppliers,
         n_buyers=args.buyers,
@@ -105,13 +106,20 @@ def main() -> None:
         print(f"  {idx:<3} | {name:<25} | {len(df):<8} | {len(df.columns):<6}")
 
     # Consistency verification
-    consistency_df = sheets["AHP_Consistency"]
-    max_cr = consistency_df["CR"].max()
-    all_consistent = (consistency_df["CR"] <= 0.10).all()
+    per_matrix = sheets["AHP_Weights"].groupby(["expert_id", "year"]).first()
+    max_cr = per_matrix["CR"].max()
+    all_consistent = (per_matrix["CR"] <= 0.10).all()
     print(f"\nAHP Consistency Check:")
-    print(f"  • Total matrices: {len(consistency_df)}")
+    print(f"  • Total matrices: {len(per_matrix)}")
     print(f"  • Max CR:         {max_cr:.4f}")
+    print(f"  • Repaired:       {int(per_matrix['repaired'].sum())}")
     print(f"  • Status:         {'✅ ALL PASS (CR <= 0.10)' if all_consistent else '❌ INCONSISTENT'}")
+
+    validation = sheets["Validation"]
+    n_pass = int((validation["result"] == "PASS").sum())
+    print(f"\nValidation: {n_pass}/{len(validation)} checks PASS")
+    for row in validation[validation["result"] != "PASS"].itertuples():
+        print(f"  ❌ {row.check}: {row.detail}")
 
     # Export to Excel
     out_excel = repo_root / args.output_excel
@@ -124,7 +132,7 @@ def main() -> None:
         out_csv = repo_root / args.output_csv_dir
         print(f"Exporting CSVs to {out_csv}...")
         generator.export_to_csv_dir(sheets, out_csv)
-        print("✓ All 19 CSVs exported.")
+        print(f"✓ All {len(sheets)} CSVs exported.")
 
     elapsed = time.time() - start_time
     print(f"\nDone in {elapsed:.2f} seconds.")

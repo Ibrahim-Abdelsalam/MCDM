@@ -36,6 +36,9 @@ AHP_NORMALIZATION_WARNING = (
     "study is needed to evaluate the robustness and rank-reversal implications of this methodological design choice."
 )
 
+# The normalization note is raised once per run, and only for min-max normalization
+_normalization_note_shown = False
+
 
 def _get_criterion_type(criterion_name: str, criteria_types: dict[str, str] | None = None) -> str:
     if criteria_types and criterion_name in criteria_types:
@@ -73,9 +76,6 @@ class FuzzyAHPSolver:
         Returns:
             DataFrame with columns: [ID, Fuzzy_AHP_Score, Fuzzy_AHP_Rank]
         """
-        # Always trigger the methodological design note
-        warnings.warn(AHP_NORMALIZATION_WARNING, UserWarning, stacklevel=2)
-
         if "ID" not in scores_df.columns:
             raise ValueError("scores_df must contain an 'ID' column.")
         if scores_df.empty:
@@ -86,6 +86,12 @@ class FuzzyAHPSolver:
         norm_mode = normalization.lower().strip()
         if norm_mode not in ("minmax", "sum"):
             raise ValueError(f"Unknown normalization mode '{normalization}'. Supported options: 'minmax', 'sum'.")
+
+        # Methodological design note for the non-classical min-max option, once per run
+        global _normalization_note_shown
+        if norm_mode == "minmax" and not _normalization_note_shown:
+            warnings.warn(AHP_NORMALIZATION_WARNING, UserWarning, stacklevel=2)
+            _normalization_note_shown = True
 
         # Select criteria present in scores_df
         criteria_names = [k for k in weight_vector if k in scores_df.columns]
@@ -158,6 +164,7 @@ class FuzzyAHPSolver:
             s_l = np.zeros(n_alt, dtype=float)
             s_m = np.zeros(n_alt, dtype=float)
             s_u = np.zeros(n_alt, dtype=float)
+            centroid_sum = 0.0
             for j in range(len(criteria_names)):
                 w_item = parsed_weights[j]
                 if isinstance(w_item, tuple):
@@ -168,8 +175,12 @@ class FuzzyAHPSolver:
                 s_l += wl * r_col
                 s_m += wm * r_col
                 s_u += wu * r_col
-            # Defuzzify using Center of Area (COA)
-            fahp_scores = (s_l + s_m + s_u) / 3.0
+                centroid_sum += (wl + wm + wu) / 3.0
+            if centroid_sum <= _EPS:
+                raise ValueError("Weights must have a positive sum.")
+            # Defuzzify using Center of Area (COA), divided by the sum of the weight centroids
+            # so scores are on the same scale as with crisp weights (l, m, u keep their shape)
+            fahp_scores = (s_l + s_m + s_u) / 3.0 / centroid_sum
         else:
             weights_arr = np.array(parsed_weights, dtype=float)
             w_sum = float(np.sum(weights_arr))
@@ -371,14 +382,15 @@ class FuzzyAHPSolver:
 
         eigenvalues = np.linalg.eigvals(mat)
         lambda_max = float(np.max(np.real(eigenvalues)))
-        ci = (lambda_max - n) / (n - 1)
+        # Clipped at zero: lambda_max >= n in exact arithmetic, eig can return n - 2e-16
+        ci = max(0.0, (lambda_max - n) / (n - 1))
         ri = SAATY_RI_TABLE.get(n, 1.49 if n > 10 else 1.45)
-        cr = (ci / ri) if ri > 0 else 0.0
+        cr = max(0.0, ci / ri) if ri > 0 else 0.0
 
         return {
             "lambda_max": lambda_max,
             "CI": ci,
             "RI": ri,
             "CR": cr,
-            "is_consistent": bool(cr < 0.10),
+            "is_consistent": bool(cr <= 0.10),
         }

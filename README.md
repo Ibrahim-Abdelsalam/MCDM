@@ -235,24 +235,27 @@ results = engine.run_analysis(
 )
 ```
 
-### Synthetic Platform Dataset Generator (19-Sheet Schema)
+### Synthetic Platform Dataset Generator (16-Sheet Schema)
 
-Generate the complete multi-tier, modular synthetic platform dataset matching `syn_data_slim.xlsx`:
+Generate the synthetic platform workbook in the layout of `syn_data_corrected_1.xlsx`:
 
 ```bash
-# Generate complete 19-sheet platform dataset with 100 suppliers & 25 buyers across 2018-2023
+# Default run: seed 42, 100 suppliers, 25 buyers, 2018-2023, 70 experts
 python generate_platform_dataset.py --suppliers 100 --buyers 25 --start-year 2018 --end-year 2023 --output-excel datasets/syn_data_platform.xlsx
 
 # Optionally export individual CSV files:
 python generate_platform_dataset.py --output-csv-dir datasets/csv_export/
 ```
 
-Features included:
-- **19 Canonical Sheets**: `Notes`, `Removed_Columns`, `Criteria`, `Suppliers`, `Buyers`, `Supplier_Ratings`, `Buyer_Ratings`, `Qualification`, `Events_Log`, `Experts`, `Direct_Weights`, `AHP_Pairwise`, `AHP_Pairwise_Fuzzy`, `Fuzzy_Rules`, `AHP_Weights`, `AHP_Consistency`, `Supplier_Business_Vars`, `Buyer_Business_Vars`, `Relationships`.
-- **Upper-Triangle AHP Storage**: 36 non-redundant pairs per matrix ($a_{ji} = 1/a_{ij}$, $a_{ii} = 1$).
-- **Fuzzy AHP with TFNs**: Triangular Fuzzy Numbers (`l`, `m`, `u`) derived from confidence tiers (`High`, `Medium`, `Low`).
-- **De-normalized Qualification & Consistency**: Dedicated sheets eliminating repeated row blocks.
-- **Strict Consistency Check**: Verifies Saaty consistency ratio $CR \le 0.10$ across all 420 longitudinal expert evaluation matrices.
+Sheets, in order: `Metadata`, `Suppliers`, `Buyers`, `Supplier_Ratings`, `Buyer_Ratings`, `Events_Log`, `Direct_Weights`, `AHP_Pairwise`, `AHP_Weights`, `Relationships`, `Supplier_Business_Vars`, `Buyer_Business_Vars`, `Experts`, `Weights_Comparison`, `Validation`, `Change_Log`.
+
+Rules the generator enforces:
+- **Entities**: firmographics plus latent factors; `years_in_operation = start_year - creation_year`; Egypt is in Africa; buyers are always Active; `deactivation_year` is blank for active entities.
+- **Ratings** (9 rows per entity-year, none after deactivation): `normalized_rating = (raw-1)/9` for benefit and `(10-raw)/9` for the cost criterion (Cost / Price Competitiveness); `gate_status` is `fail` exactly when raw < 4.0 (blank for non-gated criteria); `is_qualified` is False when any gate fails; year-over-year change at most 3 points.
+- **Events**: the event type is drawn first, then the affected criterion from an event-type map; harmful events have `impact_magnitude <= 0`, beneficial `>= 0`; `raw_value_shift` (inverted for cost) flows into the ratings; `impact_magnitude_original = impact_magnitude`.
+- **AHP**: full 9x9 Saaty matrices (1-9 and reciprocals rounded to 4 decimals, diagonal 1). Each matrix is aimed at a target CR band (80% highly consistent, 15% acceptable, 5% moderately inconsistent; noise scaled by the expert's `judgment_noise`); any matrix with CR > 0.10 is repaired one Saaty step at a time on its most inconsistent comparison. `ahp_weight`, `lambda_max`, `CI` and `CR` are the principal-eigenvector metrics of exactly the stored matrix (seed 42: mean CR 0.0219, max 0.0984, 18 of 420 matrices repaired).
+- **Relationships**: about a third start in the first year, the rest spread over later years; Terminated exactly when `end_date` is present (at least 120 days after start, within the horizon); inactive suppliers' relationships are Terminated; no Active relationship with a counterparty disqualified in the final year; Excellent relationships have at most 2 disputes; delivery performance follows actual/agreed lead time.
+- **Validation** re-checks all of the above on the generated data (37 checks, PASS/FAIL with detail); **Change_Log** maps each rule to the audit item it fixes; **Metadata** lists every sheet with its row count.
 
 
 ## Evaluation Criteria
