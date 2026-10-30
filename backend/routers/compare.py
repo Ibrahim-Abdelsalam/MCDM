@@ -150,7 +150,7 @@ def compare_mcdm_methods(request: CompareRequest) -> CompareResponse:
         # Build comparison table
         comparison_table = []
         for aid in alt_ids:
-            row_dict: dict[str, Any] = {"id": aid}
+            row_dict: dict[str, Any] = {"id": aid, "Alternative": aid}
             for m in request.methods:
                 row_dict[f"{m}_Score"] = score_map[m].get(aid, 0.0)
                 row_dict[f"{m}_Rank"] = rank_map[m].get(aid, 0)

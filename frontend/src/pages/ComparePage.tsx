@@ -398,39 +398,42 @@ export const ComparePage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {compareResult.comparison_table.map((row) => (
-                    <tr key={row.Alternative} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                      <td className="p-3 font-semibold text-slate-800 dark:text-slate-200">
-                        {row.Alternative}
-                      </td>
-                      {selectedMethods.map((m) => {
-                        const rk = row[`${m}_Rank`];
-                        const sc = row[`${m}_Score`];
-                        return (
-                          <React.Fragment key={`${row.Alternative}-${m}`}>
-                            <td className="p-2 text-center border-l border-slate-100 dark:border-slate-800">
-                              <span
-                                className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
-                                  rk === 1
-                                    ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
-                                    : rk === 2
-                                    ? "bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-300"
-                                    : rk === 3
-                                    ? "bg-amber-50 text-amber-900 dark:bg-amber-950/60 dark:text-amber-400"
-                                    : "text-slate-600 dark:text-slate-400"
-                                }`}
-                              >
-                                {rk}
-                              </span>
-                            </td>
-                            <td className="p-2 text-right font-mono text-slate-700 dark:text-slate-300">
-                              {typeof sc === "number" ? sc.toFixed(4) : sc}
-                            </td>
-                          </React.Fragment>
-                        );
-                      })}
-                    </tr>
-                  ))}
+                  {compareResult.comparison_table.map((row) => {
+                    const altId = row.Alternative || row.id || "";
+                    return (
+                      <tr key={altId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="p-3 font-semibold text-slate-800 dark:text-slate-200">
+                          {altId}
+                        </td>
+                        {selectedMethods.map((m) => {
+                          const rk = row[`${m}_Rank`];
+                          const sc = row[`${m}_Score`];
+                          return (
+                            <React.Fragment key={`${altId}-${m}`}>
+                              <td className="p-2 text-center border-l border-slate-100 dark:border-slate-800">
+                                <span
+                                  className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
+                                    rk === 1
+                                      ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
+                                      : rk === 2
+                                      ? "bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-300"
+                                      : rk === 3
+                                      ? "bg-amber-50 text-amber-900 dark:bg-amber-950/60 dark:text-amber-400"
+                                      : "text-slate-600 dark:text-slate-400"
+                                  }`}
+                                >
+                                  {rk}
+                                </span>
+                              </td>
+                              <td className="p-2 text-right font-mono text-slate-700 dark:text-slate-300">
+                                {typeof sc === "number" ? sc.toFixed(4) : sc}
+                              </td>
+                            </React.Fragment>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
