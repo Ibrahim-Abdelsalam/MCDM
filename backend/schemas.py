@@ -253,6 +253,7 @@ class CompanyRecord(BaseModel):
 class CompanyListResponse(BaseModel):
     entity_type: Literal["supplier", "buyer"]
     companies: list[CompanyRecord]
+    seed_used: int | None = None
 
 
 class GenerateCompaniesRequest(BaseModel):

@@ -103,4 +103,8 @@ def generate_synthetic_companies(payload: GenerateCompaniesRequest) -> CompanyLi
             )
         )
 
-    return CompanyListResponse(entity_type=payload.entity_type, companies=generated)
+    return CompanyListResponse(
+        entity_type=payload.entity_type,
+        companies=generated,
+        seed_used=payload.seed,
+    )

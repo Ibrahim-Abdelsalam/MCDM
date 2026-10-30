@@ -37,12 +37,14 @@ interface MCDMContextType {
   dematelMatrix: number[][];
   setDematelMatrix: React.Dispatch<React.SetStateAction<number[][]>>;
 
+  activeSeed: number | null;
+  setActiveSeed: React.Dispatch<React.SetStateAction<number | null>>;
   savedCompanies: CompanyRecord[];
   refreshCompanies: () => Promise<void>;
   saveCurrentCompany: (companyName: string, scores: Record<string, number>) => Promise<void>;
   deleteCompanyRecord: (companyName: string) => Promise<void>;
   loadCompaniesIntoMatrix: (companiesToLoad?: CompanyRecord[]) => void;
-  generateSyntheticAndLoad: (count: number, seed?: number) => Promise<void>;
+  generateSyntheticAndLoad: (count: number, seed?: number, persist?: boolean) => Promise<void>;
 
   savedSchemes: WeightSchemeRecord[];
   refreshSchemes: () => Promise<void>;
@@ -67,6 +69,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [savedCompanies, setSavedCompanies] = useState<CompanyRecord[]>([]);
   const [savedSchemes, setSavedSchemes] = useState<WeightSchemeRecord[]>([]);
+  const [activeSeed, setActiveSeed] = useState<number | null>(42);
 
   // Load default supplier data on first start
   useEffect(() => {
@@ -200,20 +203,25 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
       scores: c.scores,
     }));
     setAlternatives(newAlts);
+    setActiveSeed(null);
   };
 
-  const generateSyntheticAndLoad = async (count: number, seed: number = 42) => {
+  const generateSyntheticAndLoad = async (count: number, seed: number = 42, persist: boolean = false) => {
     const res = await api.generateCompanies({
       entity_type: role,
       count,
       seed,
-      persist: false,
+      persist,
     });
     const newAlts: AlternativeDef[] = res.companies.map((c) => ({
       id: c.company_name,
       scores: c.scores,
     }));
     setAlternatives(newAlts);
+    setActiveSeed(res.seed_used !== undefined && res.seed_used !== null ? res.seed_used : seed);
+    if (persist) {
+      await refreshCompanies(role);
+    }
   };
 
   const saveCurrentScheme = async (schemeName: string) => {
@@ -397,6 +405,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setFuzzyPairwiseMatrix,
         dematelMatrix,
         setDematelMatrix,
+        activeSeed,
+        setActiveSeed,
         savedCompanies,
         refreshCompanies,
         saveCurrentCompany,

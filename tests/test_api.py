@@ -184,5 +184,38 @@ def test_api_weight_schemes_and_companies_generate():
     assert res_gen.status_code == 200
     gen_data = res_gen.json()
     assert len(gen_data["companies"]) == 5
+    assert gen_data["seed_used"] == 42
     assert "Quality Performance" in gen_data["companies"][0]["scores"]
+
+
+def test_api_companies_seed_reproducibility():
+    """Verify that identical seeds produce 100% reproducible data while different seeds diverge."""
+    res1 = client.post(
+        "/api/companies/generate",
+        json={"entity_type": "supplier", "count": 5, "seed": 42, "persist": False},
+    )
+    res2 = client.post(
+        "/api/companies/generate",
+        json={"entity_type": "supplier", "count": 5, "seed": 42, "persist": False},
+    )
+    res3 = client.post(
+        "/api/companies/generate",
+        json={"entity_type": "supplier", "count": 5, "seed": 99, "persist": False},
+    )
+    assert res1.status_code == 200
+    assert res2.status_code == 200
+    assert res3.status_code == 200
+
+    data1 = res1.json()
+    data2 = res2.json()
+    data3 = res3.json()
+
+    assert data1["seed_used"] == 42
+    assert data2["seed_used"] == 42
+    assert data3["seed_used"] == 99
+
+    # Identical seed -> identical company IDs and scores
+    assert data1["companies"] == data2["companies"]
+    # Different seed -> distinct scores
+    assert data1["companies"] != data3["companies"]
 

@@ -131,6 +131,7 @@ export interface CompanyRecord {
 export interface CompanyListResponse {
   entity_type: EntityRole;
   companies: CompanyRecord[];
+  seed_used?: number | null;
 }
 
 export interface GenerateCompaniesRequest {
