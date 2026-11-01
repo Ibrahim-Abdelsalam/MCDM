@@ -339,9 +339,6 @@ export const SetupPage: React.FC = () => {
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                   Synthetic Generator
                 </span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-100 text-brand-700 dark:bg-brand-950 dark:text-brand-300 font-medium">
-                  Seed-Reproducible
-                </span>
               </div>
               <label className="flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300 cursor-pointer select-none">
                 <input
