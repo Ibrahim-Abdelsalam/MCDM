@@ -1,0 +1,15 @@
+{
+  "company_name": "Nexus Manufacturing",
+  "entity_type": "supplier",
+  "scores": {
+    "Quality Performance": 9.6,
+    "Compliance and Sustainability": 9.0,
+    "Cost / Price Competitiveness": 8.5,
+    "Delivery Performance": 9.4,
+    "Experience and Track Record": 9.0,
+    "Financial Stability": 9.2,
+    "Flexibility": 7.5,
+    "Systems Integration": 8.0,
+    "Technical Capability / Process Capability": 9.5
+  }
+}

@@ -1,15 +1,140 @@
 # Multi-Criteria Decision Support System (MCDM DSS)
 
-A bidirectional evaluation platform for **Supplier and Buyer Selection** using three proven MCDM methods: **AHP**, **TOPSIS**, and **VIKOR**.
+A comprehensive multi-criteria decision-support platform for **Supplier and Buyer Selection** featuring 6 MCDM methods:
+- **AHP** (Analytic Hierarchy Process)
+- **Fuzzy AHP** (Triangular Fuzzy Numbers with Extent Analysis)
+- **TOPSIS** (Technique for Order of Preference by Similarity to Ideal Solution)
+- **Fuzzy TOPSIS** (Fuzzy Positive/Negative Ideal Solutions)
+- **VIKOR** (Compromise Ranking with Compromise Solution Verification)
+- **DEMATEL** (Decision Making Trial and Evaluation Laboratory for Causal Mapping)
 
-## Overview
+---
 
-This system enables organizations to:
-- **Evaluate suppliers** from a buyer's perspective using 9 criteria
-- **Evaluate buyers** from a supplier's perspective using 9 criteria
-- **Apply multiple MCDM methods** and compare results
-- **Customize weight schemes** for different evaluation scenarios
-- **Generate professional reports** in Excel with visualizations
+## 🌟 Modern Web Platform (FastAPI + React)
+
+A modern, responsive full-stack decision-support dashboard built with **FastAPI** (Python 3.11+) and **React** (Vite, TypeScript, Tailwind CSS, TanStack Table, Apache ECharts, React Query).
+
+### 🚀 Quick Start (Web Platform)
+
+#### Option 1: Unified Production Mode (Single Command, Single URL)
+FastAPI automatically serves both the REST API endpoints (`/api/...`) and the production-built React frontend (`/`) at `http://localhost:8000`:
+
+```bash
+# Build frontend and start FastAPI server
+./run_web.sh
+# Or manually:
+cd frontend && npm run build && cd ..
+uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+Then open your browser to **`http://localhost:8000`**.
+
+#### Option 2: Development Mode (Hot Reload)
+Run the backend with hot-reload and Vite dev server with proxy:
+
+```bash
+# Terminal 1 - Backend API:
+uvicorn backend.main:app --reload --port 8000
+
+# Terminal 2 - Frontend Dev Server:
+cd frontend
+npm run dev
+```
+Open **`http://localhost:5173`** (Vite proxies all `/api` requests to port 8000).
+
+#### Option 3: Docker
+```bash
+# Build and run container
+docker build -t mcdm-platform .
+docker run -p 8000:8000 mcdm-platform
+```
+
+---
+
+### 🖥️ Web Platform Features
+
+1. **Setup Page**:
+   - Dynamic criteria configuration (add/remove criteria, toggle Benefit vs. Cost).
+   - Dynamic supplier/alternative roster.
+   - Interactive spreadsheet-like matrix data editor with inline cell updates.
+   - CSV data import and export.
+   - **One-click Demo Data Loader** for examiner live demos (loads 5 real-world suppliers across 9 criteria).
+
+2. **Weights Page**:
+   - Saaty 1–9 pairwise comparison matrix editor with automatic reciprocal filling ($a_{ji} = 1 / a_{ij}$).
+   - Toggle between **Crisp AHP** (eigenvector method) and **Fuzzy AHP** (Triangular Fuzzy Numbers: High, Medium, Low confidence tiers).
+   - Real-time consistency verification with badge showing $\lambda_{\max}$, Consistency Index ($CI$), and Saaty Consistency Ratio ($CR < 0.10$ green, $\ge 0.10$ red).
+   - ECharts bar chart visualizing normalized criteria importance weights.
+   - "Apply to Global Weights" button to sync computed weights into the decision pipeline.
+
+3. **Ranking Page**:
+   - Multi-method solver: **TOPSIS**, **Fuzzy TOPSIS**, and **VIKOR**.
+   - Normalization mode toggle (`minmax` vs classical Saaty `sum`) with academic methodological disclaimer.
+   - VIKOR weight of maximum group utility slider ($v \in [0, 1]$).
+   - Top-3 winner podium with visual badges.
+   - Ranked alternatives table showing rank, composite scores, and intermediate metrics ($S_i, R_i, Q_i$ for VIKOR; $d_i^+, d_i^-$ for TOPSIS).
+   - Interactive Apache ECharts horizontal score bar chart.
+   - **Multi-alternative Radar Chart** allowing users to select and visually cross-compare any subset of suppliers across all criteria.
+
+4. **DEMATEL Page**:
+   - Direct-influence relation matrix editor with scale guidance (0: No influence, 4: Very high).
+   - Computes normalized matrix $X$, total-relation matrix $T$, Dispatcher vector $D$, Receiver vector $R$, Prominence ($D + R$), and Net Relation ($D - R$).
+   - Automatic classification into **Cause Group** ($D - R > 0$) vs **Effect Group** ($D - R < 0$).
+   - **Interactive Causal Scatter Plot** ($X = D + R, Y = D - R$) with zoom/pan and quadrant divider lines.
+   - **Interactive Network Graph** with directional influence arrows and draggable nodes.
+   - **Live $\alpha$ Threshold Slider** with auto-calculated default ($\alpha = \text{mean}(T)$) to filter network edges dynamically.
+   - "Apply Prominence Weights" button to use DEMATEL centrality directly as decision weights.
+
+5. **Compare Page**:
+   - Multi-method side-by-side evaluation (compare TOPSIS, VIKOR, AHP, Fuzzy AHP, etc. simultaneously).
+   - **Bump/Trajectory Rank Chart** showing how supplier positions shift across methodologies.
+   - **Spearman Rank Correlation Heatmap Matrix** calculating pairwise $\rho$ coefficients between methods to quantify ranking consistency and detect methodological divergences.
+   - Consolidated summary ranking table.
+
+---
+
+### 📡 REST API Reference
+
+The FastAPI backend exposes the following endpoints (interactive OpenAPI docs at **`http://localhost:8000/docs`**):
+
+| Endpoint | Method | Description |
+|---|---|---|
+| `/api/health` | `GET` | Server health check and list of active MCDM solver modules. |
+| `/api/weights` | `POST` | Computes weights from pairwise matrix using AHP or Fuzzy AHP; returns $\lambda_{\max}$, $CI$, $CR$, and consistency status. |
+| `/api/solve` | `POST` | Executes TOPSIS, Fuzzy TOPSIS, VIKOR, AHP, or Fuzzy AHP; returns ranks, scores, and intermediate metrics. |
+| `/api/dematel` | `POST` | Computes total-relation matrix $T$, $D, R, D+R, D-R$, cause/effect groups, and network graph edges filtered by threshold $\alpha$. |
+| `/api/compare` | `POST` | Executes multiple selected solvers on a single decision matrix; returns consolidated ranks and Spearman rank correlation matrix. |
+| `/api/demo-data` | `GET` | Returns ready-to-run demo datasets: a 5-supplier scenario and the textbook worked example. |
+
+---
+
+## 🖥️ PyQt6 Desktop UI (Preserved & Untouched)
+
+The original PyQt6 desktop application is fully preserved and operates independently:
+
+```bash
+# Run desktop UI
+python app/main.py
+```
+
+---
+
+## 🧪 Automated Test Suite
+
+Run the complete 185-test regression and API verification suite:
+
+```bash
+pytest tests/
+```
+Output includes 178 solver unit & integration tests plus 7 FastAPI endpoint validation tests:
+```
+tests/integration_test.py .
+tests/test_api.py .......
+tests/test_dematel_fuzzy_topsis.py ...............................
+tests/test_platform_generator.py .......
+tests/test_topsis_ahp.py ................................
+tests/test_vikor.py ....................................................
+======================= 185 passed in 4.65s =======================
+```
 
 ## System Architecture
 

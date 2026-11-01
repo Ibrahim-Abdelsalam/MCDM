@@ -1,0 +1,54 @@
+import React, { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider } from "./context/ThemeContext";
+import { MCDMProvider } from "./context/MCDMContext";
+import { Sidebar, NavTab } from "./components/Sidebar";
+import { Navbar } from "./components/Navbar";
+import { SetupPage } from "./pages/SetupPage";
+import { WeightsPage } from "./pages/WeightsPage";
+import { RankingPage } from "./pages/RankingPage";
+import { DematelPage } from "./pages/DematelPage";
+import { ComparePage } from "./pages/ComparePage";
+
+const queryClient = new QueryClient();
+
+export const AppContent: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<NavTab>("setup");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  return (
+    <div className="flex min-h-screen bg-slate-50 dark:bg-slate-950">
+      <Sidebar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        isOpen={sidebarOpen}
+        setIsOpen={setSidebarOpen}
+      />
+
+      <div className="flex flex-col flex-1 min-w-0">
+        <Navbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
+        <main className="flex-1 p-4 md:p-8 overflow-y-auto">
+          {activeTab === "setup" && <SetupPage />}
+          {activeTab === "weights" && <WeightsPage />}
+          {activeTab === "ranking" && <RankingPage />}
+          {activeTab === "dematel" && <DematelPage />}
+          {activeTab === "compare" && <ComparePage />}
+        </main>
+      </div>
+    </div>
+  );
+};
+
+export const App: React.FC = () => {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ThemeProvider>
+        <MCDMProvider>
+          <AppContent />
+        </MCDMProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+};
+
+export default App;

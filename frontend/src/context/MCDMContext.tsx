@@ -1,0 +1,462 @@
+import React, { createContext, useContext, useEffect, useState } from "react";
+import {
+  AlternativeDef,
+  CompanyRecord,
+  CriterionDef,
+  EntityRole,
+  WeightSchemeRecord,
+} from "../types/api";
+import { api } from "../lib/api";
+
+interface MCDMContextType {
+  role: EntityRole;
+  switchRole: (newRole: EntityRole) => Promise<void>;
+
+  criteria: CriterionDef[];
+  setCriteria: React.Dispatch<React.SetStateAction<CriterionDef[]>>;
+  addCriterion: (crit: CriterionDef) => void;
+  removeCriterion: (name: string) => void;
+  updateCriterion: (oldName: string, newName: string, type: "benefit" | "cost") => void;
+  updateCriterionType: (name: string, type: "benefit" | "cost") => void;
+
+  alternatives: AlternativeDef[];
+  setAlternatives: React.Dispatch<React.SetStateAction<AlternativeDef[]>>;
+  addAlternative: (alt: AlternativeDef) => void;
+  removeAlternative: (id: string) => void;
+  updateScore: (altId: string, critName: string, value: number) => void;
+
+  weights: Record<string, number>;
+  setWeights: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+
+  pairwiseMatrix: number[][];
+  setPairwiseMatrix: React.Dispatch<React.SetStateAction<number[][]>>;
+
+  fuzzyPairwiseMatrix: number[][][];
+  setFuzzyPairwiseMatrix: React.Dispatch<React.SetStateAction<number[][][]>>;
+
+  dematelMatrix: number[][];
+  setDematelMatrix: React.Dispatch<React.SetStateAction<number[][]>>;
+
+  activeSeed: number | null;
+  setActiveSeed: React.Dispatch<React.SetStateAction<number | null>>;
+  savedCompanies: CompanyRecord[];
+  refreshCompanies: () => Promise<void>;
+  saveCurrentCompany: (companyName: string, scores: Record<string, number>) => Promise<void>;
+  deleteCompanyRecord: (companyName: string) => Promise<void>;
+  loadCompaniesIntoMatrix: (companiesToLoad?: CompanyRecord[]) => void;
+  generateSyntheticAndLoad: (count: number, seed?: number, persist?: boolean) => Promise<void>;
+
+  savedSchemes: WeightSchemeRecord[];
+  refreshSchemes: () => Promise<void>;
+  saveCurrentScheme: (schemeName: string) => Promise<void>;
+  deleteSchemeRecord: (schemeName: string) => Promise<void>;
+  applyWeightScheme: (scheme: WeightSchemeRecord) => void;
+
+  loadDemoData: (scenario?: "supplier" | "buyer" | "textbook") => Promise<void>;
+  resetAll: () => void;
+  globalReset: () => Promise<void>;
+}
+
+const MCDMContext = createContext<MCDMContextType | undefined>(undefined);
+
+export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [role, setRole] = useState<EntityRole>("supplier");
+  const [criteria, setCriteria] = useState<CriterionDef[]>([]);
+  const [alternatives, setAlternatives] = useState<AlternativeDef[]>([]);
+  const [weights, setWeights] = useState<Record<string, number>>({});
+  const [pairwiseMatrix, setPairwiseMatrix] = useState<number[][]>([]);
+  const [fuzzyPairwiseMatrix, setFuzzyPairwiseMatrix] = useState<number[][][]>([]);
+  const [dematelMatrix, setDematelMatrix] = useState<number[][]>([]);
+
+  const [savedCompanies, setSavedCompanies] = useState<CompanyRecord[]>([]);
+  const [savedSchemes, setSavedSchemes] = useState<WeightSchemeRecord[]>([]);
+  const [activeSeed, setActiveSeed] = useState<number | null>(42);
+
+  // Load default supplier data on first start
+  useEffect(() => {
+    loadDemoData("supplier");
+    refreshCompanies();
+    refreshSchemes();
+  }, []);
+
+  const refreshCompanies = async (entityRole: EntityRole = role) => {
+    try {
+      const res = await api.listCompanies(entityRole);
+      setSavedCompanies(res.companies);
+    } catch (err) {
+      console.warn("Could not load saved companies:", err);
+    }
+  };
+
+  const refreshSchemes = async (entityRole: EntityRole = role) => {
+    try {
+      const res = await api.listWeightSchemes(entityRole);
+      setSavedSchemes(res.schemes);
+    } catch (err) {
+      console.warn("Could not load saved schemes:", err);
+    }
+  };
+
+  const switchRole = async (newRole: EntityRole) => {
+    setRole(newRole);
+    try {
+      await loadDemoData(newRole);
+      await refreshCompanies(newRole);
+      await refreshSchemes(newRole);
+    } catch (e) {
+      console.error("Failed to switch role data", e);
+    }
+  };
+
+  const loadDemoData = async (scenario: "supplier" | "buyer" | "textbook" = role) => {
+    try {
+      const data = await api.getDemoData();
+      if (scenario === "supplier") {
+        setRole("supplier");
+        const sc = data.supplier_scenario;
+        setCriteria(sc.criteria);
+        setWeights(sc.weights);
+        setAlternatives(sc.alternatives);
+
+        if (sc.pairwise_matrix) {
+          setPairwiseMatrix(sc.pairwise_matrix);
+        } else {
+          const n = sc.criteria.length;
+          setPairwiseMatrix(
+            Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
+            )
+          );
+        }
+
+        if (sc.dematel_direct_matrix) {
+          setDematelMatrix(sc.dematel_direct_matrix);
+        } else {
+          const n = sc.criteria.length;
+          setDematelMatrix(
+            Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i + j) % 3))
+            )
+          );
+        }
+      } else if (scenario === "buyer") {
+        setRole("buyer");
+        const bc = data.buyer_scenario;
+        setCriteria(bc.criteria);
+        setWeights(bc.weights);
+        setAlternatives(bc.alternatives);
+
+        if (bc.pairwise_matrix) {
+          setPairwiseMatrix(bc.pairwise_matrix);
+        } else {
+          const n = bc.criteria.length;
+          setPairwiseMatrix(
+            Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
+            )
+          );
+        }
+
+        if (bc.dematel_direct_matrix) {
+          setDematelMatrix(bc.dematel_direct_matrix);
+        } else {
+          const n = bc.criteria.length;
+          setDematelMatrix(
+            Array.from({ length: n }, (_, i) =>
+              Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i * 2 + j) % 4))
+            )
+          );
+        }
+      } else {
+        const tb = data.textbook_scenario;
+        setCriteria(tb.criteria);
+        setWeights(tb.weights);
+        setAlternatives(tb.alternatives);
+        setPairwiseMatrix(tb.pairwise_matrix);
+        setFuzzyPairwiseMatrix(tb.fuzzy_pairwise_matrix);
+        setDematelMatrix(tb.dematel_direct_matrix);
+      }
+    } catch (e) {
+      console.error("Failed to load demo data", e);
+    }
+  };
+
+  const saveCurrentCompany = async (companyName: string, scores: Record<string, number>) => {
+    await api.saveCompany({
+      company_name: companyName,
+      entity_type: role,
+      scores,
+    });
+    await refreshCompanies(role);
+  };
+
+  const deleteCompanyRecord = async (companyName: string) => {
+    await api.deleteCompany(companyName, role);
+    await refreshCompanies(role);
+  };
+
+  const loadCompaniesIntoMatrix = (companiesToLoad?: CompanyRecord[]) => {
+    const target = companiesToLoad ?? savedCompanies;
+    if (target.length === 0) return;
+
+    const newAlts: AlternativeDef[] = target.map((c) => ({
+      id: c.company_name,
+      scores: c.scores,
+    }));
+    setAlternatives(newAlts);
+    setActiveSeed(null);
+  };
+
+  const generateSyntheticAndLoad = async (count: number, seed: number = 42, persist: boolean = false) => {
+    const res = await api.generateCompanies({
+      entity_type: role,
+      count,
+      seed,
+      persist,
+    });
+    const newAlts: AlternativeDef[] = res.companies.map((c) => ({
+      id: c.company_name,
+      scores: c.scores,
+    }));
+    setAlternatives(newAlts);
+    setActiveSeed(res.seed_used !== undefined && res.seed_used !== null ? res.seed_used : seed);
+    if (persist) {
+      await refreshCompanies(role);
+    }
+  };
+
+  const saveCurrentScheme = async (schemeName: string) => {
+    await api.saveWeightScheme({
+      scheme_name: schemeName,
+      entity_type: role,
+      weights,
+    });
+    await refreshSchemes(role);
+  };
+
+  const deleteSchemeRecord = async (schemeName: string) => {
+    await api.deleteWeightScheme(schemeName, role);
+    await refreshSchemes(role);
+  };
+
+  const applyWeightScheme = (scheme: WeightSchemeRecord) => {
+    const targetWeights = scheme.normalized_weights ?? scheme.weights;
+    setWeights(targetWeights);
+  };
+
+  const addCriterion = (crit: CriterionDef) => {
+    if (criteria.some((c) => c.name.toLowerCase() === crit.name.toLowerCase())) return;
+    const newCrits = [...criteria, crit];
+    setCriteria(newCrits);
+
+    // Persist to backend dynamically
+    api.addCriterion(role, crit).catch((err) => console.warn("Failed to persist criterion to backend:", err));
+
+    const equalW = 1.0 / newCrits.length;
+    const newW: Record<string, number> = {};
+    newCrits.forEach((c) => (newW[c.name] = equalW));
+    setWeights(newW);
+
+    setAlternatives((prev) =>
+      prev.map((alt) => ({
+        ...alt,
+        scores: { ...alt.scores, [crit.name]: 5.0 },
+      }))
+    );
+
+    const n = newCrits.length;
+    setPairwiseMatrix((prev) =>
+      Array.from({ length: n }, (_, i) =>
+        Array.from({ length: n }, (_, j) => {
+          if (i < prev.length && j < (prev[i]?.length ?? 0)) {
+            return prev[i][j];
+          }
+          return i === j ? 1.0 : 1.0;
+        })
+      )
+    );
+    setDematelMatrix((prev) =>
+      Array.from({ length: n }, (_, i) =>
+        Array.from({ length: n }, (_, j) => {
+          if (i < prev.length && j < (prev[i]?.length ?? 0)) {
+            return prev[i][j];
+          }
+          return i === j ? 0.0 : 1.0;
+        })
+      )
+    );
+  };
+
+  const removeCriterion = (name: string) => {
+    const idx = criteria.findIndex((c) => c.name === name);
+    const newCrits = criteria.filter((c) => c.name !== name);
+    setCriteria(newCrits);
+
+    // Delete from backend dynamically
+    api.deleteCriterion(role, name).catch((err) => console.warn("Failed to delete criterion from backend:", err));
+
+    const newW = { ...weights };
+    delete newW[name];
+    setWeights(newW);
+
+    setAlternatives((prev) =>
+      prev.map((alt) => {
+        const sc = { ...alt.scores };
+        delete sc[name];
+        return { ...alt, scores: sc };
+      })
+    );
+
+    if (idx !== -1) {
+      setPairwiseMatrix((prev) =>
+        prev
+          .filter((_, r) => r !== idx)
+          .map((row) => row.filter((_, c) => c !== idx))
+      );
+      setDematelMatrix((prev) =>
+        prev
+          .filter((_, r) => r !== idx)
+          .map((row) => row.filter((_, c) => c !== idx))
+      );
+    }
+  };
+
+  const updateCriterion = (oldName: string, newName: string, type: "benefit" | "cost") => {
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+
+    setCriteria((prev) =>
+      prev.map((c) => (c.name === oldName ? { name: trimmed, type } : c))
+    );
+
+    // Update in backend dynamically
+    api.updateCriterion(role, oldName, { name: trimmed, type }).catch((err) =>
+      console.warn("Failed to update criterion in backend:", err)
+    );
+
+    setWeights((prev) => {
+      const next: Record<string, number> = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        if (k === oldName) next[trimmed] = v;
+        else next[k] = v;
+      });
+      return next;
+    });
+
+    setAlternatives((prev) =>
+      prev.map((alt) => {
+        const nextScores: Record<string, number | number[] | string> = {};
+        Object.entries(alt.scores).forEach(([k, v]) => {
+          if (k === oldName) nextScores[trimmed] = v;
+          else nextScores[k] = v;
+        });
+        return { ...alt, scores: nextScores };
+      })
+    );
+  };
+
+  const updateCriterionType = (name: string, type: "benefit" | "cost") => {
+    setCriteria((prev) =>
+      prev.map((c) => (c.name === name ? { ...c, type } : c))
+    );
+
+    // Update in backend dynamically
+    api.updateCriterion(role, name, { name, type }).catch((err) =>
+      console.warn("Failed to update criterion type in backend:", err)
+    );
+  };
+
+  const addAlternative = (alt: AlternativeDef) => {
+    if (alternatives.some((a) => a.id.toLowerCase() === alt.id.toLowerCase())) return;
+    setAlternatives((prev) => [...prev, alt]);
+  };
+
+  const removeAlternative = (id: string) => {
+    setAlternatives((prev) => prev.filter((a) => a.id !== id));
+  };
+
+  const updateScore = (altId: string, critName: string, value: number) => {
+    setAlternatives((prev) =>
+      prev.map((alt) => {
+        if (alt.id === altId) {
+          return {
+            ...alt,
+            scores: { ...alt.scores, [critName]: value },
+          };
+        }
+        return alt;
+      })
+    );
+  };
+
+  const resetAll = () => {
+    setCriteria([]);
+    setAlternatives([]);
+    setWeights({});
+    setPairwiseMatrix([]);
+    setFuzzyPairwiseMatrix([]);
+    setDematelMatrix([]);
+  };
+
+  const globalReset = async () => {
+    try {
+      await loadDemoData(role);
+      await refreshCompanies(role);
+      await refreshSchemes(role);
+    } catch (err) {
+      console.error("Global reset failed:", err);
+    }
+  };
+
+  return (
+    <MCDMContext.Provider
+      value={{
+        role,
+        switchRole,
+        criteria,
+        setCriteria,
+        addCriterion,
+        removeCriterion,
+        updateCriterion,
+        updateCriterionType,
+        alternatives,
+        setAlternatives,
+        addAlternative,
+        removeAlternative,
+        updateScore,
+        weights,
+        setWeights,
+        pairwiseMatrix,
+        setPairwiseMatrix,
+        fuzzyPairwiseMatrix,
+        setFuzzyPairwiseMatrix,
+        dematelMatrix,
+        setDematelMatrix,
+        activeSeed,
+        setActiveSeed,
+        savedCompanies,
+        refreshCompanies,
+        saveCurrentCompany,
+        deleteCompanyRecord,
+        loadCompaniesIntoMatrix,
+        generateSyntheticAndLoad,
+        savedSchemes,
+        refreshSchemes,
+        saveCurrentScheme,
+        deleteSchemeRecord,
+        applyWeightScheme,
+        loadDemoData,
+        resetAll,
+        globalReset,
+      }}
+    >
+      {children}
+    </MCDMContext.Provider>
+  );
+};
+
+export const useMCDM = () => {
+  const ctx = useContext(MCDMContext);
+  if (!ctx) throw new Error("useMCDM must be used within a MCDMProvider");
+  return ctx;
+};

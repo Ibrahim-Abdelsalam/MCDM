@@ -1,0 +1,15 @@
+{
+  "company_name": "Global Components",
+  "entity_type": "supplier",
+  "scores": {
+    "Quality Performance": 8.0,
+    "Compliance and Sustainability": 7.8,
+    "Cost / Price Competitiveness": 5.5,
+    "Delivery Performance": 7.5,
+    "Experience and Track Record": 8.0,
+    "Financial Stability": 8.5,
+    "Flexibility": 8.8,
+    "Systems Integration": 9.0,
+    "Technical Capability / Process Capability": 9.2
+  }
+}
