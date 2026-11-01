@@ -49,6 +49,18 @@ export const RankingPage: React.FC = () => {
       setErrorMsg("Please ensure criteria and alternatives are populated in Setup.");
       return;
     }
+    if (alternatives.length < 2) {
+      setErrorMsg("MCDM ranking requires at least 2 alternatives to evaluate.");
+      return;
+    }
+    if (criteria.length < 2) {
+      setErrorMsg("MCDM ranking requires at least 2 criteria.");
+      return;
+    }
+    if (Object.keys(weights).length === 0) {
+      setErrorMsg("System criteria weights are empty. Please configure and verify weights in Criteria Weights page.");
+      return;
+    }
     setErrorMsg(null);
     setLoading(true);
 

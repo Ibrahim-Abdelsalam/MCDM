@@ -54,6 +54,7 @@ interface MCDMContextType {
 
   loadDemoData: (scenario?: "supplier" | "buyer" | "textbook") => Promise<void>;
   resetAll: () => void;
+  globalReset: () => Promise<void>;
 }
 
 const MCDMContext = createContext<MCDMContextType | undefined>(undefined);
@@ -397,6 +398,16 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDematelMatrix([]);
   };
 
+  const globalReset = async () => {
+    try {
+      await loadDemoData(role);
+      await refreshCompanies(role);
+      await refreshSchemes(role);
+    } catch (err) {
+      console.error("Global reset failed:", err);
+    }
+  };
+
   return (
     <MCDMContext.Provider
       value={{
@@ -436,6 +447,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         applyWeightScheme,
         loadDemoData,
         resetAll,
+        globalReset,
       }}
     >
       {children}

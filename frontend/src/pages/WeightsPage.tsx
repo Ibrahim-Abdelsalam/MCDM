@@ -9,6 +9,10 @@ import {
   BookmarkCheck,
   Save,
   Check,
+  ShieldAlert,
+  ShieldCheck,
+  Lock,
+  RotateCcw,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
@@ -36,12 +40,40 @@ export const WeightsPage: React.FC = () => {
   const [appliedNotice, setAppliedNotice] = useState(false);
   const [schemeNameInput, setSchemeNameInput] = useState("");
   const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
 
+  // Auto-verify initial matrix consistency on load
   useEffect(() => {
     setCalculatedWeights(weights);
-    setConsistency(null);
+    setIsDirty(false);
     setErrorMsg(null);
-  }, [role, criteria, weights]);
+
+    if (criteria.length >= 2) {
+      const critNames = criteria.map((c) => c.name);
+      const matrixToUse =
+        pairwiseMatrix.length === criteria.length &&
+        pairwiseMatrix.every((r) => r.length === criteria.length)
+          ? pairwiseMatrix
+          : Array.from({ length: criteria.length }, (_, i) =>
+              Array.from({ length: criteria.length }, (_, j) => (i === j ? 1.0 : 1.0))
+            );
+
+      api.computeWeights({
+        method: "AHP",
+        criteria: critNames,
+        matrix: matrixToUse,
+      })
+        .then((res) => {
+          setCalculatedWeights(res.weights);
+          if (res.consistency) {
+            setConsistency(res.consistency);
+          }
+        })
+        .catch((err) => {
+          console.warn("Initial consistency check:", err);
+        });
+    }
+  }, [role, criteria]);
 
   const n = criteria.length;
   const isSupplier = role === "supplier";
@@ -62,6 +94,8 @@ export const WeightsPage: React.FC = () => {
     nextMatrix[i][j] = val;
     nextMatrix[j][i] = parseFloat((1.0 / val).toFixed(4));
     setPairwiseMatrix(nextMatrix);
+    setIsDirty(true);
+    setAppliedNotice(false);
   };
 
   const handleCompute = async () => {
@@ -91,6 +125,7 @@ export const WeightsPage: React.FC = () => {
       if (res.consistency) {
         setConsistency(res.consistency);
       }
+      setIsDirty(false);
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to compute weights.");
     } finally {
@@ -98,7 +133,53 @@ export const WeightsPage: React.FC = () => {
     }
   };
 
+  const handleRestoreConsistentMatrix = async () => {
+    setErrorMsg(null);
+    setLoading(true);
+    try {
+      const data = await api.getDemoData();
+      const demoMatrix =
+        role === "supplier"
+          ? data.supplier_scenario.pairwise_matrix
+          : data.buyer_scenario.pairwise_matrix;
+
+      if (demoMatrix) {
+        setPairwiseMatrix(demoMatrix);
+        const critNames = criteria.map((c) => c.name);
+        const res = await api.computeWeights({
+          method: "AHP",
+          criteria: critNames,
+          matrix: demoMatrix,
+        });
+        setCalculatedWeights(res.weights);
+        if (res.consistency) {
+          setConsistency(res.consistency);
+        }
+        setIsDirty(false);
+        setSavedSuccessMsg("Restored canonical consistent pairwise comparison matrix.");
+        setTimeout(() => setSavedSuccessMsg(null), 3000);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || "Failed to restore baseline matrix.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleApplyWeights = () => {
+    if (isDirty) {
+      setErrorMsg("Matrix has uncalculated modifications. Please click 'Calculate Weights' to verify Saaty consistency before applying.");
+      return;
+    }
+    if (!consistency) {
+      setErrorMsg("Please click 'Calculate Weights' to evaluate Saaty consistency before applying.");
+      return;
+    }
+    if (!consistency.is_consistent) {
+      setErrorMsg(`Cannot apply weights: Saaty consistency ratio (CR = ${consistency.cr.toFixed(4)}) exceeds the 0.10 threshold. In accordance with AHP axiomatic foundations, inconsistent matrices violate preference transitivity and cannot be applied to the system.`);
+      return;
+    }
+
     setWeights(calculatedWeights);
     setAppliedNotice(true);
     setTimeout(() => setAppliedNotice(false), 3000);
@@ -107,6 +188,14 @@ export const WeightsPage: React.FC = () => {
   const handleSaveScheme = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!schemeNameInput.trim()) return;
+    if (isDirty) {
+      setErrorMsg("Cannot save profile: Pairwise matrix has uncalculated edits. Please click 'Calculate Weights' first.");
+      return;
+    }
+    if (consistency && !consistency.is_consistent) {
+      setErrorMsg(`Cannot save scheme: The pairwise matrix is inconsistent (CR = ${consistency.cr.toFixed(4)} >= 0.10). Inconsistent weight profiles cannot be saved to the repository.`);
+      return;
+    }
     try {
       await saveCurrentScheme(schemeNameInput.trim());
       setSavedSuccessMsg(`Scheme '${schemeNameInput.trim()}' saved to repository!`);
@@ -302,10 +391,28 @@ export const WeightsPage: React.FC = () => {
         <div className="space-y-6">
           {/* Consistency Card */}
           <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">
-              Consistency Ratio (<MathSym>CR</MathSym>)
-            </h3>
-            {consistency ? (
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Consistency Ratio (<MathSym>CR</MathSym>)
+              </h3>
+              {isDirty && (
+                <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800">
+                  Matrix Modified
+                </span>
+              )}
+            </div>
+
+            {isDirty ? (
+              <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 text-amber-900 dark:text-amber-300 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-xs">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  <span>Judgments Modified — Recalculation Required</span>
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  Pairwise comparisons were changed. Click <strong>"Calculate Weights"</strong> above to re-evaluate Saaty consistency metrics (<MathSym>CI, CR</MathSym>).
+                </p>
+              </div>
+            ) : consistency ? (
               <div
                 className={`p-4 rounded-xl border flex flex-col gap-2 ${
                   consistency.is_consistent
@@ -337,6 +444,10 @@ export const WeightsPage: React.FC = () => {
                     <span>RI (n={n}):</span>
                     <span>{consistency.ri.toFixed(2)}</span>
                   </div>
+                  <div className="flex justify-between pt-1 font-sans text-[11px] font-semibold border-t border-current/10">
+                    <span>Saaty Threshold:</span>
+                    <span>CR ≤ 0.10</span>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -345,17 +456,69 @@ export const WeightsPage: React.FC = () => {
               </div>
             )}
 
-            <button
-              onClick={handleApplyWeights}
-              disabled={Object.keys(calculatedWeights).length === 0}
-              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-md shadow-brand-600/20 disabled:opacity-50"
-            >
-              <span>Apply to Global System Weights</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+            {/* Inconsistency Warning & Recovery Banner */}
+            {!isDirty && consistency && !consistency.is_consistent && (
+              <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-xl dark:bg-rose-950/50 dark:border-rose-800 text-rose-900 dark:text-rose-200 space-y-2.5">
+                <div className="flex items-center gap-2 font-bold text-xs text-rose-700 dark:text-rose-300">
+                  <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0" />
+                  <span>System Error Prevention: Inconsistent Matrix Blocked</span>
+                </div>
+                <p className="text-[11px] leading-relaxed">
+                  Saaty's Consistency Ratio (<MathSym>CR</MathSym> = {consistency.cr.toFixed(4)}) exceeds the permissible threshold of <strong>0.10</strong>.
+                  In accordance with AHP axiomatic foundations, applying inconsistent weights violates preference transitivity and distorts downstream rankings.
+                </p>
+                <div className="pt-1">
+                  <button
+                    onClick={handleRestoreConsistentMatrix}
+                    disabled={loading}
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-brand-700 bg-white hover:bg-brand-50 border border-brand-300 rounded-lg dark:bg-slate-800 dark:text-brand-300 dark:border-brand-700 transition-colors shadow-sm"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Restore Consistent Baseline Matrix</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Apply Button Guard */}
+            {isDirty ? (
+              <button
+                disabled
+                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-amber-700 bg-amber-100 border border-amber-300 rounded-xl cursor-not-allowed dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
+              >
+                <AlertTriangle className="w-4 h-4" />
+                <span>Matrix Modified — Calculate Weights First</span>
+              </button>
+            ) : !consistency ? (
+              <button
+                disabled
+                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-slate-400 bg-slate-100 border border-slate-200 rounded-xl cursor-not-allowed dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700"
+              >
+                <span>Calculate Weights Before Applying</span>
+              </button>
+            ) : !consistency.is_consistent ? (
+              <button
+                disabled
+                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-rose-600 bg-rose-100 border border-rose-300 rounded-xl cursor-not-allowed dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900 shadow-sm"
+              >
+                <Lock className="w-4 h-4" />
+                <span>Cannot Apply: Inconsistent Matrix (CR ≥ 0.10)</span>
+              </button>
+            ) : (
+              <button
+                onClick={handleApplyWeights}
+                disabled={Object.keys(calculatedWeights).length === 0}
+                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-md shadow-brand-600/20 disabled:opacity-50"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Apply Consistent Weights to System</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+
             {appliedNotice && (
               <p className="text-xs text-center text-emerald-600 font-semibold animate-pulse">
-                ✓ System weights updated successfully!
+                ✓ Consistent system weights updated successfully!
               </p>
             )}
           </div>

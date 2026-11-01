@@ -56,8 +56,16 @@ export const ComparePage: React.FC = () => {
       setErrorMsg("Please select at least 2 methods for comparative analysis.");
       return;
     }
-    if (alternatives.length === 0 || criteria.length === 0) {
-      setErrorMsg("Please ensure criteria and alternatives are populated in Setup.");
+    if (alternatives.length < 2) {
+      setErrorMsg("Comparative ranking requires at least 2 alternatives to evaluate.");
+      return;
+    }
+    if (criteria.length < 2) {
+      setErrorMsg("Comparative ranking requires at least 2 criteria.");
+      return;
+    }
+    if (Object.keys(weights).length === 0) {
+      setErrorMsg("System criteria weights are empty. Please configure and verify weights in Criteria Weights page.");
       return;
     }
 
