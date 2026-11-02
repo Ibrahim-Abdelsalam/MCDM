@@ -115,7 +115,7 @@ def test_fuzzy_topsis_supplier_longitudinal(excel_data, year):
     assert (d_plus >= 0.0).all() and (d_minus >= 0.0).all()
 
     # Closeness coefficient identity: CC = d- / (d+ + d-)
-    expected_cc = np.divide(d_minus, d_plus + d_minus, where=(d_plus + d_minus) > 1e-12)
+    expected_cc = np.divide(d_minus, d_plus + d_minus, out=np.zeros_like(d_minus), where=(d_plus + d_minus) > 1e-12)
     np.testing.assert_allclose(cc, expected_cc, atol=1e-12)
 
     # Monotonicity: Rank 1 must have the maximum CC
@@ -168,7 +168,7 @@ def test_fuzzy_topsis_buyer_longitudinal(excel_data, year):
     assert (d_plus >= 0.0).all() and (d_minus >= 0.0).all()
 
     # Closeness coefficient identity
-    expected_cc = np.divide(d_minus, d_plus + d_minus, where=(d_plus + d_minus) > 1e-12)
+    expected_cc = np.divide(d_minus, d_plus + d_minus, out=np.zeros_like(d_minus), where=(d_plus + d_minus) > 1e-12)
     np.testing.assert_allclose(cc, expected_cc, atol=1e-12)
 
     # Monotonicity & ranking correlation

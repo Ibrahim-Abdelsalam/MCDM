@@ -41,6 +41,43 @@ def test_api_weights_ahp_reproduces_textbook():
     assert data["consistency"]["is_consistent"] is True
 
 
+def test_api_weights_fuzzy_ahp_from_crisp_matrix_runs_after_ahp():
+    """POST /api/weights for FUZZY_AHP with a crisp matrix returns crisp and final weights side by side."""
+    crits = ["Price", "Storage", "Camera", "Looks"]
+    matrix = [
+        [1.0, 5.0, 4.0, 7.0],
+        [0.2, 1.0, 0.5, 3.0],
+        [0.25, 2.0, 1.0, 3.0],
+        [0.1429, 0.3333, 0.3333, 1.0],
+    ]
+    crisp = client.post("/api/weights", json={"method": "AHP", "criteria": crits, "matrix": matrix}).json()
+    res = client.post("/api/weights", json={"method": "FUZZY_AHP", "criteria": crits, "matrix": matrix})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["crisp_weights"] == crisp["weights"]
+    assert data["consistency"] == crisp["consistency"]
+    assert sum(data["weights"].values()) == pytest.approx(1.0, abs=1e-9)
+    assert data["weights"] != crisp["weights"]
+    assert data["criteria_ranks"]["Price"] == 1
+    assert sorted(data["criteria_ranks"].values()) == [1, 2, 3, 4]
+    assert all(len(tfn) == 3 for tfn in data["fuzzy_weights"].values())
+
+
+@pytest.mark.parametrize("method", ["AHP", "FUZZY_AHP"])
+def test_api_ahp_is_not_a_ranking_method(method):
+    """AHP and Fuzzy AHP only weight criteria: /api/solve and /api/compare must refuse them."""
+    body = {
+        "criteria": [{"name": "Price", "type": "cost"}, {"name": "Looks", "type": "benefit"}],
+        "weights": {"Price": 0.5, "Looks": 0.5},
+        "alternatives": [
+            {"id": "A", "scores": {"Price": 250.0, "Looks": 5.0}},
+            {"id": "B", "scores": {"Price": 200.0, "Looks": 3.0}},
+        ],
+    }
+    assert client.post("/api/solve", json={"method": method, **body}).status_code == 422
+    assert client.post("/api/compare", json={"methods": [method, "TOPSIS"], **body}).status_code == 422
+
+
 def test_api_weights_fuzzy_ahp_reproduces_buckley():
     """Verify POST /api/weights for FUZZY_AHP matches Buckley's method."""
     payload = {
@@ -114,7 +151,7 @@ def test_api_dematel_reproduces_textbook():
 def test_api_compare_spearman():
     """Verify POST /api/compare runs multiple methods and calculates Spearman rank correlation."""
     payload = {
-        "methods": ["AHP", "TOPSIS", "VIKOR"],
+        "methods": ["FUZZY_TOPSIS", "TOPSIS", "VIKOR"],
         "criteria": [
             {"name": "Price", "type": "cost"},
             {"name": "Storage", "type": "benefit"},
@@ -132,11 +169,11 @@ def test_api_compare_spearman():
     res = client.post("/api/compare", json=payload)
     assert res.status_code == 200
     data = res.json()
-    assert "AHP" in data["method_results"]
+    assert "FUZZY_TOPSIS" in data["method_results"]
     assert "TOPSIS" in data["method_results"]
     assert "VIKOR" in data["method_results"]
     assert len(data["comparison_table"]) == 3
-    assert "AHP_vs_TOPSIS" in data["spearman_correlations"]
+    assert "TOPSIS_vs_VIKOR" in data["spearman_correlations"]
 
 
 def test_api_validation_errors():

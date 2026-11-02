@@ -8,8 +8,6 @@ from fastapi import APIRouter, HTTPException
 
 from scipy.stats import kendalltau
 
-from app.core.ahp import AHPSolver
-from app.core.fuzzy_ahp import FuzzyAHPSolver
 from app.core.fuzzy_topsis import FuzzyTOPSISSolver
 from app.core.topsis import TOPSISSolver
 from app.core.vikor import VIKORSolver
@@ -110,42 +108,6 @@ def compare_mcdm_methods(request: CompareRequest) -> CompareResponse:
                     score_map[method][aid] = sc
                     rankings.append(RankedAlternative(id=aid, score=sc, rank=rk))
                 method_results["VIKOR"] = rankings
-
-            elif method == "AHP":
-                solver = AHPSolver()
-                df_res = solver.solve(
-                    weights_crisp,
-                    scores_df,
-                    criteria_types=criteria_types,
-                    normalization=request.ahp_normalization,
-                )
-                rankings = []
-                for _, r in df_res.iterrows():
-                    aid = str(r["ID"])
-                    sc = round(float(r["AHP_Score"]), 6)
-                    rk = int(r["AHP_Rank"])
-                    rank_map[method][aid] = rk
-                    score_map[method][aid] = sc
-                    rankings.append(RankedAlternative(id=aid, score=sc, rank=rk))
-                method_results["AHP"] = rankings
-
-            elif method == "FUZZY_AHP":
-                solver = FuzzyAHPSolver()
-                df_res = solver.solve(
-                    request.weights,
-                    scores_df,
-                    criteria_types=criteria_types,
-                    normalization=request.ahp_normalization,
-                )
-                rankings = []
-                for _, r in df_res.iterrows():
-                    aid = str(r["ID"])
-                    sc = round(float(r["Fuzzy_AHP_Score"]), 6)
-                    rk = int(r["Fuzzy_AHP_Rank"])
-                    rank_map[method][aid] = rk
-                    score_map[method][aid] = sc
-                    rankings.append(RankedAlternative(id=aid, score=sc, rank=rk))
-                method_results["FUZZY_AHP"] = rankings
 
         # Build comparison table
         comparison_table = []

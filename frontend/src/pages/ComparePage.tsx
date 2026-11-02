@@ -16,13 +16,12 @@ import { CompareResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 
-type MethodOption = "AHP" | "FUZZY_AHP" | "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
+type MethodOption = "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
 
 export const ComparePage: React.FC = () => {
   const { role, criteria, weights, alternatives } = useMCDM();
 
   const [selectedMethods, setSelectedMethods] = useState<MethodOption[]>([
-    "AHP",
     "TOPSIS",
     "VIKOR",
   ]);
@@ -79,7 +78,6 @@ export const ComparePage: React.FC = () => {
         weights,
         alternatives,
         vikor_v: 0.5,
-        ahp_normalization: "minmax",
       });
 
       setCompareResult(res);
@@ -191,7 +189,7 @@ export const ComparePage: React.FC = () => {
           Select Methods to Compare
         </h3>
         <div className="flex flex-wrap items-center gap-2.5">
-          {(["AHP", "FUZZY_AHP", "TOPSIS", "FUZZY_TOPSIS", "VIKOR"] as const).map((m) => {
+          {(["TOPSIS", "FUZZY_TOPSIS", "VIKOR"] as const).map((m) => {
             const isSelected = selectedMethods.includes(m);
             return (
               <button

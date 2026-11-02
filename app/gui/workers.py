@@ -94,7 +94,7 @@ class AnalysisWorker(QThread):
             entity_type: "supplier" or "buyer".
             scores_df: DataFrame containing the loaded scores.
             selected_schemes: List of weight scheme names to apply.
-            methods: List of method names ("AHP", "TOPSIS", "VIKOR").
+            methods: List of method names ("TOPSIS", "VIKOR").
             v_param: VIKOR v parameter.
             parent: Optional parent QObject.
         """

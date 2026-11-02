@@ -1,246 +1,189 @@
-"""AHP (Analytic Hierarchy Process) MCDM solver."""
+"""AHP (Analytic Hierarchy Process) criteria weighting with Saaty's principal eigenvector method.
+
+AHP only weights criteria here: A w = lambda_max w, with w normalized to sum to 1, plus the
+consistency check CI = (lambda_max - n) / (n - 1) and CR = CI / RI. Alternatives are ranked
+downstream by TOPSIS and VIKOR using the final weights.
+"""
 
 from __future__ import annotations
 
-import warnings
+from dataclasses import dataclass
 from typing import Sequence
 
 import numpy as np
 import pandas as pd
 
-from .criteria import CriteriaConfig
-from .fuzzy_ahp import SAATY_RI_TABLE, FuzzyAHPSolver
-from .normalizer import Normalizer
-
 _EPS = 1e-12
 
-AHP_NORMALIZATION_WARNING = (
-    "AHP Alternative Normalization Note: In classical Saaty AHP, alternative scores under each "
-    "criterion are normalized by dividing by the column sum for benefit criteria (p_ij = x_ij / sum_k(x_kj)), "
-    "or by using reciprocal transformation for cost criteria (p_ij = (1/x_ij) / sum_k(1/x_kj)), guaranteeing that "
-    "alternative priorities sum to 1. In contrast, min-max normalization scales criteria into [0, 1] relative to "
-    "the observed sample extremes ((x - x_min) / (x_max - x_min)). These two normalization options can produce "
-    "different ranking behaviors and sensitivity to alternative introduction/removal. More theoretical and empirical "
-    "study is needed to evaluate the robustness and rank-reversal implications of this methodological design choice."
-)
+CR_THRESHOLD = 0.10
+
+SAATY_RI_TABLE: dict[int, float] = {
+    1: 0.00,
+    2: 0.00,
+    3: 0.58,
+    4: 0.90,
+    5: 1.12,
+    6: 1.24,
+    7: 1.32,
+    8: 1.41,
+    9: 1.45,
+    10: 1.49,
+}
 
 
-def _get_criterion_type(criterion_name: str, criteria_types: dict[str, str] | None = None) -> str:
-    if criteria_types and criterion_name in criteria_types:
-        return str(criteria_types[criterion_name]).strip().lower()
-    all_criteria = {
-        **CriteriaConfig.get_all_criteria("supplier"),
-        **CriteriaConfig.get_all_criteria("buyer"),
-    }
-    return str(all_criteria.get(criterion_name, {}).get("type", "benefit")).strip().lower()
+@dataclass(frozen=True)
+class AHPResult:
+    """Criteria weights and consistency metrics of one pairwise comparison matrix."""
+
+    criteria_names: list[str]
+    pairwise_matrix: np.ndarray
+    weights: dict[str, float]
+    lambda_max: float
+    ci: float
+    ri: float
+    cr: float
+    is_consistent: bool
 
 
 class AHPSolver:
-    """Classical Analytic Hierarchy Process (AHP) MCDM solver."""
+    """Derive criteria weights and Saaty consistency metrics from pairwise comparisons."""
 
     def __init__(self) -> None:
         """Initialize the AHP solver."""
 
-    def solve(
+    def analyze(
         self,
-        weight_vector: dict[str, float],
-        scores_df: pd.DataFrame,
-        criteria_types: dict[str, str] | None = None,
-        normalization: str = "minmax",
-    ) -> pd.DataFrame:
+        pairwise_input: pd.DataFrame | np.ndarray,
+        criteria_names: Sequence[str] | None = None,
+    ) -> AHPResult:
         """
-        Solve using AHP weighted aggregation across normalized scores.
+        Compute principal eigenvector weights and the consistency check for a pairwise matrix.
 
         Args:
-            weight_vector: dict mapping criterion names to normalized weights.
-            scores_df: DataFrame with ID column and criterion score columns.
-            criteria_types: optional dict mapping criterion names to "benefit" or "cost".
-            normalization: "minmax" (rescales into [0, 1]) or "sum" (Saaty priority normalization).
+            pairwise_input: Square matrix (numpy array or DataFrame) OR long-format DataFrame
+                with columns [criterion_i, criterion_j, comparison_value].
+            criteria_names: Optional criteria names when passing a raw 2D numpy array.
 
         Returns:
-            DataFrame with columns: [ID, AHP_Score, AHP_Rank]
+            AHPResult with weights, lambda_max, CI, RI, CR and is_consistent (False when CR > 0.10).
         """
-        # Always trigger the methodological design note explaining the normalization divergence
-        warnings.warn(AHP_NORMALIZATION_WARNING, UserWarning, stacklevel=2)
-
-        if "ID" not in scores_df.columns:
-            raise ValueError("scores_df must contain an 'ID' column.")
-        if scores_df.empty:
-            raise ValueError("scores_df must contain at least one alternative.")
-        if not weight_vector:
-            raise ValueError("weight_vector cannot be empty.")
-
-        norm_mode = normalization.lower().strip()
-        if norm_mode not in ("minmax", "sum"):
-            raise ValueError(f"Unknown normalization mode '{normalization}'. Supported options: 'minmax', 'sum'.")
-
-        # Validate weights
-        for name, w in weight_vector.items():
-            if not np.isfinite(w) or w < 0:
-                raise ValueError(f"Weight for '{name}' must be finite and >= 0 (got {w}).")
-
-        # Select criteria present in scores_df
-        criteria_names = [k for k in weight_vector if k in scores_df.columns]
-        if not criteria_names:
-            raise ValueError("None of the weighted criteria exist in scores_df.")
-
-        ignored = [k for k, w in weight_vector.items() if k not in scores_df.columns and w > 0]
-        if ignored:
-            warnings.warn(f"Weighted criteria not found in scores_df and ignored: {ignored}", UserWarning, stacklevel=2)
-
-        weights = np.array([weight_vector[k] for k in criteria_names], dtype=float)
-        if weights.sum() <= 0:
-            raise ValueError("Weights must have a positive sum.")
-        weights = weights / weights.sum()
-
-        raw_data = scores_df[criteria_names].to_numpy(dtype=float)
-        if not np.isfinite(raw_data).all():
-            raise ValueError("scores_df contains NaN or infinite values.")
-
-        # Normalize score columns according to selected mode
-        if norm_mode == "minmax":
-            normalized_scores_df = Normalizer.minmax_normalize(
-                scores_df, CriteriaConfig, criteria_types=criteria_types
-            )
-            criterion_vals = normalized_scores_df[criteria_names].to_numpy(dtype=float)
-        else:
-            # Classical Saaty sum-normalization
-            criterion_vals = np.zeros_like(raw_data, dtype=float)
-            for j, crit in enumerate(criteria_names):
-                c_type = _get_criterion_type(crit, criteria_types)
-
-                col = raw_data[:, j]
-                if c_type == "cost":
-                    if (col <= 0).any():
-                        raise ValueError(
-                            f"Cost criterion '{crit}' requires strictly positive values for Saaty reciprocal normalization."
-                        )
-                    inv_col = 1.0 / col
-                    col_sum = float(np.sum(inv_col))
-                    if col_sum <= _EPS:
-                        raise ValueError(f"Sum of reciprocals for cost criterion '{crit}' must be strictly positive.")
-                    criterion_vals[:, j] = inv_col / col_sum
-                else:
-                    if (col < 0).any():
-                        raise ValueError(
-                            f"Benefit criterion '{crit}' requires non-negative values for Saaty sum normalization."
-                        )
-                    col_sum = float(np.sum(col))
-                    if col_sum <= _EPS:
-                        raise ValueError(f"Sum of values for benefit criterion '{crit}' must be strictly positive.")
-                    criterion_vals[:, j] = col / col_sum
-
-        ahp_scores = criterion_vals @ weights
-
-        result = scores_df[["ID"]].copy()
-        result["AHP_Score"] = ahp_scores
-        result["AHP_Rank"] = (
-            pd.Series(np.round(ahp_scores, 12), index=result.index)
-            .rank(method="min", ascending=False)
-            .astype(int)
+        mat, crits = self._resolve_matrix(pairwise_input, criteria_names)
+        weights, lambda_max = self._principal_eigenvector(mat)
+        consistency = self._consistency_metrics(lambda_max, mat.shape[0])
+        return AHPResult(
+            criteria_names=crits,
+            pairwise_matrix=mat,
+            weights={c: float(weights[i]) for i, c in enumerate(crits)},
+            lambda_max=consistency["lambda_max"],
+            ci=consistency["CI"],
+            ri=consistency["RI"],
+            cr=consistency["CR"],
+            is_consistent=consistency["is_consistent"],
         )
-
-        return result.sort_values("AHP_Rank", kind="stable")
 
     def derive_weights(
         self,
         pairwise_input: pd.DataFrame | np.ndarray,
         criteria_names: Sequence[str] | None = None,
-        method: str = "geometric_mean",
     ) -> dict[str, float]:
-        """
-        Derive criteria weights from pairwise comparisons.
-        If pairwise_input contains TFN columns, delegates to FuzzyAHPSolver.
-        Otherwise computes crisp weights using geometric mean (default) or Saaty's principal eigenvector.
+        """Return the principal eigenvector weights {criterion: w_i}, normalized to sum to 1."""
+        return self.analyze(pairwise_input, criteria_names).weights
 
-        Args:
-            pairwise_input: Square matrix (numpy array or DataFrame) OR long-format DataFrame
-                with columns [criterion_i, criterion_j, comparison_value] (or TFN columns).
-            criteria_names: Optional criteria names when passing a raw 2D numpy array.
-            method: "geometric_mean" (classical Logarithmic Least Squares) or "eigenvector".
+    def compute_consistency(
+        self,
+        pairwise_input: pd.DataFrame | np.ndarray,
+    ) -> dict[str, float | bool]:
+        """
+        Calculate Saaty's Consistency Index (CI) and Consistency Ratio (CR).
 
         Returns:
-            dict mapping criterion name to normalized crisp weight.
+            dict containing:
+                - lambda_max: float (principal eigenvalue)
+                - CI: float (Consistency Index, clipped at 0)
+                - RI: float (Random Index)
+                - CR: float (Consistency Ratio, clipped at 0)
+                - is_consistent: bool (True if CR <= 0.10)
         """
+        mat, _ = self._resolve_matrix(pairwise_input, None)
+        _, lambda_max = self._principal_eigenvector(mat)
+        return self._consistency_metrics(lambda_max, mat.shape[0])
+
+    @staticmethod
+    def aggregate_expert_matrices(matrices: Sequence[np.ndarray]) -> np.ndarray:
+        """
+        Combine K experts' judgments into one reciprocal matrix (aggregation of individual
+        judgments): a_ij = (prod_k a_ij^(k))^(1/K) for i < j, and a_ji = 1 / a_ij.
+
+        This only combines experts; the weights of the result still come from the eigenvector.
+        """
+        if len(matrices) == 0:
+            raise ValueError("At least one expert matrix must be provided.")
+        stack = np.stack([np.asarray(m, dtype=float) for m in matrices], axis=0)
+        if stack.ndim != 3 or stack.shape[1] != stack.shape[2]:
+            raise ValueError(f"Expert matrices must be square and of equal size, got shape {stack.shape}.")
+        if not np.isfinite(stack).all() or (stack <= 0).any():
+            raise ValueError("Expert matrices must contain finite, strictly positive values.")
+
+        aggregated = np.exp(np.mean(np.log(stack), axis=0))
+        n = aggregated.shape[0]
+        for i in range(n):
+            aggregated[i, i] = 1.0
+            for j in range(i + 1, n):
+                aggregated[j, i] = 1.0 / aggregated[i, j]
+        return aggregated
+
+    @staticmethod
+    def _resolve_matrix(
+        pairwise_input: pd.DataFrame | np.ndarray,
+        criteria_names: Sequence[str] | None,
+    ) -> tuple[np.ndarray, list[str]]:
+        """Build the square matrix and criteria names from any supported input format."""
         if isinstance(pairwise_input, pd.DataFrame):
             if pairwise_input.empty:
                 raise ValueError("pairwise_df cannot be empty.")
 
             is_long = "criterion_i" in pairwise_input.columns and "criterion_j" in pairwise_input.columns
-            is_square = (
-                not is_long
-                and pairwise_input.shape[0] >= 2
-                and pairwise_input.shape[0] == pairwise_input.shape[1]
-                and pd.api.types.is_numeric_dtype(pairwise_input.dtypes.iloc[0])
-            )
-
-            if not is_long and not is_square:
-                raise ValueError("pairwise_df must contain 'criterion_i' and 'criterion_j' columns.")
-
-            l_col = "l" if "l" in pairwise_input.columns else "lower"
-            m_col = "m" if "m" in pairwise_input.columns else "middle"
-            u_col = "u" if "u" in pairwise_input.columns else "upper"
-            has_tfn = l_col in pairwise_input.columns and m_col in pairwise_input.columns and u_col in pairwise_input.columns
-
-            if has_tfn:
-                # Delegate to Fuzzy AHP solver for fuzzy judgments
-                return FuzzyAHPSolver().derive_weights(pairwise_input)
-
             if is_long:
                 if "comparison_value" not in pairwise_input.columns:
-                    raise ValueError("pairwise_df must contain TFN columns (l, m, u) or 'comparison_value'.")
+                    raise ValueError("pairwise_df must contain 'comparison_value'; use FuzzyAHPSolver for fuzzy judgments.")
 
                 crits = list(pd.concat([pairwise_input["criterion_i"], pairwise_input["criterion_j"]]).unique())
-                n = len(crits)
-                if n < 2:
-                    raise ValueError(f"AHP requires at least 2 criteria, found {n}.")
                 c_idx = {c: i for i, c in enumerate(crits)}
-
-                mat = np.ones((n, n), dtype=float)
                 provided_pairs = set(zip(pairwise_input["criterion_i"], pairwise_input["criterion_j"]))
 
+                mat = np.ones((len(crits), len(crits)), dtype=float)
                 for _, row in pairwise_input.iterrows():
                     i, j = c_idx[row["criterion_i"]], c_idx[row["criterion_j"]]
                     comp = float(row["comparison_value"])
                     if not np.isfinite(comp) or comp <= 0:
                         raise ValueError(f"Pairwise comparison at ({row['criterion_i']}, {row['criterion_j']}) must be finite and > 0.")
                     mat[i, j] = comp
-                    if i != j:
+                    if i != j and (row["criterion_j"], row["criterion_i"]) not in provided_pairs:
                         mat[j, i] = 1.0 / comp
+            else:
+                if pairwise_input.shape[0] != pairwise_input.shape[1] or not pd.api.types.is_numeric_dtype(pairwise_input.dtypes.iloc[0]):
+                    raise ValueError("pairwise_df must contain 'criterion_i' and 'criterion_j' columns or be a square matrix.")
+                mat = pairwise_input.to_numpy(dtype=float)
+                crits = list(pairwise_input.columns)
+        else:
+            mat = np.asarray(pairwise_input, dtype=float)
+            if mat.ndim != 2:
+                raise ValueError(f"Pairwise matrix must be square 2D, got shape {mat.shape}.")
+            crits = list(criteria_names) if criteria_names is not None else [f"C{i+1}" for i in range(mat.shape[0])]
 
-                weights = self._weights_from_crisp_matrix(mat, method=method)
-                return {c: float(weights[i]) for i, c in enumerate(crits)}
-
-            # Square DataFrame
-            mat = pairwise_input.to_numpy(dtype=float)
-            crits = list(pairwise_input.columns)
-            weights = self._weights_from_crisp_matrix(mat, method=method)
-            return {c: float(weights[i]) for i, c in enumerate(crits)}
-
-        # Raw numpy array
-        mat = np.asarray(pairwise_input, dtype=float)
-        n = mat.shape[0]
-        crits = list(criteria_names) if criteria_names is not None else [f"C{i+1}" for i in range(n)]
-        weights = self._weights_from_crisp_matrix(mat, method=method)
-        return {c: float(weights[i]) for i, c in enumerate(crits)}
-
-    def _weights_from_crisp_matrix(self, mat: np.ndarray, method: str = "geometric_mean") -> np.ndarray:
-        """Derive normalized weights from a square positive reciprocal matrix via geometric mean or principal eigenvector."""
         if mat.ndim != 2 or mat.shape[0] != mat.shape[1]:
             raise ValueError(f"Pairwise matrix must be square 2D, got shape {mat.shape}.")
-        n = mat.shape[0]
-        if n < 2:
-            raise ValueError(f"AHP requires at least 2 criteria, found {n}.")
+        if mat.shape[0] < 2:
+            raise ValueError(f"AHP requires at least 2 criteria, found {mat.shape[0]}.")
+        if len(crits) != mat.shape[0]:
+            raise ValueError(f"criteria_names length ({len(crits)}) must match matrix dimension ({mat.shape[0]}).")
         if not np.isfinite(mat).all() or (mat <= 0).any():
             raise ValueError("Pairwise matrix must contain finite, strictly positive values.")
+        return mat, crits
 
-        if method == "geometric_mean":
-            gm = np.prod(mat, axis=1) ** (1.0 / n)
-            w_sum = float(np.sum(gm))
-            if w_sum <= _EPS:
-                raise ValueError("Computed geometric mean has non-positive sum.")
-            return gm / w_sum
-
+    @staticmethod
+    def _principal_eigenvector(mat: np.ndarray) -> tuple[np.ndarray, float]:
+        """Solve A w = lambda_max w and normalize the principal eigenvector to sum to 1."""
         eigenvalues, eigenvectors = np.linalg.eig(mat)
         max_idx = int(np.argmax(np.real(eigenvalues)))
         principal_ev = np.real(eigenvectors[:, max_idx])
@@ -252,39 +195,11 @@ class AHPSolver:
         if w_sum <= _EPS:
             raise ValueError("Computed eigenvector has non-positive sum.")
 
-        return principal_ev / w_sum
+        return principal_ev / w_sum, float(np.real(eigenvalues[max_idx]))
 
-    def compute_consistency(
-        self,
-        pairwise_matrix: np.ndarray | pd.DataFrame,
-    ) -> dict[str, float | bool]:
-        """
-        Calculate Saaty's Consistency Index (CI) and Consistency Ratio (CR) for a crisp pairwise matrix.
-
-        Args:
-            pairwise_matrix: Square 2D array or DataFrame of pairwise comparisons.
-
-        Returns:
-            dict containing:
-                - lambda_max: float (principal eigenvalue)
-                - CI: float (Consistency Index)
-                - RI: float (Random Index)
-                - CR: float (Consistency Ratio)
-                - is_consistent: bool (True if CR < 0.10)
-        """
-        if isinstance(pairwise_matrix, pd.DataFrame):
-            mat = pairwise_matrix.to_numpy(dtype=float)
-        else:
-            mat = np.asarray(pairwise_matrix, dtype=float)
-
-        if mat.ndim != 2 or mat.shape[0] != mat.shape[1]:
-            raise ValueError(f"pairwise_matrix must be square 2D, got shape {mat.shape}.")
-        n = mat.shape[0]
-        if n < 1:
-            raise ValueError("pairwise_matrix cannot be empty.")
-        if not np.isfinite(mat).all() or (mat <= 0).any():
-            raise ValueError("pairwise_matrix must contain finite, strictly positive values.")
-
+    @staticmethod
+    def _consistency_metrics(lambda_max: float, n: int) -> dict[str, float | bool]:
+        """CI and CR for a principal eigenvalue; both clipped at zero against eig round-off."""
         if n <= 2:
             return {
                 "lambda_max": float(n),
@@ -294,19 +209,17 @@ class AHPSolver:
                 "is_consistent": True,
             }
 
-        eigenvalues = np.linalg.eigvals(mat)
-        lambda_max = float(np.max(np.real(eigenvalues)))
-        ci = (lambda_max - n) / (n - 1)
+        ci = max(0.0, (lambda_max - n) / (n - 1))
         ri = SAATY_RI_TABLE.get(n, 1.49 if n > 10 else 1.45)
-        cr = (ci / ri) if ri > 0 else 0.0
+        cr = max(0.0, ci / ri) if ri > 0 else 0.0
 
         return {
             "lambda_max": lambda_max,
             "CI": ci,
             "RI": ri,
             "CR": cr,
-            "is_consistent": bool(cr < 0.10),
+            "is_consistent": bool(cr <= CR_THRESHOLD),
         }
 
 
-__all__ = ["AHPSolver", "FuzzyAHPSolver", "SAATY_RI_TABLE", "AHP_NORMALIZATION_WARNING"]
+__all__ = ["AHPResult", "AHPSolver", "CR_THRESHOLD", "SAATY_RI_TABLE"]

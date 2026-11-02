@@ -18,13 +18,12 @@ class ChartGenerator:
         """Initialize the chart generator with the output directory."""
         self.output_dir = output_dir or (BASE_DIR / "data" / "results")
         self.method_colors = {
-            "AHP": "#4472C4",
             "TOPSIS": "#375623",
             "VIKOR": "#7030A0",
         }
 
     def _get_method_name(self, key: str) -> str:
-        """Extract method name from key like 'AHP_scheme_name_Score'."""
+        """Extract method name from key like 'TOPSIS_scheme_name_Score'."""
         for method in self.method_colors.keys():
             if key.startswith(method):
                 return method

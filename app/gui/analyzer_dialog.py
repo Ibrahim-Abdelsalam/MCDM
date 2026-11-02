@@ -89,7 +89,7 @@ class DataPreviewDialog(QDialog):
 
 
 class DecisionAnalyzer(QDialog):
-    """Dialog to configure and execute AHP, TOPSIS, and VIKOR evaluations.
+    """Dialog to configure and execute TOPSIS and VIKOR evaluations.
 
     The DecisionAnalyzer serves as the analytical engine interface for multi-criteria
     decision analysis, consistent with academic terminology used in MCDM literature.
@@ -211,13 +211,10 @@ class DecisionAnalyzer(QDialog):
         methods_layout = QHBoxLayout(methods_widget)
         methods_layout.setContentsMargins(0, 0, 0, 0)
         methods_layout.setSpacing(20)
-        self.ahp_chk = QCheckBox("AHP (Analytical Hierarchy Process)")
         self.topsis_chk = QCheckBox("TOPSIS (Ideal Solution Distance)")
         self.vikor_chk = QCheckBox("VIKOR (Compromise Ranking)")
-        self.ahp_chk.setChecked(True)
         self.topsis_chk.setChecked(True)
         self.vikor_chk.setChecked(True)
-        methods_layout.addWidget(self.ahp_chk)
         methods_layout.addWidget(self.topsis_chk)
         methods_layout.addWidget(self.vikor_chk)
         methods_layout.addStretch()
@@ -435,8 +432,6 @@ class DecisionAnalyzer(QDialog):
 
         # Get selected methods
         methods = []
-        if self.ahp_chk.isChecked():
-            methods.append("AHP")
         if self.topsis_chk.isChecked():
             methods.append("TOPSIS")
         if self.vikor_chk.isChecked():
@@ -481,7 +476,6 @@ class DecisionAnalyzer(QDialog):
         self.real_radio.setEnabled(enabled)
         self.gen_radio.setEnabled(enabled)
         self.schemes_list.setEnabled(enabled)
-        self.ahp_chk.setEnabled(enabled)
         self.topsis_chk.setEnabled(enabled)
         self.vikor_chk.setEnabled(enabled)
         self.vikor_groupbox.setEnabled(enabled and self.vikor_chk.isChecked())

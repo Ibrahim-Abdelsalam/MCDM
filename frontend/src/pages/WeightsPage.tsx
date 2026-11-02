@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
-import { ConsistencyMetrics } from "../types/api";
+import { ConsistencyMetrics, WeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 
@@ -37,10 +37,22 @@ export const WeightsPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [consistency, setConsistency] = useState<ConsistencyMetrics | null>(null);
   const [calculatedWeights, setCalculatedWeights] = useState<Record<string, number>>(weights);
+  const [crispWeights, setCrispWeights] = useState<Record<string, number>>({});
+  const [criteriaRanks, setCriteriaRanks] = useState<Record<string, number>>({});
   const [appliedNotice, setAppliedNotice] = useState(false);
   const [schemeNameInput, setSchemeNameInput] = useState("");
   const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+
+  // AHP (eigenvector weights + consistency check) -> Fuzzy AHP (final weights)
+  const applyWeightsResponse = (res: WeightsResponse) => {
+    setCalculatedWeights(res.weights);
+    setCrispWeights(res.crisp_weights ?? {});
+    setCriteriaRanks(res.criteria_ranks ?? {});
+    if (res.consistency) {
+      setConsistency(res.consistency);
+    }
+  };
 
   // Auto-verify initial matrix consistency on load
   useEffect(() => {
@@ -59,16 +71,11 @@ export const WeightsPage: React.FC = () => {
             );
 
       api.computeWeights({
-        method: "AHP",
+        method: "FUZZY_AHP",
         criteria: critNames,
         matrix: matrixToUse,
       })
-        .then((res) => {
-          setCalculatedWeights(res.weights);
-          if (res.consistency) {
-            setConsistency(res.consistency);
-          }
-        })
+        .then(applyWeightsResponse)
         .catch((err) => {
           console.warn("Initial consistency check:", err);
         });
@@ -116,15 +123,12 @@ export const WeightsPage: React.FC = () => {
             );
 
       const res = await api.computeWeights({
-        method: "AHP",
+        method: "FUZZY_AHP",
         criteria: critNames,
         matrix: matrixToUse,
       });
 
-      setCalculatedWeights(res.weights);
-      if (res.consistency) {
-        setConsistency(res.consistency);
-      }
+      applyWeightsResponse(res);
       setIsDirty(false);
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to compute weights.");
@@ -147,14 +151,11 @@ export const WeightsPage: React.FC = () => {
         setPairwiseMatrix(demoMatrix);
         const critNames = criteria.map((c) => c.name);
         const res = await api.computeWeights({
-          method: "AHP",
+          method: "FUZZY_AHP",
           criteria: critNames,
           matrix: demoMatrix,
         });
-        setCalculatedWeights(res.weights);
-        if (res.consistency) {
-          setConsistency(res.consistency);
-        }
+        applyWeightsResponse(res);
         setIsDirty(false);
         setSavedSuccessMsg("Restored canonical consistent pairwise comparison matrix.");
         setTimeout(() => setSavedSuccessMsg(null), 3000);
@@ -193,7 +194,7 @@ export const WeightsPage: React.FC = () => {
       return;
     }
     if (consistency && !consistency.is_consistent) {
-      setErrorMsg(`Cannot save scheme: The pairwise matrix is inconsistent (CR = ${consistency.cr.toFixed(4)} >= 0.10). Inconsistent weight profiles cannot be saved to the repository.`);
+      setErrorMsg(`Cannot save scheme: The pairwise matrix is inconsistent (CR = ${consistency.cr.toFixed(4)} > 0.10). Inconsistent weight profiles cannot be saved to the repository.`);
       return;
     }
     try {
@@ -258,8 +259,8 @@ export const WeightsPage: React.FC = () => {
         title={`Criteria Weights & Expert Consensus (${isSupplier ? "Suppliers Evaluation" : "Buyers Evaluation"})`}
         description={
           <>
-            Derive objective criteria weights using Saaty's 1–9 pairwise comparisons and verify mathematical consistency (
-            <MathSym>CR</MathSym> &lt; 0.10) across expert judgments.
+            Derive criteria weights from Saaty's 1–9 pairwise comparisons with the principal eigenvector, verify consistency (
+            <MathSym>CR</MathSym> ≤ 0.10), then adjust for judgment uncertainty with Fuzzy AHP.
           </>
         }
         actions={
@@ -502,7 +503,7 @@ export const WeightsPage: React.FC = () => {
                 className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-rose-600 bg-rose-100 border border-rose-300 rounded-xl cursor-not-allowed dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900 shadow-sm"
               >
                 <Lock className="w-4 h-4" />
-                <span>Cannot Apply: Inconsistent Matrix (CR ≥ 0.10)</span>
+                <span>Cannot Apply: Inconsistent Matrix (CR &gt; 0.10)</span>
               </button>
             ) : (
               <button
@@ -528,7 +529,7 @@ export const WeightsPage: React.FC = () => {
       {/* Weights Bar Chart */}
       <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-3">
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">Normalized Weights Distribution</h3>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">Final Weights Distribution (Fuzzy AHP)</h3>
           <span className="text-xs text-slate-500 font-mono">
             Sum = {Object.values(calculatedWeights).reduce((a, b) => a + b, 0).toFixed(4)}
           </span>
@@ -542,6 +543,47 @@ export const WeightsPage: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* Crisp AHP vs Fuzzy AHP Weights */}
+      {Object.keys(crispWeights).length > 0 && (
+        <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-3">
+          <h3 className="text-base font-bold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-3">
+            Crisp AHP vs Fuzzy AHP Weights
+          </h3>
+          <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-100/80 border-b border-slate-200 dark:bg-slate-800/60 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                  <th className="p-3 text-left font-bold">Rank</th>
+                  <th className="p-3 text-left font-bold">Criterion</th>
+                  <th className="p-3 text-right font-bold">AHP Weight</th>
+                  <th className="p-3 text-right font-bold">Fuzzy Weight</th>
+                  <th className="p-3 text-right font-bold">Shift</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
+                {Object.keys(calculatedWeights)
+                  .sort((a, b) => (criteriaRanks[a] ?? 0) - (criteriaRanks[b] ?? 0))
+                  .map((name) => {
+                    const shift = calculatedWeights[name] - (crispWeights[name] ?? 0);
+                    return (
+                      <tr key={name}>
+                        <td className="p-3 font-mono">{criteriaRanks[name]}</td>
+                        <td className="p-3 font-semibold">{name}</td>
+                        <td className="p-3 text-right font-mono">{(crispWeights[name] ?? 0).toFixed(4)}</td>
+                        <td className="p-3 text-right font-mono">{calculatedWeights[name].toFixed(4)}</td>
+                        <td className="p-3 text-right font-mono">
+                          {shift >= 0 ? "+" : ""}
+                          {shift.toFixed(4)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

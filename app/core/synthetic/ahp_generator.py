@@ -76,7 +76,7 @@ class AHPGenerator:
         Calculates principal eigenvector, lambda_max, CI, and CR.
         Note on AHP Methods:
         - Consistency metrics (lambda_max, CI, CR) and reference weights generated here are computed strictly via the Principal Eigenvector method (np.linalg.eig).
-        - Downstream platform alternative scoring in AHPSolver.solve() uses criteria weights derived via AHPSolver.derive_weights(): if crisp pairwise comparisons are input, crisp Geometric Mean (logarithmic least squares); if fuzzy TFN comparisons are input, Buckley's Fuzzy Geometric Mean with defuzzification. These weights then feed a weighted sum over min-max normalized performance ratings.
+        - AHPSolver uses the same method on the stored matrix. Alternatives are ranked downstream by TOPSIS and VIKOR, not by AHP.
         """
         n = matrix.shape[0]
 

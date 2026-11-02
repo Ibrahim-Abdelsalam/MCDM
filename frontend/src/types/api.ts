@@ -30,6 +30,8 @@ export interface WeightsResponse {
   method: string;
   criteria: string[];
   weights: Record<string, number>;
+  crisp_weights?: Record<string, number>;
+  criteria_ranks?: Record<string, number>;
   fuzzy_weights?: Record<string, number[]>;
   consistency?: ConsistencyMetrics;
 }
@@ -43,19 +45,17 @@ export interface RankedAlternative {
 }
 
 export interface SolveRequest {
-  method: "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR" | "AHP" | "FUZZY_AHP";
+  method: "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
   criteria: CriterionDef[];
   weights: Record<string, number | number[]>;
   alternatives: AlternativeDef[];
   vikor_v?: number;
-  ahp_normalization?: "minmax" | "sum";
 }
 
 export interface SolveResponse {
   method: string;
   rankings: RankedAlternative[];
   intermediates: Record<string, any>;
-  warning_note?: string;
 }
 
 export interface InfluenceEdge {
@@ -92,12 +92,11 @@ export interface DEMATELResponse {
 }
 
 export interface CompareRequest {
-  methods: Array<"AHP" | "FUZZY_AHP" | "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR">;
+  methods: Array<"TOPSIS" | "FUZZY_TOPSIS" | "VIKOR">;
   criteria: CriterionDef[];
   weights: Record<string, number | number[]>;
   alternatives: AlternativeDef[];
   vikor_v?: number;
-  ahp_normalization?: "minmax" | "sum";
 }
 
 export interface RankShiftMetric {

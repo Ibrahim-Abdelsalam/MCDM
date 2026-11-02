@@ -1,4 +1,4 @@
-"""Unit tests for mathematical correctness, input validation, and error prevention in TOPSIS, AHP, and Fuzzy AHP."""
+"""Unit tests for mathematical correctness, input validation, and error prevention in TOPSIS, AHP weighting, and Fuzzy AHP weighting."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from app.core.ahp import AHP_NORMALIZATION_WARNING, AHPSolver
+from app.core import ahp, fuzzy_ahp
+from app.core.ahp import AHPSolver
 from app.core.fuzzy_ahp import FuzzyAHPSolver
 from app.core.normalizer import Normalizer
 from app.core.solver_engine import MCDMSolverEngine
@@ -190,27 +191,8 @@ def test_topsis_rejects_nan_in_scores():
 
 
 # =========================================================================== #
-# 3. AHP Solver & Normalizer
+# 3. Normalizer
 # =========================================================================== #
-
-def test_ahp_solve_validation():
-    solver = AHPSolver()
-    with pytest.raises(ValueError, match="ID"):
-        solver.solve({"C1": 1.0}, pd.DataFrame({"C1": [1.0]}))
-    with pytest.raises(ValueError, match="at least one alternative"):
-        solver.solve({"C1": 1.0}, pd.DataFrame({"ID": []}))
-    with pytest.raises(ValueError, match="cannot be empty"):
-        solver.solve({}, PHONES_3)
-    with pytest.raises(ValueError, match="finite and >= 0"):
-        solver.solve({"C1": -1.0}, PHONES_3)
-    with pytest.raises(ValueError, match="positive sum"):
-        solver.solve({PRICE: 0.0}, PHONES_3)
-
-
-def test_ahp_solve_warns_stray_weights():
-    with pytest.warns(UserWarning, match="not found in scores_df"):
-        AHPSolver().solve(dict(EQUAL_W_4, Ghost=0.5), PHONES_3)
-
 
 def test_normalizer_minmax_custom_columns_and_case():
     """Normalizer minmax_normalize handles custom columns and case-insensitivity."""
@@ -249,8 +231,8 @@ def test_fuzzy_ahp_methods_tex_table_11_reproduction():
         {"criterion_i": "Camera", "criterion_j": "Looks", "l": 2.0, "m": 3.0, "u": 4.0},
     ]
     pairwise_df = pd.DataFrame(pairwise_data)
-    weights = AHPSolver().derive_weights(pairwise_df)
-    
+    weights = FuzzyAHPSolver().derive_weights(pairwise_df)
+
     # Expected normalized weights from Methods.tex Table 13:
     # Price: ~0.5974 (exact: 0.5999)
     # Storage: ~0.1389 (exact: 0.1376)
@@ -277,28 +259,25 @@ def test_fuzzy_ahp_full_matrix_no_overwrite_corruption():
     ]
     df_upper_only = pd.DataFrame(upper)
     df_full = pd.DataFrame(upper + lower)
-    
-    w_upper = AHPSolver().derive_weights(df_upper_only)
-    w_full = AHPSolver().derive_weights(df_full)
-    
+
+    w_upper = FuzzyAHPSolver().derive_weights(df_upper_only)
+    w_full = FuzzyAHPSolver().derive_weights(df_full)
+
     for k in w_upper:
         assert w_upper[k] == pytest.approx(w_full[k], abs=1e-12)
 
 
-def test_fuzzy_ahp_crisp_comparison_value_supported():
-    """Crisp pairwise comparison values in derive_weights produce valid geometric mean weights."""
-    data = [
-        {"criterion_i": "A", "criterion_j": "B", "comparison_value": 3.0},
-        {"criterion_i": "B", "criterion_j": "C", "comparison_value": 2.0},
-        {"criterion_i": "A", "criterion_j": "C", "comparison_value": 6.0},
-    ]
-    w = AHPSolver().derive_weights(pd.DataFrame(data))
-    assert sum(w.values()) == pytest.approx(1.0)
-    assert w["A"] > w["B"] > w["C"]
+def test_fuzzy_ahp_requires_fuzzy_judgments():
+    """Crisp judgments must be fuzzified first, so plain geometric mean weights cannot come out of it."""
+    crisp = pd.DataFrame([{"criterion_i": "A", "criterion_j": "B", "comparison_value": 3.0}])
+    with pytest.raises(ValueError, match="TFN columns"):
+        FuzzyAHPSolver().derive_weights(crisp)
+    with pytest.raises(ValueError, match="TFN columns"):
+        FuzzyAHPSolver().compute_consistency(crisp)
 
 
 def test_fuzzy_ahp_validation_guards():
-    solver = AHPSolver()
+    solver = FuzzyAHPSolver()
     with pytest.raises(ValueError, match="cannot be empty"):
         solver.derive_weights(pd.DataFrame())
     with pytest.raises(ValueError, match="criterion_i"):
@@ -312,8 +291,11 @@ def test_fuzzy_ahp_validation_guards():
 
 
 # =========================================================================== #
-# 5. AHP Consistency Check (CI, CR)
+# 5. AHP Weights: Principal Eigenvector & Consistency Check (CI, CR)
 # =========================================================================== #
+
+CLASSIC_3X3 = np.array([[1.0, 3.0, 5.0], [1 / 3, 1.0, 3.0], [1 / 5, 1 / 3, 1.0]])
+
 
 def test_ahp_consistency_consistent_matrix():
     """Verify Saaty's CR on the consistent 4x4 matrix from Methods.tex Table 6 (CR < 0.10)."""
@@ -335,7 +317,7 @@ def test_ahp_consistency_consistent_matrix():
 
 
 def test_ahp_consistency_inconsistent_matrix_detected():
-    """An inconsistent pairwise matrix must yield CR >= 0.10 and is_consistent = False."""
+    """An inconsistent pairwise matrix must yield CR > 0.10 and is_consistent = False."""
     mat = np.array(
         [
             [1.0, 9.0, 1/9],
@@ -346,48 +328,119 @@ def test_ahp_consistency_inconsistent_matrix_detected():
     metrics = AHPSolver().compute_consistency(mat)
     assert metrics["CR"] > 0.10
     assert metrics["is_consistent"] is False
+    assert AHPSolver().analyze(mat).is_consistent is False
+
+
+def test_ahp_known_answer_weights_and_consistency():
+    """Published principal eigenvector values of the classic 3x3 matrix."""
+    res = AHPSolver().analyze(CLASSIC_3X3, ["A", "B", "C"])
+    assert [res.weights[c] for c in "ABC"] == pytest.approx([0.63698557, 0.25828499, 0.10472943], abs=1e-8)
+    assert res.lambda_max == pytest.approx(3.03851109, abs=1e-8)
+    assert res.ci == pytest.approx(0.01925555, abs=1e-8)
+    assert res.ri == 0.58
+    assert res.cr == pytest.approx(0.03319922, abs=1e-8)
+    assert res.is_consistent is True
+
+
+def test_ahp_weights_solve_the_eigenproblem():
+    """A w = lambda_max w, with w positive and summing to 1, also on an inconsistent matrix."""
+    mat = np.array(
+        [[1.0, 2.0, 9.0, 1.0], [0.5, 1.0, 1.0, 5.0], [1 / 9, 1.0, 1.0, 3.0], [1.0, 0.2, 1 / 3, 1.0]]
+    )
+    names = ["A", "B", "C", "D"]
+    res = AHPSolver().analyze(mat, names)
+    w = np.array([res.weights[c] for c in names])
+    assert w.sum() == pytest.approx(1.0, abs=1e-12)
+    assert (w > 0).all()
+    np.testing.assert_allclose(mat @ w, res.lambda_max * w, atol=1e-10)
+    assert res.ci == pytest.approx((res.lambda_max - 4) / 3, abs=1e-12)
+    assert res.cr == pytest.approx(res.ci / 0.90, abs=1e-12)
+
+    # The geometric mean differs on this matrix, so the eigenvector really is what is returned
+    gm = np.prod(mat, axis=1) ** (1 / 4)
+    assert not np.allclose(w, gm / gm.sum(), atol=1e-3)
+
+
+def test_ahp_input_formats_agree():
+    names = ["A", "B", "C"]
+    from_array = AHPSolver().derive_weights(CLASSIC_3X3, names)
+    from_square = AHPSolver().derive_weights(pd.DataFrame(CLASSIC_3X3, columns=names))
+    upper = pd.DataFrame(
+        [("A", "B", 3.0), ("A", "C", 5.0), ("B", "C", 3.0)],
+        columns=["criterion_i", "criterion_j", "comparison_value"],
+    )
+    from_upper = AHPSolver().derive_weights(upper)
+    full = pd.DataFrame(
+        [(names[i], names[j], CLASSIC_3X3[i, j]) for i in range(3) for j in range(3)],
+        columns=["criterion_i", "criterion_j", "comparison_value"],
+    )
+    from_full = AHPSolver().derive_weights(full)
+    for other in (from_square, from_upper, from_full):
+        for c in names:
+            assert other[c] == pytest.approx(from_array[c], abs=1e-12)
+
+
+def test_ahp_all_ones_gives_equal_weights_and_zero_cr():
+    res = AHPSolver().analyze(np.ones((9, 9)))
+    assert list(res.weights.values()) == pytest.approx([1 / 9] * 9, abs=1e-12)
+    assert res.ci == 0.0 and res.cr == 0.0  # clipped, not -1.5e-16
+
+
+def test_ahp_cr_of_exactly_010_counts_as_consistent(monkeypatch):
+    """Only CR > 0.10 is flagged; RI is set so the classic 3x3 matrix lands exactly on 0.10."""
+    ci = AHPSolver().compute_consistency(CLASSIC_3X3)["CI"]
+    monkeypatch.setitem(ahp.SAATY_RI_TABLE, 3, ci * 10)
+    metrics = AHPSolver().compute_consistency(CLASSIC_3X3)
+    assert metrics["CR"] == 0.10
+    assert metrics["is_consistent"] is True
+
+
+def test_ahp_validation_guards():
+    solver = AHPSolver()
+    with pytest.raises(ValueError, match="cannot be empty"):
+        solver.derive_weights(pd.DataFrame())
+    with pytest.raises(ValueError, match="square matrix"):
+        solver.derive_weights(pd.DataFrame({"a": [1, 2]}))
+    with pytest.raises(ValueError, match="at least 2 criteria"):
+        solver.derive_weights(np.ones((1, 1)))
+    with pytest.raises(ValueError, match="square 2D"):
+        solver.derive_weights(np.ones((2, 3)))
+    with pytest.raises(ValueError, match="strictly positive"):
+        solver.derive_weights(np.array([[1.0, -2.0], [-0.5, 1.0]]))
+    with pytest.raises(ValueError, match="use FuzzyAHPSolver"):
+        solver.derive_weights(pd.DataFrame({"criterion_i": ["A"], "criterion_j": ["B"], "l": [1], "m": [2], "u": [3]}))
+    with pytest.raises(ValueError, match="criteria_names length"):
+        solver.derive_weights(np.ones((3, 3)), ["A", "B"])
+
+
+def test_ahp_aggregate_expert_matrices_is_reciprocal_geometric_mean():
+    first = np.array([[1.0, 2.0, 4.0], [0.5, 1.0, 1.0], [0.25, 1.0, 1.0]])
+    second = np.array([[1.0, 8.0, 1.0], [0.125, 1.0, 1.0], [1.0, 1.0, 1.0]])
+    combined = AHPSolver.aggregate_expert_matrices([first, second])
+    expected = np.array([[1.0, 4.0, 2.0], [0.25, 1.0, 1.0], [0.5, 1.0, 1.0]])
+    np.testing.assert_allclose(combined, expected, atol=1e-12)
+    with pytest.raises(ValueError, match="At least one"):
+        AHPSolver.aggregate_expert_matrices([])
 
 
 # =========================================================================== #
-# 6. AHP Normalization Options ("sum" vs "minmax") & Warning Note
+# 6. AHP and Fuzzy AHP Only Weight Criteria
 # =========================================================================== #
 
-def test_ahp_reproduces_methods_tex_sum_normalization():
-    """Verify exact reproduction of Methods.tex Section 4.4 Part B AHP alternative scoring with sum-normalization."""
-    # Weights from Methods.tex Section 4.4 Part A
-    ahp_w = {PRICE: 0.6038, STORAGE: 0.1365, CAMERA: 0.1958, LOOKS: 0.0646}
-    
-    with pytest.warns(UserWarning, match="AHP Alternative Normalization Note"):
-        res = AHPSolver().solve(ahp_w, PHONES_3, criteria_types=PHONE_TYPES, normalization="sum")
-    
-    scores = res.set_index("ID")["AHP_Score"]
-    ranks = res.set_index("ID")["AHP_Rank"]
-    
-    # Expected from Methods.tex Table:
-    # Mobile 1: 0.3221 (Rank 3)
-    # Mobile 2: 0.3386 (Rank 2)
-    # Mobile 3: 0.3400 (Rank 1)
-    assert scores["Mobile 3"] == pytest.approx(0.3400, abs=1e-3)
-    assert scores["Mobile 2"] == pytest.approx(0.3386, abs=1e-3)
-    assert scores["Mobile 1"] == pytest.approx(0.3221, abs=1e-3)
-    
-    assert ranks["Mobile 3"] == 1
-    assert ranks["Mobile 2"] == 2
-    assert ranks["Mobile 1"] == 3
+@pytest.mark.parametrize("solver_cls", [AHPSolver, FuzzyAHPSolver])
+def test_ahp_modules_do_not_rank_alternatives(solver_cls):
+    assert not hasattr(solver_cls, "solve")
 
 
-def test_ahp_normalization_warning_always_triggered():
-    """The methodological design note must always be triggered for both minmax and sum."""
-    with pytest.warns(UserWarning, match="AHP Alternative Normalization Note"):
-        AHPSolver().solve(EQUAL_W_4, PHONES_3, normalization="minmax")
-        
-    with pytest.warns(UserWarning, match="AHP Alternative Normalization Note"):
-        AHPSolver().solve(EQUAL_W_4, PHONES_3, normalization="sum")
+def test_ahp_modules_do_not_use_minmax_normalization():
+    for module in (ahp, fuzzy_ahp):
+        assert not hasattr(module, "Normalizer")
+        assert not hasattr(module, "AHP_NORMALIZATION_WARNING")
 
 
-def test_ahp_unknown_normalization_raises():
-    with pytest.raises(ValueError, match="Unknown normalization"):
-        AHPSolver().solve(EQUAL_W_4, PHONES_3, normalization="invalid_mode")
+def test_ahp_has_no_alternative_derivation_method():
+    with pytest.raises(TypeError):
+        AHPSolver().derive_weights(CLASSIC_3X3, method="geometric_mean")
 
 
 # =========================================================================== #
@@ -405,24 +458,18 @@ def test_fuzzy_ahp_solver_isolated_module():
         {"criterion_i": "Camera", "criterion_j": "Looks", "l": 2.0, "m": 3.0, "u": 4.0},
     ]
     pairwise_df = pd.DataFrame(pairwise_data)
-    
+
     solver = FuzzyAHPSolver()
     weights = solver.derive_weights(pairwise_df)
     assert weights["Price"] == pytest.approx(0.598, abs=3e-3)
     assert sum(weights.values()) == pytest.approx(1.0, abs=1e-9)
-    
+
     # Fuzzy non-defuzzified weights
     fuzzy_w = solver.derive_fuzzy_weights(pairwise_df)
     assert len(fuzzy_w) == 4
     for k, (wl, wm, wu) in fuzzy_w.items():
         assert wl <= wm <= wu
         assert wl > 0
-        
-    # Solve alternative ranking using fuzzy weights
-    res_fuzzy = solver.solve(fuzzy_w, PHONES_3, criteria_types=PHONE_TYPES, normalization="sum")
-    assert "Fuzzy_AHP_Score" in res_fuzzy.columns
-    assert "Fuzzy_AHP_Rank" in res_fuzzy.columns
-    assert list(res_fuzzy["Fuzzy_AHP_Rank"]) == [1, 2, 3]
 
 
 def test_fuzzy_ahp_compute_consistency_methods():
@@ -433,11 +480,11 @@ def test_fuzzy_ahp_compute_consistency_methods():
     ]
     df = pd.DataFrame(pairwise_data)
     solver = FuzzyAHPSolver()
-    
+
     c_graded = solver.compute_consistency(df, defuzz_method="graded_mean")
     c_tri = solver.compute_consistency(df, defuzz_method="triangular_mean")
     c_modal = solver.compute_consistency(df, defuzz_method="modal")
-    
+
     assert c_graded["is_consistent"] is True
     assert c_tri["is_consistent"] is True
     assert c_modal["is_consistent"] is True
@@ -450,44 +497,49 @@ def test_fuzzy_ahp_compute_consistency_methods():
 def test_ahp_generator_saaty_scale_1_to_9():
     """Verify that AHPGenerator._to_tfn supports the full Saaty 1-9 scale without truncation at 6."""
     gen = AHPGenerator()
-    
+
     # Check values 7, 8, 9
     tfn_7 = gen._to_tfn(7.0)
     assert tfn_7 == (6.0, 7.0, 8.0)
-    
+
     tfn_8 = gen._to_tfn(8.0)
     assert tfn_8 == (7.0, 8.0, 9.0)
-    
+
     tfn_9 = gen._to_tfn(9.0)
     assert tfn_9 == (8.0, 9.0, 9.0)
-    
+
     # Check reciprocals 1/9, 1/8, 1/7
     inv_9 = gen._to_tfn(1.0 / 9.0)
     assert inv_9 == (1.0 / 9.0, 1.0 / 9.0, 1.0 / 8.0)
-    
+
     inv_7 = gen._to_tfn(1.0 / 7.0)
     assert inv_7 == (1.0 / 8.0, 1.0 / 7.0, 1.0 / 6.0)
 
 
 # =========================================================================== #
-# 9. MCDMSolverEngine Integration with Crisp AHP and Fuzzy AHP
+# 9. MCDMSolverEngine Ranks with TOPSIS and VIKOR Only
 # =========================================================================== #
 
-def test_solver_engine_supports_crisp_and_fuzzy_ahp():
-    engine = MCDMSolverEngine()
-    methods = ["AHP", "FUZZY_AHP", "TOPSIS"]
-    res = engine.run_analysis(
+@pytest.mark.parametrize("method", ["AHP", "FUZZY_AHP"])
+def test_solver_engine_rejects_ahp_as_ranking_method(method):
+    with pytest.raises(ValueError, match="Unknown methods"):
+        MCDMSolverEngine().run_analysis(
+            entity_type="supplier",
+            scores_df=PHONES_3,
+            weight_scheme_names=["custom_w"],
+            methods=[method, "TOPSIS"],
+            custom_weights={"custom_w": EQUAL_W_4},
+        )
+
+
+def test_solver_engine_ranking_methods_use_custom_weights():
+    res = MCDMSolverEngine().run_analysis(
         entity_type="supplier",
         scores_df=PHONES_3,
         weight_scheme_names=["custom_w"],
-        methods=methods,
+        methods=["TOPSIS", "VIKOR"],
         custom_weights={"custom_w": EQUAL_W_4},
-        ahp_normalization="sum",
     )
-    
-    assert "AHP_custom_w_Score" in res.columns
-    assert "AHP_custom_w_Rank" in res.columns
-    assert "Fuzzy_AHP_custom_w_Score" in res.columns
-    assert "Fuzzy_AHP_custom_w_Rank" in res.columns
-    assert "TOPSIS_custom_w_Score" in res.columns
-
+    assert "TOPSIS_custom_w_Rank" in res.columns
+    assert "VIKOR_custom_w_Rank" in res.columns
+    assert not any("AHP" in col for col in res.columns)

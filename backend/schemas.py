@@ -98,24 +98,25 @@ class WeightsResponse(BaseModel):
     criteria: list[str]
     weights: dict[str, float]
     fuzzy_weights: dict[str, list[float]] | None = None
+    crisp_weights: dict[str, float] | None = Field(
+        None, description="Crisp AHP weights shown next to the final fuzzy weights (FUZZY_AHP from a crisp matrix)"
+    )
+    criteria_ranks: dict[str, int] | None = Field(None, description="Criteria ranked by final weight (FUZZY_AHP)")
     consistency: ConsistencyMetrics | None = None
 
 
 # --------------------------------------------------------------------------- #
-# 2. Solve Endpoint Schemas (TOPSIS, Fuzzy TOPSIS, VIKOR, AHP, FAHP)
+# 2. Solve Endpoint Schemas (TOPSIS, Fuzzy TOPSIS, VIKOR)
 # --------------------------------------------------------------------------- #
 
 class SolveRequest(BaseModel):
-    method: Literal["TOPSIS", "FUZZY_TOPSIS", "VIKOR", "AHP", "FUZZY_AHP"]
+    method: Literal["TOPSIS", "FUZZY_TOPSIS", "VIKOR"]
     criteria: list[CriterionDef] = Field(..., min_length=1)
     weights: dict[str, float | list[float]] = Field(
         ..., description="Weights mapping criterion name to float or TFN [l, m, u]"
     )
     alternatives: list[AlternativeDef] = Field(..., min_length=1)
     vikor_v: float = Field(0.5, ge=0.0, le=1.0, description="VIKOR compromise parameter v in [0, 1]")
-    ahp_normalization: Literal["minmax", "sum"] = Field(
-        "minmax", description="AHP alternative normalization: 'minmax' (utility scaling) or 'sum' (Saaty column-sum)"
-    )
 
     @model_validator(mode="after")
     def validate_criteria_and_weights(self) -> SolveRequest:
@@ -142,7 +143,6 @@ class SolveResponse(BaseModel):
     method: str
     rankings: list[RankedAlternative]
     intermediates: dict[str, Any] = Field(default_factory=dict)
-    warning_note: str | None = None
 
 
 # --------------------------------------------------------------------------- #
@@ -205,14 +205,13 @@ class DEMATELResponse(BaseModel):
 # --------------------------------------------------------------------------- #
 
 class CompareRequest(BaseModel):
-    methods: list[Literal["AHP", "FUZZY_AHP", "TOPSIS", "FUZZY_TOPSIS", "VIKOR"]] = Field(
-        default=["AHP", "TOPSIS", "VIKOR"], min_length=1
+    methods: list[Literal["TOPSIS", "FUZZY_TOPSIS", "VIKOR"]] = Field(
+        default=["TOPSIS", "VIKOR"], min_length=1
     )
     criteria: list[CriterionDef] = Field(..., min_length=1)
     weights: dict[str, float | list[float]] = Field(...)
     alternatives: list[AlternativeDef] = Field(..., min_length=1)
     vikor_v: float = Field(0.5, ge=0.0, le=1.0)
-    ahp_normalization: Literal["minmax", "sum"] = "minmax"
 
 
 class MethodRankingSummary(BaseModel):

@@ -2,18 +2,31 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
+import warnings
 
 import numpy as np
 import pandas as pd
 
-from .ahp import AHPSolver
+from .ahp import CR_THRESHOLD, AHPResult, AHPSolver
 from .dematel import DEMATELResult, DEMATELSolver
-from .fuzzy_ahp import FuzzyAHPSolver
+from .fuzzy_ahp import FuzzyAHPResult, FuzzyAHPSolver
 from .fuzzy_topsis import FuzzyTOPSISSolver
 from .topsis import TOPSISSolver
 from .vikor import VIKORSolver
 from .weight_manager import WeightSchemeManager
+
+
+@dataclass(frozen=True)
+class PipelineResult:
+    """Outputs of AHP -> Fuzzy AHP -> TOPSIS and VIKOR on one pairwise matrix."""
+
+    ahp: AHPResult
+    fuzzy_ahp: FuzzyAHPResult
+    final_weights: dict[str, float]
+    topsis: pd.DataFrame
+    vikor: pd.DataFrame
 
 
 class MCDMSolverEngine:
@@ -73,6 +86,54 @@ class MCDMSolverEngine:
 
         return result
 
+    def run_pipeline(
+        self,
+        pairwise_input: np.ndarray | pd.DataFrame,
+        scores_df: pd.DataFrame,
+        criteria_names: Sequence[str] | None = None,
+        *,
+        criteria_types: dict[str, str] | None = None,
+        v: float = 0.5,
+        fuzzy_spread: float = 1.0,
+    ) -> PipelineResult:
+        """
+        Run the weighting and ranking pipeline in order:
+        AHP (eigenvector weights + consistency check) -> Fuzzy AHP (uncertainty-adjusted weights)
+        -> TOPSIS and VIKOR (rank alternatives using the final weights).
+
+        Args:
+            pairwise_input: Crisp pairwise matrix accepted by AHPSolver.analyze.
+            scores_df: DataFrame with ID column and criterion score columns.
+            criteria_names: Optional criteria names when passing a raw 2D numpy array.
+            criteria_types: Optional {criterion: "benefit" | "cost"} override, used by TOPSIS only;
+                VIKOR reads directions from CriteriaConfig.
+            v: VIKOR v parameter (0.0-1.0, default 0.5).
+            fuzzy_spread: Half-width of the fuzzy judgments on the Saaty scale (default 1.0).
+
+        Returns:
+            PipelineResult. A matrix with CR > 0.10 raises a UserWarning and is flagged through
+            ahp.is_consistent = False; the pipeline still completes.
+        """
+        ahp_result = self.ahp_solver.analyze(pairwise_input, criteria_names)
+        if not ahp_result.is_consistent:
+            warnings.warn(
+                f"Pairwise matrix is inconsistent: CR = {ahp_result.cr:.4f} > {CR_THRESHOLD:.2f}. "
+                "Re-evaluation of the judgments is recommended.",
+                UserWarning,
+                stacklevel=2,
+            )
+
+        fuzzy_result = self.fuzzy_ahp_solver.analyze(ahp_result, spread=fuzzy_spread)
+        final_weights = fuzzy_result.weights
+
+        return PipelineResult(
+            ahp=ahp_result,
+            fuzzy_ahp=fuzzy_result,
+            final_weights=final_weights,
+            topsis=self.topsis_solver.solve(final_weights, scores_df, criteria_types=criteria_types),
+            vikor=self.vikor_solver.solve(final_weights, scores_df, v=v),
+        )
+
     def run_analysis(
         self,
         entity_type: str,
@@ -81,7 +142,6 @@ class MCDMSolverEngine:
         methods: list[str],
         v: float = 0.5,
         custom_weights: Mapping[str, Mapping[str, Any]] | None = None,
-        ahp_normalization: str = "minmax",
     ) -> pd.DataFrame:
         """
         Run complete MCDM analysis across one or more weight schemes and methods.
@@ -90,12 +150,11 @@ class MCDMSolverEngine:
             entity_type: "supplier" or "buyer"
             scores_df: DataFrame with ID column and criterion score columns
             weight_scheme_names: list of weight scheme names to apply
-            methods: list of method names: "AHP", "FUZZY_AHP", "TOPSIS", "FUZZY_TOPSIS", "VIKOR"
+            methods: list of ranking method names: "TOPSIS", "FUZZY_TOPSIS", "VIKOR"
             v: VIKOR v parameter (0.0–1.0, default 0.5)
-            custom_weights: optional mapping {scheme_name: weight_dict} (e.g., DEMATEL-derived
-                or fuzzy weights) that can be used directly without disk lookup
-            ahp_normalization: "minmax" (rescales into [0, 1]) or "sum" (Saaty priority normalization)
-        
+            custom_weights: optional mapping {scheme_name: weight_dict} (e.g., AHP, Fuzzy AHP or
+                DEMATEL-derived weights) that can be used directly without disk lookup
+
         Returns:
             Merged DataFrame with columns: [ID, {METHOD}_{SCHEME}_Score, {METHOD}_{SCHEME}_Rank, ...]
         """
@@ -104,7 +163,7 @@ class MCDMSolverEngine:
         if not methods:
             raise ValueError("At least one method must be selected.")
         
-        valid_methods = {"AHP", "FUZZY_AHP", "Fuzzy_AHP", "TOPSIS", "FUZZY_TOPSIS", "Fuzzy_TOPSIS", "VIKOR"}
+        valid_methods = {"TOPSIS", "FUZZY_TOPSIS", "Fuzzy_TOPSIS", "VIKOR"}
         invalid_methods = set(methods) - valid_methods
         if invalid_methods:
             raise ValueError(f"Unknown methods: {invalid_methods}")
@@ -123,20 +182,6 @@ class MCDMSolverEngine:
             safe_scheme_name = scheme_name.replace(" ", "_").replace("-", "_")[:20].lower()
             
             # Run requested methods
-            if "AHP" in normalized_methods:
-                ahp_result = self.ahp_solver.solve(
-                    weight_vector, scores_df, normalization=ahp_normalization
-                )
-                merged_results[f"AHP_{safe_scheme_name}_Score"] = ahp_result["AHP_Score"]
-                merged_results[f"AHP_{safe_scheme_name}_Rank"] = ahp_result["AHP_Rank"]
-
-            if "FUZZY_AHP" in normalized_methods:
-                fahp_result = self.fuzzy_ahp_solver.solve(
-                    weight_vector, scores_df, normalization=ahp_normalization
-                )
-                merged_results[f"Fuzzy_AHP_{safe_scheme_name}_Score"] = fahp_result["Fuzzy_AHP_Score"]
-                merged_results[f"Fuzzy_AHP_{safe_scheme_name}_Rank"] = fahp_result["Fuzzy_AHP_Rank"]
-            
             if "TOPSIS" in normalized_methods:
                 topsis_result = self.topsis_solver.solve(weight_vector, scores_df)
                 merged_results[f"TOPSIS_{safe_scheme_name}_Score"] = topsis_result["TOPSIS_Score"]

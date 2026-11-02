@@ -1,53 +1,102 @@
-"""Fuzzy AHP (FAHP) MCDM solver using Buckley's Geometric Mean method."""
+"""Fuzzy AHP (FAHP) criteria weighting using Buckley's Geometric Mean method.
+
+Runs after crisp AHP: the same pairwise matrix is fuzzified into triangular fuzzy numbers to
+account for uncertainty in the judgments, and the fuzzy weights are defuzzified (centroid) and
+normalized into the final criteria weights. Alternatives are ranked downstream by TOPSIS and VIKOR.
+"""
 
 from __future__ import annotations
 
-import warnings
-from typing import Any, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Sequence
 
 import numpy as np
 import pandas as pd
 
-from .criteria import CriteriaConfig
-from .normalizer import Normalizer
+from .ahp import CR_THRESHOLD, SAATY_RI_TABLE, AHPResult
 
 _EPS = 1e-12
 
-SAATY_RI_TABLE: dict[int, float] = {
-    1: 0.00,
-    2: 0.00,
-    3: 0.58,
-    4: 0.90,
-    5: 1.12,
-    6: 1.24,
-    7: 1.32,
-    8: 1.41,
-    9: 1.45,
-    10: 1.49,
-}
-
-AHP_NORMALIZATION_WARNING = (
-    "AHP Alternative Normalization Note: In classical Saaty AHP, alternative scores under each "
-    "criterion are normalized by dividing by the column sum for benefit criteria (p_ij = x_ij / sum_k(x_kj)), "
-    "or by using reciprocal transformation for cost criteria (p_ij = (1/x_ij) / sum_k(1/x_kj)), guaranteeing that "
-    "alternative priorities sum to 1. In contrast, min-max normalization scales criteria into [0, 1] relative to "
-    "the observed sample extremes ((x - x_min) / (x_max - x_min)). These two normalization options can produce "
-    "different ranking behaviors and sensitivity to alternative introduction/removal. More theoretical and empirical "
-    "study is needed to evaluate the robustness and rank-reversal implications of this methodological design choice."
-)
-
-# The normalization note is raised once per run, and only for min-max normalization
-_normalization_note_shown = False
+SAATY_MAX = 9.0
 
 
-def _get_criterion_type(criterion_name: str, criteria_types: dict[str, str] | None = None) -> str:
-    if criteria_types and criterion_name in criteria_types:
-        return str(criteria_types[criterion_name]).strip().lower()
-    all_criteria = {
-        **CriteriaConfig.get_all_criteria("supplier"),
-        **CriteriaConfig.get_all_criteria("buyer"),
-    }
-    return str(all_criteria.get(criterion_name, {}).get("type", "benefit")).strip().lower()
+def fuzzify_judgment(value: float, spread: float = 1.0) -> tuple[float, float, float]:
+    """
+    Fuzzify a Saaty judgment into a triangular fuzzy number (l, m, u).
+
+    - k >= 1 + spread: (k - spread, k, k + spread), with u limited to 9.
+    - k = 1 (equal importance): (1 / (1 + spread), 1, 1 + spread), which is its own reciprocal.
+    - 1 < k < 1 + spread: l moves linearly from 1 / (1 + spread) up to 1.
+    - k < 1 (a reciprocal judgment): (1/u, 1/m, 1/l) of the fuzzified 1/k.
+
+    A spread of 0 returns the crisp judgment (k, k, k).
+    """
+    val = float(value)
+    if not np.isfinite(val) or val <= 0:
+        raise ValueError(f"Pairwise judgment must be finite and > 0 (got {value}).")
+    if not np.isfinite(spread) or spread < 0:
+        raise ValueError(f"Fuzzification spread must be finite and >= 0 (got {spread}).")
+    if spread == 0:
+        return (val, val, val)
+    if val < 1.0:
+        l, m, u = fuzzify_judgment(1.0 / val, spread)
+        return (1.0 / u, 1.0 / m, 1.0 / l)
+
+    equal_lower = 1.0 / (1.0 + spread)
+    if val < 1.0 + spread:
+        lower = equal_lower + (1.0 - equal_lower) * (val - 1.0) / spread
+    else:
+        lower = val - spread
+    upper = max(val, min(SAATY_MAX, val + spread))
+    return (lower, val, upper)
+
+
+def fuzzify_matrix(
+    matrix: np.ndarray,
+    criteria_names: Sequence[str],
+    spread: float = 1.0,
+) -> pd.DataFrame:
+    """
+    Fuzzify a crisp pairwise matrix into long-format TFN rows (one row per pair, i < j).
+
+    Reciprocals (1/u, 1/m, 1/l) for the lower triangle follow from these rows in Buckley's method.
+    """
+    mat = np.asarray(matrix, dtype=float)
+    if mat.ndim != 2 or mat.shape[0] != mat.shape[1]:
+        raise ValueError(f"Pairwise matrix must be square 2D, got shape {mat.shape}.")
+    n = mat.shape[0]
+    if len(criteria_names) != n:
+        raise ValueError(f"criteria_names length ({len(criteria_names)}) must match matrix dimension ({n}).")
+
+    rows = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            l, m, u = fuzzify_judgment(mat[i, j], spread)
+            rows.append({"criterion_i": criteria_names[i], "criterion_j": criteria_names[j], "l": l, "m": m, "u": u})
+    return pd.DataFrame(rows)
+
+
+def _tfn_columns(pairwise_df: pd.DataFrame) -> tuple[str, str, str]:
+    """Return the (l, m, u) column names, or raise when the frame has no fuzzy judgments."""
+    l_col = "l" if "l" in pairwise_df.columns else "lower"
+    m_col = "m" if "m" in pairwise_df.columns else "middle"
+    u_col = "u" if "u" in pairwise_df.columns else "upper"
+    if not all(col in pairwise_df.columns for col in (l_col, m_col, u_col)):
+        raise ValueError("pairwise_df must contain TFN columns (l, m, u); fuzzify crisp judgments with fuzzify_matrix.")
+    return l_col, m_col, u_col
+
+
+@dataclass(frozen=True)
+class FuzzyAHPResult:
+    """Uncertainty-adjusted criteria weights, reported next to the crisp AHP weights."""
+
+    criteria_names: list[str]
+    fuzzy_pairwise: pd.DataFrame
+    fuzzy_weights: dict[str, tuple[float, float, float]]
+    weights: dict[str, float]
+    criteria_ranks: dict[str, int]
+    ahp_weights: dict[str, float]
+    comparison_df: pd.DataFrame
 
 
 class FuzzyAHPSolver:
@@ -56,148 +105,48 @@ class FuzzyAHPSolver:
     def __init__(self) -> None:
         """Initialize Fuzzy AHP solver."""
 
-    def solve(
-        self,
-        weight_vector: Mapping[str, float | Sequence[float]],
-        scores_df: pd.DataFrame,
-        criteria_types: dict[str, str] | None = None,
-        normalization: str = "minmax",
-    ) -> pd.DataFrame:
+    def analyze(self, ahp_result: AHPResult, spread: float = 1.0) -> FuzzyAHPResult:
         """
-        Solve alternative ranking using Fuzzy AHP weighted aggregation.
+        Fuzzify the matrix of a crisp AHP run and derive the final criteria weights.
 
         Args:
-            weight_vector: dict mapping criterion names to normalized crisp weights or
-                triangular fuzzy numbers (l, m, u).
-            scores_df: DataFrame with 'ID' column and criterion score columns.
-            criteria_types: optional dict mapping criterion names to "benefit" or "cost".
-            normalization: "minmax" (rescales into [0, 1]) or "sum" (Saaty priority normalization).
+            ahp_result: Output of AHPSolver.analyze; its stored matrix is the one fuzzified.
+            spread: Half-width of the fuzzy judgments on the Saaty scale (default 1.0).
 
         Returns:
-            DataFrame with columns: [ID, Fuzzy_AHP_Score, Fuzzy_AHP_Rank]
+            FuzzyAHPResult with TFN weights, final (defuzzified, normalized) weights, the criteria
+            ranked by final weight, and comparison_df showing the shift from the crisp AHP weights.
         """
-        if "ID" not in scores_df.columns:
-            raise ValueError("scores_df must contain an 'ID' column.")
-        if scores_df.empty:
-            raise ValueError("scores_df must contain at least one alternative.")
-        if not weight_vector:
-            raise ValueError("weight_vector cannot be empty.")
+        crits = list(ahp_result.criteria_names)
+        fuzzy_pairwise = fuzzify_matrix(ahp_result.pairwise_matrix, crits, spread)
+        fuzzy_weights = self.derive_fuzzy_weights(fuzzy_pairwise)
+        final_weights = self.derive_weights(fuzzy_pairwise)
 
-        norm_mode = normalization.lower().strip()
-        if norm_mode not in ("minmax", "sum"):
-            raise ValueError(f"Unknown normalization mode '{normalization}'. Supported options: 'minmax', 'sum'.")
-
-        # Methodological design note for the non-classical min-max option, once per run
-        global _normalization_note_shown
-        if norm_mode == "minmax" and not _normalization_note_shown:
-            warnings.warn(AHP_NORMALIZATION_WARNING, UserWarning, stacklevel=2)
-            _normalization_note_shown = True
-
-        # Select criteria present in scores_df
-        criteria_names = [k for k in weight_vector if k in scores_df.columns]
-        if not criteria_names:
-            raise ValueError("None of the weighted criteria exist in scores_df.")
-
-        ignored = [k for k in weight_vector if k not in scores_df.columns]
-        if ignored:
-            warnings.warn(f"Weighted criteria not found in scores_df and ignored: {ignored}", UserWarning, stacklevel=2)
-
-        # Parse weights: can be scalar float or TFN (l, m, u)
-        is_fuzzy_weights = False
-        parsed_weights: list[float | tuple[float, float, float]] = []
-        for crit in criteria_names:
-            val = weight_vector[crit]
-            if isinstance(val, (tuple, list, np.ndarray)) and len(val) == 3:
-                is_fuzzy_weights = True
-                l_w, m_w, u_w = float(val[0]), float(val[1]), float(val[2])
-                if not (np.isfinite(l_w) and np.isfinite(m_w) and np.isfinite(u_w)):
-                    raise ValueError(f"Fuzzy weight for '{crit}' must be finite.")
-                if l_w < 0 or m_w < 0 or u_w < 0:
-                    raise ValueError(f"Fuzzy weight for '{crit}' must be non-negative.")
-                parsed_weights.append((l_w, m_w, u_w))
-            else:
-                w_scalar = float(val)
-                if not np.isfinite(w_scalar) or w_scalar < 0:
-                    raise ValueError(f"Weight for '{crit}' must be finite and >= 0 (got {w_scalar}).")
-                parsed_weights.append(w_scalar)
-
-        raw_data = scores_df[criteria_names].to_numpy(dtype=float)
-        if not np.isfinite(raw_data).all():
-            raise ValueError("scores_df contains NaN or infinite values.")
-
-        # Normalize score columns according to selected mode
-        if norm_mode == "minmax":
-            normalized_scores_df = Normalizer.minmax_normalize(
-                scores_df, CriteriaConfig, criteria_types=criteria_types
-            )
-            norm_matrix = normalized_scores_df[criteria_names].to_numpy(dtype=float)
-        else:
-            # Classical Saaty sum-normalization
-            norm_matrix = np.zeros_like(raw_data, dtype=float)
-            for j, crit in enumerate(criteria_names):
-                c_type = _get_criterion_type(crit, criteria_types)
-
-                col = raw_data[:, j]
-                if c_type == "cost":
-                    if (col <= 0).any():
-                        raise ValueError(
-                            f"Cost criterion '{crit}' requires strictly positive values for Saaty reciprocal normalization."
-                        )
-                    inv_col = 1.0 / col
-                    s_sum = float(np.sum(inv_col))
-                    if s_sum <= _EPS:
-                        raise ValueError(f"Sum of reciprocals for cost criterion '{crit}' must be strictly positive.")
-                    norm_matrix[:, j] = inv_col / s_sum
-                else:
-                    if (col < 0).any():
-                        raise ValueError(
-                            f"Benefit criterion '{crit}' requires non-negative values for Saaty sum normalization."
-                        )
-                    s_sum = float(np.sum(col))
-                    if s_sum <= _EPS:
-                        raise ValueError(f"Sum of values for benefit criterion '{crit}' must be strictly positive.")
-                    norm_matrix[:, j] = col / s_sum
-
-        if is_fuzzy_weights:
-            # Fuzzy weighting: S~_i = sum_j w~_j * r_ij
-            n_alt = len(scores_df)
-            s_l = np.zeros(n_alt, dtype=float)
-            s_m = np.zeros(n_alt, dtype=float)
-            s_u = np.zeros(n_alt, dtype=float)
-            centroid_sum = 0.0
-            for j in range(len(criteria_names)):
-                w_item = parsed_weights[j]
-                if isinstance(w_item, tuple):
-                    wl, wm, wu = w_item
-                else:
-                    wl = wm = wu = float(w_item)
-                r_col = norm_matrix[:, j]
-                s_l += wl * r_col
-                s_m += wm * r_col
-                s_u += wu * r_col
-                centroid_sum += (wl + wm + wu) / 3.0
-            if centroid_sum <= _EPS:
-                raise ValueError("Weights must have a positive sum.")
-            # Defuzzify using Center of Area (COA), divided by the sum of the weight centroids
-            # so scores are on the same scale as with crisp weights (l, m, u keep their shape)
-            fahp_scores = (s_l + s_m + s_u) / 3.0 / centroid_sum
-        else:
-            weights_arr = np.array(parsed_weights, dtype=float)
-            w_sum = float(np.sum(weights_arr))
-            if w_sum <= _EPS:
-                raise ValueError("Weights must have a positive sum.")
-            weights_arr = weights_arr / w_sum
-            fahp_scores = norm_matrix @ weights_arr
-
-        result = scores_df[["ID"]].copy()
-        result["Fuzzy_AHP_Score"] = fahp_scores
-        result["Fuzzy_AHP_Rank"] = (
-            pd.Series(np.round(fahp_scores, 12), index=result.index)
-            .rank(method="min", ascending=False)
-            .astype(int)
+        comparison_df = pd.DataFrame(
+            {
+                "Criterion": crits,
+                "AHP_Weight": [ahp_result.weights[c] for c in crits],
+                "Fuzzy_L": [fuzzy_weights[c][0] for c in crits],
+                "Fuzzy_M": [fuzzy_weights[c][1] for c in crits],
+                "Fuzzy_U": [fuzzy_weights[c][2] for c in crits],
+                "Fuzzy_Weight": [final_weights[c] for c in crits],
+            }
         )
+        comparison_df["Shift"] = comparison_df["Fuzzy_Weight"] - comparison_df["AHP_Weight"]
+        comparison_df["Rank"] = (
+            comparison_df["Fuzzy_Weight"].round(12).rank(method="min", ascending=False).astype(int)
+        )
+        comparison_df = comparison_df.sort_values("Rank", kind="stable").reset_index(drop=True)
 
-        return result.sort_values("Fuzzy_AHP_Rank", kind="stable")
+        return FuzzyAHPResult(
+            criteria_names=crits,
+            fuzzy_pairwise=fuzzy_pairwise,
+            fuzzy_weights=fuzzy_weights,
+            weights=final_weights,
+            criteria_ranks={r.Criterion: int(r.Rank) for r in comparison_df.itertuples()},
+            ahp_weights=dict(ahp_result.weights),
+            comparison_df=comparison_df,
+        )
 
     def derive_weights(self, pairwise_df: pd.DataFrame) -> dict[str, float]:
         """
@@ -205,8 +154,7 @@ class FuzzyAHPSolver:
 
         Args:
             pairwise_df: DataFrame containing a pairwise matrix in long format.
-                         Columns: criterion_i, criterion_j, lower/middle/upper (or l/m/u)
-                         or comparison_value for crisp judgments.
+                         Columns: criterion_i, criterion_j, lower/middle/upper (or l/m/u).
 
         Returns:
             dict mapping criterion name to normalized crisp weight.
@@ -247,12 +195,7 @@ class FuzzyAHPSolver:
         if "criterion_i" not in pairwise_df.columns or "criterion_j" not in pairwise_df.columns:
             raise ValueError("pairwise_df must contain 'criterion_i' and 'criterion_j' columns.")
 
-        l_col = "l" if "l" in pairwise_df.columns else "lower"
-        m_col = "m" if "m" in pairwise_df.columns else "middle"
-        u_col = "u" if "u" in pairwise_df.columns else "upper"
-        has_tfn = l_col in pairwise_df.columns and m_col in pairwise_df.columns and u_col in pairwise_df.columns
-        if not has_tfn and "comparison_value" not in pairwise_df.columns:
-            raise ValueError("pairwise_df must contain TFN columns (l, m, u) or 'comparison_value'.")
+        l_col, m_col, u_col = _tfn_columns(pairwise_df)
 
         crits = list(pd.concat([pairwise_df["criterion_i"], pairwise_df["criterion_j"]]).unique())
         n = len(crits)
@@ -268,11 +211,7 @@ class FuzzyAHPSolver:
 
         for _, row in pairwise_df.iterrows():
             i, j = c_idx[row["criterion_i"]], c_idx[row["criterion_j"]]
-            if has_tfn:
-                l_val, m_val, u_val = float(row[l_col]), float(row[m_col]), float(row[u_col])
-            else:
-                comp = float(row["comparison_value"])
-                l_val, m_val, u_val = comp, comp, comp
+            l_val, m_val, u_val = float(row[l_col]), float(row[m_col]), float(row[u_col])
 
             if not (np.isfinite(l_val) and np.isfinite(m_val) and np.isfinite(u_val)):
                 raise ValueError(
@@ -329,7 +268,7 @@ class FuzzyAHPSolver:
             - "modal": m (middle/crisp modal value)
 
         Args:
-            pairwise_df: DataFrame of pairwise comparisons.
+            pairwise_df: DataFrame of fuzzy pairwise comparisons.
             defuzz_method: "graded_mean", "triangular_mean", or "modal".
 
         Returns:
@@ -337,6 +276,8 @@ class FuzzyAHPSolver:
         """
         if pairwise_df is None or pairwise_df.empty:
             raise ValueError("pairwise_df cannot be empty.")
+
+        l_col, m_col, u_col = _tfn_columns(pairwise_df)
 
         crits = list(pd.concat([pairwise_df["criterion_i"], pairwise_df["criterion_j"]]).unique())
         n = len(crits)
@@ -354,27 +295,19 @@ class FuzzyAHPSolver:
         c_idx = {c: i for i, c in enumerate(crits)}
         mat = np.ones((n, n), dtype=float)
 
-        l_col = "l" if "l" in pairwise_df.columns else "lower"
-        m_col = "m" if "m" in pairwise_df.columns else "middle"
-        u_col = "u" if "u" in pairwise_df.columns else "upper"
-        has_tfn = l_col in pairwise_df.columns and m_col in pairwise_df.columns and u_col in pairwise_df.columns
-
         provided_pairs = set(zip(pairwise_df["criterion_i"], pairwise_df["criterion_j"]))
 
         for _, row in pairwise_df.iterrows():
             i, j = c_idx[row["criterion_i"]], c_idx[row["criterion_j"]]
-            if has_tfn:
-                l, m, u = float(row[l_col]), float(row[m_col]), float(row[u_col])
-                if defuzz_method == "graded_mean":
-                    crisp_val = (l + 4.0 * m + u) / 6.0
-                elif defuzz_method == "triangular_mean":
-                    crisp_val = (l + 2.0 * m + u) / 4.0
-                elif defuzz_method == "modal":
-                    crisp_val = m
-                else:
-                    raise ValueError(f"Unknown defuzz_method '{defuzz_method}'.")
+            l, m, u = float(row[l_col]), float(row[m_col]), float(row[u_col])
+            if defuzz_method == "graded_mean":
+                crisp_val = (l + 4.0 * m + u) / 6.0
+            elif defuzz_method == "triangular_mean":
+                crisp_val = (l + 2.0 * m + u) / 4.0
+            elif defuzz_method == "modal":
+                crisp_val = m
             else:
-                crisp_val = float(row["comparison_value"])
+                raise ValueError(f"Unknown defuzz_method '{defuzz_method}'.")
 
             mat[i, j] = crisp_val
             if i != j and (row["criterion_j"], row["criterion_i"]) not in provided_pairs:
@@ -392,5 +325,5 @@ class FuzzyAHPSolver:
             "CI": ci,
             "RI": ri,
             "CR": cr,
-            "is_consistent": bool(cr <= 0.10),
+            "is_consistent": bool(cr <= CR_THRESHOLD),
         }

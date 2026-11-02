@@ -72,14 +72,14 @@ def test_full_workflow() -> None:
     print(f"    ... (9 criteria total)\n")
     
     # ─────────────────────────────────────────────────
-    # Step 3: Run all 3 MCDM methods
+    # Step 3: Run the ranking methods
     # ─────────────────────────────────────────────────
-    print("[3] Running all 3 MCDM methods...")
+    print("[3] Running TOPSIS and VIKOR...")
     analysis_results = solver_engine.run_analysis(
         "supplier",
         dataset,
         ["Equal Weights"],
-        ["AHP", "TOPSIS", "VIKOR"],
+        ["TOPSIS", "VIKOR"],
         v=0.5,
     )
     print("✓ Analysis complete")
@@ -87,12 +87,12 @@ def test_full_workflow() -> None:
     print(f"  Result columns: {list(analysis_results.columns)}\n")
     
     # Show sample top 3 results
-    print("  Sample top 3 AHP results:")
-    ahp_cols = [col for col in analysis_results.columns if "AHP" in col and "Score" in col]
-    if ahp_cols:
-        top_3_ahp = analysis_results.nsmallest(3, "AHP_equal_weights_Rank")
-        for _, row in top_3_ahp.iterrows():
-            score_col = ahp_cols[0]
+    print("  Sample top 3 TOPSIS results:")
+    topsis_cols = [col for col in analysis_results.columns if "TOPSIS" in col and "Score" in col]
+    if topsis_cols:
+        top_3_topsis = analysis_results.nsmallest(3, "TOPSIS_equal_weights_Rank")
+        for _, row in top_3_topsis.iterrows():
+            score_col = topsis_cols[0]
             print(f"    {row['ID']}: {row[score_col]:.4f}")
     print()
     
@@ -103,7 +103,7 @@ def test_full_workflow() -> None:
     
     # Prepare results in expected format
     export_results = {}
-    for method in ["AHP", "TOPSIS", "VIKOR"]:
+    for method in ["TOPSIS", "VIKOR"]:
         method_cols = [col for col in analysis_results.columns if method in col]
         if method_cols:
             score_col = [c for c in method_cols if "Score" in c][0]

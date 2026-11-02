@@ -1,16 +1,8 @@
-"""Solver vs generator reference: AHPSolver.derive_weights on all 420 expert-year matrices.
+"""Solver vs generator reference: AHPSolver.analyze on all 420 expert-year matrices.
 
-The generator stores reference weights in AHP_Weights (principal eigenvector of the
-full crisp matrix stored in AHP_Pairwise, rounded to 4 decimals). The solver uses a
-different method for crisp input (comparison_value): geometric mean.
-So the solver is checked two ways:
-  1. Exactly, against an independent implementation of the same method (tol 1e-9).
-  2. Against the generator reference, within the gap the method difference explains.
-
-The fuzzy-mode checks were removed together with the AHP_Pairwise_Fuzzy sheet.
-
-Tolerances come from seed 42, 100 suppliers, 25 buyers, 2018-2023:
-  crisp gap: mean 0.0028, worst 0.0277   -> limits 0.005 / 0.035
+The generator stores reference values in AHP_Weights (principal eigenvector of the crisp
+matrix stored in AHP_Pairwise), rounded to 4 decimals. The solver uses the same method on
+the stored matrix, so the two must agree up to that rounding.
 """
 
 from __future__ import annotations
@@ -29,7 +21,7 @@ from app.core.ahp import AHPSolver
 from app.core.synthetic import PlatformDatasetGenerator
 
 EXACT_TOL = 1e-9
-CRISP_MEAN_LIMIT, CRISP_MAX_LIMIT = 0.005, 0.035
+TOL_4DP = 5e-5 + 1e-12
 
 
 @pytest.fixture(scope="module")
@@ -44,30 +36,27 @@ def results():
     rows = []
     for key, ref_sub in ref.groupby(["expert_id", "year"], sort=False):
         crit = list(ref_sub["criterion"])
-        idx = {c: i for i, c in enumerate(crit)}
-        n = len(crit)
-        w_ref = ref_sub["ahp_weight"].to_numpy(dtype=float)
-
         p_sub = pw_groups[key]
+        res = solver.analyze(p_sub)
+        w_ref = ref_sub["ahp_weight"].to_numpy(dtype=float)
+        w_solver = np.array([res.weights[c] for c in crit])
 
-        # Solver output
-        w_crisp = solver.derive_weights(p_sub)
-        w_crisp = np.array([w_crisp[c] for c in crit])
-
-        # Independent geometric mean on the crisp matrix
-        A = np.ones((n, n))
+        # Independent check of the eigenproblem on the stored matrix
+        idx = {c: i for i, c in enumerate(crit)}
+        A = np.full((len(crit), len(crit)), np.nan)
         for r in p_sub.itertuples():
-            i, j = idx[r.criterion_i], idx[r.criterion_j]
-            A[i, j] = r.comparison_value
-            A[j, i] = 1.0 / r.comparison_value
-        gm = np.prod(A, axis=1) ** (1.0 / n)
-        gm /= gm.sum()
+            A[idx[r.criterion_i], idx[r.criterion_j]] = r.comparison_value
 
+        first = ref_sub.iloc[0]
         rows.append({
             "key": key,
-            "crisp_vs_gm": float(np.abs(w_crisp - gm).max()),
-            "crisp_vs_ref": float(np.abs(w_crisp - w_ref).max()),
-            "crisp_sum": float(w_crisp.sum()),
+            "sum": float(w_solver.sum()),
+            "vs_ref": float(np.abs(w_solver - w_ref).max()),
+            "residual": float(np.abs(A @ w_solver - res.lambda_max * w_solver).max()),
+            "lambda_gap": abs(res.lambda_max - first["lambda_max"]),
+            "ci_gap": abs(res.ci - first["CI"]),
+            "cr_gap": abs(res.cr - first["CR"]),
+            "is_consistent": res.is_consistent,
         })
     return rows
 
@@ -77,18 +66,24 @@ def test_all_420_matrices_covered(results):
     assert len({r["key"] for r in results}) == 420
 
 
-def test_weights_valid(results):
+def test_weights_sum_to_one(results):
     for r in results:
-        assert abs(r["crisp_sum"] - 1.0) < 1e-9, r["key"]
+        assert abs(r["sum"] - 1.0) < EXACT_TOL, r["key"]
 
 
-def test_crisp_mode_matches_independent_geometric_mean(results):
-    worst = max(results, key=lambda r: r["crisp_vs_gm"])
-    assert worst["crisp_vs_gm"] < EXACT_TOL, worst
+def test_weights_solve_the_eigenproblem_of_the_stored_matrix(results):
+    worst = max(results, key=lambda r: r["residual"])
+    assert worst["residual"] < EXACT_TOL, worst
 
 
-def test_crisp_mode_close_to_generator_reference(results):
-    gaps = np.array([r["crisp_vs_ref"] for r in results])
-    worst = max(results, key=lambda r: r["crisp_vs_ref"])
-    assert gaps.mean() < CRISP_MEAN_LIMIT, gaps.mean()
-    assert gaps.max() < CRISP_MAX_LIMIT, worst
+def test_weights_match_generator_reference(results):
+    worst = max(results, key=lambda r: r["vs_ref"])
+    assert worst["vs_ref"] < TOL_4DP, worst
+
+
+def test_consistency_matches_generator_reference(results):
+    for r in results:
+        assert r["lambda_gap"] < TOL_4DP, r
+        assert r["ci_gap"] < TOL_4DP, r
+        assert r["cr_gap"] < TOL_4DP, r
+        assert r["is_consistent"], r

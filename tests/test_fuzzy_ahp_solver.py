@@ -1,8 +1,7 @@
-"""FuzzyAHPSolver (app/core/fuzzy_ahp.py) checked against the generated workbook.
+"""FuzzyAHPSolver (app/core/fuzzy_ahp.py) and the AHP -> Fuzzy AHP -> TOPSIS/VIKOR pipeline.
 
-Crisp mode runs on all 420 matrices of AHP_Pairwise (seed 42, 100 suppliers, 25 buyers,
-2018-2023). The TFN mode has no fuzzy sheet in the workbook any more, so it is checked
-on triangular fuzzy numbers built here from a stored crisp matrix.
+Matrices come from AHP_Pairwise of the generated workbook (seed 42, 100 suppliers, 25 buyers,
+2018-2023). The workbook has no fuzzy sheet: Fuzzy AHP fuzzifies those crisp judgments.
 """
 
 from __future__ import annotations
@@ -19,24 +18,14 @@ repo_root = Path(__file__).resolve().parent.parent
 if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
-from app.core import fuzzy_ahp
-from app.core.fuzzy_ahp import FuzzyAHPSolver
+from app.core.ahp import AHPSolver
+from app.core.fuzzy_ahp import FuzzyAHPSolver, fuzzify_judgment, fuzzify_matrix
+from app.core.solver_engine import MCDMSolverEngine
 from app.core.synthetic import PlatformDatasetGenerator
+from app.core.topsis import TOPSISSolver
+from app.core.vikor import VIKORSolver
 
 EXACT_TOL = 1e-9
-TOL_4DP = 5e-5 + 1e-12
-# Geometric mean vs principal eigenvector, seed 42: mean 0.0028, worst 0.0277
-REF_MEAN_LIMIT, REF_MAX_LIMIT = 0.005, 0.035
-
-
-@pytest.fixture(autouse=True)
-def fresh_run(monkeypatch):
-    """Each test starts as a new run: the min-max note has not been shown yet."""
-    monkeypatch.setattr(fuzzy_ahp, "_normalization_note_shown", False)
-
-
-def _note_count(record) -> int:
-    return sum("Normalization Note" in str(w.message) for w in record)
 
 
 @pytest.fixture(scope="module")
@@ -61,11 +50,6 @@ def matrices(sheets):
     return out
 
 
-def _geometric_mean(A: np.ndarray) -> np.ndarray:
-    gm = np.prod(A, axis=1) ** (1.0 / A.shape[0])
-    return gm / gm.sum()
-
-
 def _tfn_rows(A: np.ndarray, crit: list[str], half_width: float = 1.0) -> pd.DataFrame:
     """Upper-triangle TFNs around a crisp Saaty matrix: (k-w, k, k+w) clipped to 1..9."""
     rows = []
@@ -84,85 +68,60 @@ def _tfn_rows(A: np.ndarray, crit: list[str], half_width: float = 1.0) -> pd.Dat
     return pd.DataFrame(rows)
 
 
-# ── Crisp mode on the generated workbook ────────────────────────────────────
+# ── Fuzzification of a Saaty judgment ────────────────────────────────────────
 
-def test_all_420_matrices_complete(matrices):
-    assert len(matrices) == 420
-    for key, _, A, p_sub, _ in matrices:
-        assert len(p_sub) == 81, key
-        assert not np.isnan(A).any(), key
-
-
-def test_consistency_matches_stored_cr(matrices):
-    solver = FuzzyAHPSolver()
-    for key, _, _, p_sub, w_sub in matrices:
-        res = solver.compute_consistency(p_sub)
-        first = w_sub.iloc[0]
-        assert res["RI"] == first["RI"], key
-        assert res["lambda_max"] == pytest.approx(first["lambda_max"], abs=TOL_4DP), key
-        assert res["CI"] == pytest.approx(first["CI"], abs=TOL_4DP), key
-        assert res["CR"] == pytest.approx(first["CR"], abs=TOL_4DP), key
-        assert res["is_consistent"], key
+@pytest.mark.parametrize(
+    "k, expected",
+    [
+        (1.0, (0.5, 1.0, 2.0)),
+        (2.0, (1.0, 2.0, 3.0)),
+        (3.0, (2.0, 3.0, 4.0)),
+        (8.0, (7.0, 8.0, 9.0)),
+        (9.0, (8.0, 9.0, 9.0)),
+    ],
+)
+def test_fuzzify_saaty_judgments(k, expected):
+    assert fuzzify_judgment(k) == pytest.approx(expected)
 
 
-def test_crisp_weights_equal_geometric_mean_of_stored_matrix(matrices):
-    """The stored lower triangle is used as is (not replaced by 1/upper)."""
-    solver = FuzzyAHPSolver()
-    for key, crit, A, p_sub, _ in matrices:
-        w = solver.derive_weights(p_sub)
-        w = np.array([w[c] for c in crit])
-        assert abs(w.sum() - 1.0) < EXACT_TOL, key
-        np.testing.assert_allclose(w, _geometric_mean(A), atol=EXACT_TOL, rtol=0, err_msg=str(key))
+@pytest.mark.parametrize("k", [1.0, 1.4, 2.0, 2.5, 3.0, 5.0, 9.0])
+def test_fuzzified_reciprocal_is_one_over_u_m_l(k):
+    l, m, u = fuzzify_judgment(k)
+    assert fuzzify_judgment(1.0 / k) == pytest.approx((1.0 / u, 1.0 / m, 1.0 / l))
+    assert l <= m <= u
 
 
-def test_crisp_weights_close_to_eigenvector_reference(matrices):
-    solver = FuzzyAHPSolver()
-    gaps = []
-    for _, crit, _, p_sub, w_sub in matrices:
-        w = solver.derive_weights(p_sub)
-        gaps.append(np.abs(np.array([w[c] for c in crit]) - w_sub["ahp_weight"].to_numpy(float)).max())
-    gaps = np.array(gaps)
-    assert gaps.mean() < REF_MEAN_LIMIT, gaps.mean()
-    assert gaps.max() < REF_MAX_LIMIT, gaps.max()
+def test_fuzzify_is_continuous_between_equal_and_2():
+    """A combined judgment such as 1.01 stays close to the fuzzy number of 1."""
+    near = fuzzify_judgment(1.0 + 1e-9)
+    assert near == pytest.approx(fuzzify_judgment(1.0), abs=1e-6)
+    assert fuzzify_judgment(1.5) == pytest.approx((0.75, 1.5, 2.5))
+    assert fuzzify_judgment(2.0 - 1e-9) == pytest.approx(fuzzify_judgment(2.0), abs=1e-6)
 
 
-def test_crisp_input_gives_degenerate_fuzzy_weights(matrices):
-    _, crit, _, p_sub, _ = matrices[0]
-    fw = FuzzyAHPSolver().derive_fuzzy_weights(p_sub)
-    for c in crit:
-        l, m, u = fw[c]
-        assert l == pytest.approx(m, abs=EXACT_TOL) and m == pytest.approx(u, abs=EXACT_TOL), c
+def test_fuzzify_spread_zero_is_crisp():
+    assert fuzzify_judgment(3.0, spread=0.0) == (3.0, 3.0, 3.0)
 
 
-def test_all_ones_matrix_gives_equal_weights_and_zero_cr(matrices):
-    ones = [m for m in matrices if np.all(m[2] == 1.0)]
-    assert ones, "seed 42 contains all-ones matrices"
-    solver = FuzzyAHPSolver()
-    for key, crit, _, p_sub, _ in ones:
-        w = solver.derive_weights(p_sub)
-        np.testing.assert_allclose([w[c] for c in crit], 1.0 / len(crit), atol=EXACT_TOL, err_msg=str(key))
-        res = solver.compute_consistency(p_sub)
-        assert res["CI"] == 0.0 and res["CR"] == 0.0, key  # clipped, not -1.5e-16
+@pytest.mark.parametrize("value, spread", [(0.0, 1.0), (-1.0, 1.0), (np.nan, 1.0), (2.0, -1.0)])
+def test_fuzzify_rejects_invalid_input(value, spread):
+    with pytest.raises(ValueError):
+        fuzzify_judgment(value, spread)
 
 
-def test_cr_of_exactly_010_counts_as_consistent(monkeypatch):
-    """Saaty's rule is CR <= 0.10; RI is set so the classic 3x3 matrix lands exactly on 0.10."""
-    a, b, c = "A", "B", "C"
-    m3 = pd.DataFrame([(a, b, 3.0), (a, c, 5.0), (b, c, 3.0)],
-                      columns=["criterion_i", "criterion_j", "comparison_value"])
-    solver = FuzzyAHPSolver()
-    ci = solver.compute_consistency(m3)["CI"]
-    monkeypatch.setitem(fuzzy_ahp.SAATY_RI_TABLE, 3, ci * 10)
-    res = solver.compute_consistency(m3)
-    assert res["CR"] == 0.10
-    assert res["is_consistent"]
-
-    worse = m3.assign(comparison_value=[5.0, 9.0, 0.5])  # CR 0.1596 with the real RI
-    monkeypatch.setitem(fuzzy_ahp.SAATY_RI_TABLE, 3, 0.58)
-    assert not solver.compute_consistency(worse)["is_consistent"]
+def test_fuzzify_matrix_on_stored_matrices(matrices):
+    """Matches an independent fuzzification of each stored matrix, up to the 4-decimal reciprocals."""
+    for key, crit, A, _, _ in matrices[::30]:
+        got = fuzzify_matrix(A, crit)
+        expected = _tfn_rows(A, crit)
+        assert len(got) == 36, key
+        assert list(got["criterion_i"]) == list(expected["criterion_i"])
+        assert list(got["criterion_j"]) == list(expected["criterion_j"])
+        for col in ("l", "m", "u"):
+            np.testing.assert_allclose(got[col], expected[col], atol=1e-3, err_msg=str(key))
 
 
-# ── TFN mode, on fuzzy numbers built from a stored matrix ────────────────────
+# ── Fuzzy weights ────────────────────────────────────────────────────────────
 
 @pytest.fixture(scope="module")
 def tfn_case(matrices):
@@ -210,110 +169,109 @@ def test_invalid_tfn_ordering_rejected():
         FuzzyAHPSolver().derive_weights(bad)
 
 
-# ── Ranking on the generated supplier ratings ────────────────────────────────
+# ── Fuzzy AHP runs on the result of crisp AHP ────────────────────────────────
+
+def test_analyze_uses_the_same_matrix_as_ahp(matrices):
+    key, crit, A, _, _ = matrices[0]
+    ahp_result = AHPSolver().analyze(A, crit)
+    fuzzy = FuzzyAHPSolver().analyze(ahp_result)
+
+    expected = FuzzyAHPSolver().derive_weights(fuzzify_matrix(A, crit))
+    assert fuzzy.weights == expected, key
+    assert fuzzy.ahp_weights == ahp_result.weights
+    assert sum(fuzzy.weights.values()) == pytest.approx(1.0, abs=EXACT_TOL)
+
+
+def test_analyze_report_shows_crisp_fuzzy_shift_and_ranks(matrices):
+    _, crit, A, _, _ = max(matrices, key=lambda m: m[4]["CR"].iloc[0])
+    ahp_result = AHPSolver().analyze(A, crit)
+    fuzzy = FuzzyAHPSolver().analyze(ahp_result)
+    table = fuzzy.comparison_df
+
+    assert list(table.columns) == ["Criterion", "AHP_Weight", "Fuzzy_L", "Fuzzy_M", "Fuzzy_U", "Fuzzy_Weight", "Shift", "Rank"]
+    assert sorted(table["Criterion"]) == sorted(crit)
+    for row in table.itertuples(index=False):
+        assert row.AHP_Weight == ahp_result.weights[row.Criterion]
+        assert row.Fuzzy_Weight == fuzzy.weights[row.Criterion]
+        assert row.Shift == pytest.approx(row.Fuzzy_Weight - row.AHP_Weight, abs=EXACT_TOL)
+        assert row.Fuzzy_L <= row.Fuzzy_M <= row.Fuzzy_U
+        assert fuzzy.criteria_ranks[row.Criterion] == row.Rank
+    assert table["Fuzzy_Weight"].is_monotonic_decreasing
+    assert list(table["Rank"]) == list(range(1, len(crit) + 1))
+    assert table["Shift"].abs().max() > 1e-3  # the uncertainty adjustment is visible
+
+
+def test_analyze_does_not_depend_on_criterion_order(matrices):
+    _, crit, A, _, _ = matrices[3]
+    order = list(np.random.default_rng(7).permutation(len(crit)))
+    reordered = A[np.ix_(order, order)]
+    names = [crit[i] for i in order]
+    a = FuzzyAHPSolver().analyze(AHPSolver().analyze(A, crit)).weights
+    b = FuzzyAHPSolver().analyze(AHPSolver().analyze(reordered, names)).weights
+    for c in crit:
+        assert a[c] == pytest.approx(b[c], abs=1e-3), c  # stored reciprocals have 4 decimals
+
+
+def test_analyze_consistent_matrix_keeps_the_ranking():
+    """On a perfectly consistent matrix the fuzzy adjustment must not reorder the criteria."""
+    priorities = np.array([8.0, 4.0, 2.0, 1.0])
+    A = np.outer(priorities, 1.0 / priorities)
+    names = ["A", "B", "C", "D"]
+    ahp_result = AHPSolver().analyze(A, names)
+    fuzzy = FuzzyAHPSolver().analyze(ahp_result)
+    assert ahp_result.cr == pytest.approx(0.0, abs=1e-9)
+    assert [ahp_result.weights[c] for c in names] == pytest.approx(list(priorities / priorities.sum()), abs=1e-12)
+    assert fuzzy.criteria_ranks == {"A": 1, "B": 2, "C": 3, "D": 4}
+
+
+# ── Pipeline: AHP -> Fuzzy AHP -> TOPSIS and VIKOR ───────────────────────────
 
 @pytest.fixture(scope="module")
 def ranking_case(sheets, matrices):
     sr = sheets["Supplier_Ratings"]
     scores = sr[sr["year"] == 2023].pivot(index="entity_id", columns="criterion", values="raw_value")
     scores = scores.reset_index().rename(columns={"entity_id": "ID"})
-    p_sub = next(m[3] for m in matrices if m[0] == ("EXP-00001", 2023))
-    weights = FuzzyAHPSolver().derive_weights(p_sub)
-    return scores, weights
+    _, crit, A, _, _ = next(m for m in matrices if m[0] == ("EXP-00001", 2023))
+    return scores, crit, A
 
 
-def test_solve_sum_normalization_matches_manual(ranking_case):
-    scores, weights = ranking_case
+def test_pipeline_ranks_with_the_final_fuzzy_weights(ranking_case):
+    scores, crit, A = ranking_case
+    result = MCDMSolverEngine().run_pipeline(A, scores, crit, v=0.5)
+
+    assert result.ahp.weights == AHPSolver().analyze(A, crit).weights
+    assert result.final_weights == result.fuzzy_ahp.weights
+    pd.testing.assert_frame_equal(result.topsis, TOPSISSolver().solve(result.final_weights, scores))
+    pd.testing.assert_frame_equal(result.vikor, VIKORSolver().solve(result.final_weights, scores, v=0.5))
+    assert sorted(result.topsis["TOPSIS_Rank"])[0] == 1
+    assert sorted(result.vikor["VIKOR_Rank"])[0] == 1
+
+
+def test_pipeline_with_crisp_ahp_weights_would_differ(ranking_case):
+    """The fuzzy step really feeds the ranking: crisp AHP weights give different TOPSIS scores."""
+    scores, crit, A = ranking_case
+    result = MCDMSolverEngine().run_pipeline(A, scores, crit)
+    crisp = TOPSISSolver().solve(result.ahp.weights, scores)
+    assert not np.allclose(
+        result.topsis.set_index("ID")["TOPSIS_Score"],
+        crisp.set_index("ID")["TOPSIS_Score"].reindex(result.topsis["ID"]),
+        atol=1e-6,
+    )
+
+
+def test_pipeline_flags_inconsistent_matrix_and_still_completes():
+    mat = np.array([[1.0, 9.0, 1 / 9], [1 / 9, 1.0, 9.0], [9.0, 1 / 9, 1.0]])
+    names = ["Quality Performance", "Delivery Performance", "Cost / Price Competitiveness"]
+    scores = pd.DataFrame({"ID": ["A", "B"], names[0]: [5.0, 7.0], names[1]: [6.0, 4.0], names[2]: [3.0, 8.0]})
+    with pytest.warns(UserWarning, match="inconsistent: CR = .* > 0.10"):
+        result = MCDMSolverEngine().run_pipeline(mat, scores, names)
+    assert result.ahp.is_consistent is False
+    assert result.ahp.cr > 0.10
+    assert len(result.topsis) == 2 and len(result.vikor) == 2
+
+
+def test_pipeline_consistent_matrix_does_not_warn(ranking_case):
+    scores, crit, A = ranking_case
     with warnings.catch_warnings():
-        warnings.simplefilter("error")  # classical sum normalization raises no note
-        res = FuzzyAHPSolver().solve(weights, scores, normalization="sum")
-
-    crit = list(weights)
-    X = scores[crit].to_numpy(float)
-    is_cost = np.array([c == "Cost / Price Competitiveness" for c in crit])
-    norm = np.where(is_cost, (1.0 / X) / (1.0 / X).sum(axis=0), X / X.sum(axis=0))
-    w = np.array([weights[c] for c in crit])
-    expected = pd.Series(norm @ (w / w.sum()), index=scores["ID"])
-
-    got = res.set_index("ID")
-    assert len(got) == len(scores)
-    np.testing.assert_allclose(got["Fuzzy_AHP_Score"].reindex(expected.index), expected, atol=EXACT_TOL)
-    assert got["Fuzzy_AHP_Rank"].min() == 1
-    assert got["Fuzzy_AHP_Score"].idxmax() == got["Fuzzy_AHP_Rank"].idxmin()
-
-
-def _minmax_scores(scores: pd.DataFrame, weights: dict, cost: set[str]) -> pd.Series:
-    crit = list(weights)
-    X = scores[crit].to_numpy(float)
-    lo, hi = X.min(axis=0), X.max(axis=0)
-    is_cost = np.array([c in cost for c in crit])
-    norm = np.where(is_cost, (hi - X) / (hi - lo), (X - lo) / (hi - lo))
-    w = np.array([weights[c] for c in crit])
-    return pd.Series(norm @ (w / w.sum()), index=scores["ID"])
-
-
-def test_solve_minmax_normalization_matches_manual(ranking_case):
-    scores, weights = ranking_case
-    with pytest.warns(UserWarning, match="Normalization Note"):
-        res = FuzzyAHPSolver().solve(weights, scores)
-
-    expected = _minmax_scores(scores, weights, {"Cost / Price Competitiveness"})
-    got = res.set_index("ID")
-    np.testing.assert_allclose(got["Fuzzy_AHP_Score"].reindex(expected.index), expected, atol=EXACT_TOL)
-    assert got["Fuzzy_AHP_Rank"].min() == 1
-    assert got["Fuzzy_AHP_Score"].idxmax() == got["Fuzzy_AHP_Rank"].idxmin()
-
-
-def test_solve_minmax_respects_criteria_types_override(ranking_case):
-    """criteria_types overrides the registered direction (here: Quality treated as cost)."""
-    scores, weights = ranking_case
-    override = {"Quality Performance": "cost"}
-    with pytest.warns(UserWarning):
-        res = FuzzyAHPSolver().solve(weights, scores, criteria_types=override)
-
-    expected = _minmax_scores(scores, weights, {"Cost / Price Competitiveness", "Quality Performance"})
-    got = res.set_index("ID")["Fuzzy_AHP_Score"].reindex(expected.index)
-    np.testing.assert_allclose(got, expected, atol=EXACT_TOL)
-
-
-def test_normalization_note_once_per_run_and_only_for_minmax(ranking_case):
-    scores, weights = ranking_case
-    solver = FuzzyAHPSolver()
-    with warnings.catch_warnings(record=True) as record:
-        warnings.simplefilter("always")
-        solver.solve(weights, scores, normalization="sum")
-        assert _note_count(record) == 0
-        solver.solve(weights, scores)
-        solver.solve(weights, scores)
-        solver.solve(weights, scores, normalization="sum")
-    assert _note_count(record) == 1
-
-
-def test_solve_with_fuzzy_weights_matches_their_centroids(ranking_case):
-    """TFN weights whose centroids sum to 1.1 score the same as crisp weights equal to the centroids."""
-    scores, weights = ranking_case
-    tfn = {c: (0.7 * w, w, 1.6 * w) for c, w in weights.items()}
-    with pytest.warns(UserWarning):
-        fuzzy = FuzzyAHPSolver().solve(tfn, scores).set_index("ID")
-        crisp = FuzzyAHPSolver().solve(weights, scores).set_index("ID")
-    crisp = crisp.reindex(fuzzy.index)
-    np.testing.assert_allclose(fuzzy["Fuzzy_AHP_Score"], crisp["Fuzzy_AHP_Score"], atol=EXACT_TOL)
-    assert (fuzzy["Fuzzy_AHP_Rank"] == crisp["Fuzzy_AHP_Rank"]).all()
-    assert fuzzy["Fuzzy_AHP_Score"].between(0.0, 1.0).all()
-
-
-def test_solve_with_buckley_fuzzy_weights_matches_derive_weights(tfn_case):
-    """Buckley's fuzzy weights (centroids sum above 1) score the same as derive_weights."""
-    _, crit, _, tfn, _ = tfn_case
-    solver = FuzzyAHPSolver()
-    fw = solver.derive_fuzzy_weights(tfn)
-    assert sum(sum(v) / 3.0 for v in fw.values()) > 1.0 + 1e-6
-
-    rng = np.random.default_rng(0)
-    scores = pd.DataFrame(rng.uniform(1.0, 10.0, size=(12, len(crit))), columns=crit)
-    scores.insert(0, "ID", range(12))
-    fuzzy = solver.solve(fw, scores, normalization="sum")
-    crisp = solver.solve(solver.derive_weights(tfn), scores, normalization="sum")
-    np.testing.assert_allclose(fuzzy.sort_values("ID")["Fuzzy_AHP_Score"],
-                               crisp.sort_values("ID")["Fuzzy_AHP_Score"], atol=EXACT_TOL)
-    assert fuzzy["Fuzzy_AHP_Score"].sum() == pytest.approx(1.0, abs=EXACT_TOL)
+        warnings.simplefilter("error")
+        MCDMSolverEngine().run_pipeline(A, scores, crit)

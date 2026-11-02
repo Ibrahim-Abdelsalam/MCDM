@@ -6,8 +6,6 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException
 
-from app.core.ahp import AHP_NORMALIZATION_WARNING, AHPSolver
-from app.core.fuzzy_ahp import FuzzyAHPSolver
 from app.core.fuzzy_topsis import FuzzyTOPSISSolver
 from app.core.topsis import TOPSISSolver
 from app.core.vikor import VIKORSolver
@@ -137,7 +135,7 @@ def solve_mcdm(request: SolveRequest) -> SolveResponse:
                 intermediates=intermediates,
             )
 
-        elif request.method == "VIKOR":
+        else:  # VIKOR
             solver = VIKORSolver()
             weights_crisp = {k: float(v if isinstance(v, (int, float)) else v[1]) for k, v in request.weights.items()}
             res_df = solver.solve(weights_crisp, scores_df, v=request.vikor_v)
@@ -176,63 +174,6 @@ def solve_mcdm(request: SolveRequest) -> SolveResponse:
                 method="VIKOR",
                 rankings=rankings,
                 intermediates=intermediates,
-            )
-
-        elif request.method == "AHP":
-            solver = AHPSolver()
-            weights_crisp = {k: float(v if isinstance(v, (int, float)) else v[1]) for k, v in request.weights.items()}
-            res_df = solver.solve(
-                weights_crisp,
-                scores_df,
-                criteria_types=criteria_types,
-                normalization=request.ahp_normalization,
-            )
-
-            rankings = []
-            for _, r in res_df.iterrows():
-                alt_id = str(r["ID"])
-                idx = scores_df[scores_df["ID"] == alt_id].index[0]
-                rankings.append(
-                    RankedAlternative(
-                        id=alt_id,
-                        score=round(float(r["AHP_Score"]), 6),
-                        rank=int(r["AHP_Rank"]),
-                        raw_scores={c: float(scores_df.loc[idx, c]) for c in criteria_names},
-                    )
-                )
-
-            return SolveResponse(
-                method="AHP",
-                rankings=rankings,
-                warning_note=AHP_NORMALIZATION_WARNING,
-            )
-
-        else:  # FUZZY_AHP
-            solver = FuzzyAHPSolver()
-            res_df = solver.solve(
-                request.weights,
-                scores_df,
-                criteria_types=criteria_types,
-                normalization=request.ahp_normalization,
-            )
-
-            rankings = []
-            for _, r in res_df.iterrows():
-                alt_id = str(r["ID"])
-                idx = scores_df[scores_df["ID"] == alt_id].index[0]
-                rankings.append(
-                    RankedAlternative(
-                        id=alt_id,
-                        score=round(float(r["Fuzzy_AHP_Score"]), 6),
-                        rank=int(r["Fuzzy_AHP_Rank"]),
-                        raw_scores={c: float(scores_df.loc[idx, c]) for c in criteria_names},
-                    )
-                )
-
-            return SolveResponse(
-                method="FUZZY_AHP",
-                rankings=rankings,
-                warning_note=AHP_NORMALIZATION_WARNING,
             )
 
     except Exception as exc:

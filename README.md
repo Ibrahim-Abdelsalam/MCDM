@@ -61,14 +61,13 @@ docker run -p 8000:8000 mcdm-platform
 
 2. **Weights Page**:
    - Saaty 1–9 pairwise comparison matrix editor with automatic reciprocal filling ($a_{ji} = 1 / a_{ij}$).
-   - Toggle between **Crisp AHP** (eigenvector method) and **Fuzzy AHP** (Triangular Fuzzy Numbers: High, Medium, Low confidence tiers).
-   - Real-time consistency verification with badge showing $\lambda_{\max}$, Consistency Index ($CI$), and Saaty Consistency Ratio ($CR < 0.10$ green, $\ge 0.10$ red).
-   - ECharts bar chart visualizing normalized criteria importance weights.
+   - **AHP** (principal eigenvector) followed by **Fuzzy AHP** (Triangular Fuzzy Numbers), with crisp and fuzzy weights shown side by side.
+   - Real-time consistency verification with badge showing $\lambda_{\max}$, Consistency Index ($CI$), and Saaty Consistency Ratio ($CR \le 0.10$ green, $> 0.10$ red).
+   - ECharts bar chart visualizing the final criteria weights.
    - "Apply to Global Weights" button to sync computed weights into the decision pipeline.
 
 3. **Ranking Page**:
    - Multi-method solver: **TOPSIS**, **Fuzzy TOPSIS**, and **VIKOR**.
-   - Normalization mode toggle (`minmax` vs classical Saaty `sum`) with academic methodological disclaimer.
    - VIKOR weight of maximum group utility slider ($v \in [0, 1]$).
    - Top-3 winner podium with visual badges.
    - Ranked alternatives table showing rank, composite scores, and intermediate metrics ($S_i, R_i, Q_i$ for VIKOR; $d_i^+, d_i^-$ for TOPSIS).
@@ -230,9 +229,13 @@ results = engine.run_analysis(
     "supplier",
     dataset,
     ["Equal Weights"],
-    ["AHP", "TOPSIS", "VIKOR"],
+    ["TOPSIS", "VIKOR"],
     v=0.5
 )
+
+# Or run the full pipeline from a pairwise matrix:
+# AHP (eigenvector weights + CR check) -> Fuzzy AHP (final weights) -> TOPSIS and VIKOR
+pipeline = engine.run_pipeline(pairwise_matrix, dataset, criteria_names)
 ```
 
 ### Synthetic Platform Dataset Generator (16-Sheet Schema)
@@ -284,10 +287,17 @@ Rules the generator enforces:
 
 ## MCDM Methods
 
+### Pipeline order
+AHP (eigenvector weights + consistency check) → Fuzzy AHP (uncertainty-adjusted weights) → TOPSIS and VIKOR (rank alternatives using the final weights). AHP and Fuzzy AHP only weight criteria; they do not rank alternatives. See `scripts/run_mcdm_pipeline.py` for a run on the generated dataset.
+
 ### AHP (Analytical Hierarchy Process)
-- **Normalization**: Min-max per criterion
-- **Scoring**: Weighted average of normalized scores
-- **Ranking**: Descending by composite score
+- **Weights**: Saaty's principal eigenvector, A·w = λmax·w, normalized to sum to 1
+- **Consistency**: CI = (λmax − n)/(n − 1), CR = CI/RI with Saaty's RI table; CR > 0.10 is flagged
+
+### Fuzzy AHP
+- **Input**: The same pairwise matrix, fuzzified: judgment k becomes (k−1, k, k+1) limited to 1–9, equal judgments become (½, 1, 2), and reciprocals are (1/u, 1/m, 1/l)
+- **Weights**: Buckley's fuzzy geometric mean, defuzzified by centroid and normalized to sum to 1
+- **Output**: Criteria ranked by final weight, reported next to the crisp AHP weights so the shift is visible
 
 ### TOPSIS (Technique for Order Preference by Similarity to Ideal Solution)
 - **Normalization**: Vector normalization (Euclidean)

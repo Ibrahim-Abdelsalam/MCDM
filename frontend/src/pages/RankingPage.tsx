@@ -5,7 +5,6 @@ import {
   Play,
   Trophy,
   SlidersHorizontal,
-  Info,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
@@ -13,19 +12,17 @@ import { RankedAlternative } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 
-type SolverMethod = "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR" | "AHP" | "FUZZY_AHP";
+type SolverMethod = "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
 
 export const RankingPage: React.FC = () => {
   const { role, criteria, weights, alternatives } = useMCDM();
 
   const [selectedMethod, setSelectedMethod] = useState<SolverMethod>("TOPSIS");
   const [vikorV, setVikorV] = useState(0.5);
-  const [ahpNorm, setAhpNorm] = useState<"minmax" | "sum">("minmax");
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [results, setResults] = useState<RankedAlternative[]>([]);
-  const [warningNote, setWarningNote] = useState<string | null>(null);
 
   // Radar multi-alternative selection (defaults to top 3 or first 3)
   const [selectedRadarAlts, setSelectedRadarAlts] = useState<string[]>(
@@ -71,11 +68,9 @@ export const RankingPage: React.FC = () => {
         weights,
         alternatives,
         vikor_v: vikorV,
-        ahp_normalization: ahpNorm,
       });
 
       setResults(res.rankings);
-      setWarningNote(res.warning_note ?? null);
 
       // Select top 3 in radar by default
       if (res.rankings.length > 0) {
@@ -192,7 +187,7 @@ export const RankingPage: React.FC = () => {
       {/* Method Selection Bar */}
       <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          {(["TOPSIS", "FUZZY_TOPSIS", "VIKOR", "AHP", "FUZZY_AHP"] as const).map((m) => (
+          {(["TOPSIS", "FUZZY_TOPSIS", "VIKOR"] as const).map((m) => (
             <button
               key={m}
               onClick={() => setSelectedMethod(m)}
@@ -227,40 +222,6 @@ export const RankingPage: React.FC = () => {
             <span className="text-[11px] text-slate-500">
               <MathSym>v</MathSym> = 0.5 (Balanced Compromise), <MathSym>v</MathSym> &gt; 0.5 (Group Utility <MathSym>S</MathSym>), <MathSym>v</MathSym> &lt; 0.5 (Individual Regret <MathSym>R</MathSym>)
             </span>
-          </div>
-        )}
-
-        {(selectedMethod === "AHP" || selectedMethod === "FUZZY_AHP") && (
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl dark:bg-slate-800/40 dark:border-slate-800 space-y-2">
-            <div className="flex items-center gap-3 text-xs">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">Alternative Normalization:</span>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  name="ahp_norm"
-                  checked={ahpNorm === "minmax"}
-                  onChange={() => setAhpNorm("minmax")}
-                  className="accent-brand-600"
-                />
-                <span>Min-Max Utility Scaling ([0, 1])</span>
-              </label>
-              <label className="flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  name="ahp_norm"
-                  checked={ahpNorm === "sum"}
-                  onChange={() => setAhpNorm("sum")}
-                  className="accent-brand-600"
-                />
-                <span>Saaty Column-Sum Priority Normalization</span>
-              </label>
-            </div>
-            {warningNote && (
-              <div className="flex items-start gap-2 p-3 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900">
-                <Info className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-600" />
-                <p className="leading-relaxed">{warningNote}</p>
-              </div>
-            )}
           </div>
         )}
       </div>
