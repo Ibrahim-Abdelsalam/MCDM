@@ -163,7 +163,7 @@ export const RankingPage: React.FC = () => {
         title={`MCDM Evaluation & Ranking (${isSupplier ? "Suppliers Evaluation" : "Buyers Evaluation"})`}
         description={
           <>
-            Execute VIKOR compromise ranking, TOPSIS distance to ideal, and AHP weighted scoring neutrally across active {role} entities.
+            Execute VIKOR compromise ranking and TOPSIS distance to ideal neutrally across active {role} entities, using the applied criteria weights.
           </>
         }
         actions={

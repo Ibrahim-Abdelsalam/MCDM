@@ -145,7 +145,8 @@ tests/test_vikor.py ....................................................
 │   ├── criteria.py           # Fixed evaluation criteria
 │   ├── company_manager.py    # Company data persistence
 │   ├── weight_manager.py     # Weight scheme management
-│   ├── dataset_generator.py  # Synthetic data generation
+│   ├── data_generator.py     # Seeded data generator
+│   ├── dataset_generator.py  # Saves generated matrices as CSV for the app
 │   ├── normalizer.py         # Data normalization utilities
 │   ├── ahp.py               # AHP solver
 │   ├── topsis.py            # TOPSIS solver
@@ -238,27 +239,40 @@ results = engine.run_analysis(
 pipeline = engine.run_pipeline(pairwise_matrix, dataset, criteria_names)
 ```
 
-### Synthetic Platform Dataset Generator (16-Sheet Schema)
+### Data Generator
 
-Generate the synthetic platform workbook in the layout of `syn_data_corrected_1.xlsx`:
+`app/core/data_generator.py` is the project's only data generator. Generate the 19-sheet workbook for a seed, then check it with the separate validator:
 
 ```bash
-# Default run: seed 42, 100 suppliers, 25 buyers, 2018-2023, 70 experts
-python generate_platform_dataset.py --suppliers 100 --buyers 25 --start-year 2018 --end-year 2023 --output-excel datasets/syn_data_platform.xlsx
+# Writes datasets/syn_data_seed42.xlsx. The same seed gives a byte-identical file.
+python scripts/generate_data.py --seed 42
 
-# Optionally export individual CSV files:
-python generate_platform_dataset.py --output-csv-dir datasets/csv_export/
+# Check one workbook
+python scripts/validate_data.py --workbook datasets/syn_data_seed42.xlsx
+
+# Generate and check several seeds, run one twice to compare the files, and print a pass/fail table
+python scripts/validate_data.py --seeds 1 42 123
 ```
 
-Sheets, in order: `Metadata`, `Suppliers`, `Buyers`, `Supplier_Ratings`, `Buyer_Ratings`, `Events_Log`, `Direct_Weights`, `AHP_Pairwise`, `AHP_Weights`, `Relationships`, `Supplier_Business_Vars`, `Buyer_Business_Vars`, `Experts`, `Weights_Comparison`, `Validation`, `Change_Log`.
+The validator imports nothing from the generator or the solvers. It reads the workbook and recomputes every derived value with its own copy of the rules.
 
-Rules the generator enforces:
-- **Entities**: firmographics plus latent factors; `years_in_operation = start_year - creation_year`; Egypt is in Africa; buyers are always Active; `deactivation_year` is blank for active entities.
-- **Ratings** (9 rows per entity-year, none after deactivation): `normalized_rating = (raw-1)/9` for benefit and `(10-raw)/9` for the cost criterion (Cost / Price Competitiveness); `gate_status` is `fail` exactly when raw < 4.0 (blank for non-gated criteria); `is_qualified` is False when any gate fails; year-over-year change at most 3 points.
-- **Events**: the event type is drawn first, then the affected criterion from an event-type map; harmful events have `impact_magnitude <= 0`, beneficial `>= 0`; `raw_value_shift` (inverted for cost) flows into the ratings; `impact_magnitude_original = impact_magnitude`.
-- **AHP**: full 9x9 Saaty matrices (1-9 and reciprocals rounded to 4 decimals, diagonal 1). Each matrix is aimed at a target CR band (80% highly consistent, 15% acceptable, 5% moderately inconsistent; noise scaled by the expert's `judgment_noise`); any matrix with CR > 0.10 is repaired one Saaty step at a time on its most inconsistent comparison. `ahp_weight`, `lambda_max`, `CI` and `CR` are the principal-eigenvector metrics of exactly the stored matrix (seed 42: mean CR 0.0219, max 0.0984, 18 of 420 matrices repaired).
-- **Relationships**: about a third start in the first year, the rest spread over later years; Terminated exactly when `end_date` is present (at least 120 days after start, within the horizon); inactive suppliers' relationships are Terminated; no Active relationship with a counterparty disqualified in the final year; Excellent relationships have at most 2 disputes; delivery performance follows actual/agreed lead time.
-- **Validation** re-checks all of the above on the generated data (37 checks, PASS/FAIL with detail); **Change_Log** maps each rule to the audit item it fixes; **Metadata** lists every sheet with its row count.
+Sheets, in order: `Criteria`, `Suppliers`, `Buyers`, `Supplier_Ratings`, `Buyer_Ratings`, `Qualification`, `Events_Log`, `Experts`, `AHP_Pairwise`, `AHP_Pairwise_Fuzzy`, `AHP_Weights`, `AHP_Consistency`, `Supplier_Business_Vars`, `Buyer_Business_Vars`, `Relationships`, `Config`, `DEMATEL_Direct`, `Fuzzy_TOPSIS_Scale`, `Fuzzy_TOPSIS_Ratings`.
+
+What the seed changes:
+- **Drawn at random**: which company gets which label (the number of companies per industry, country, size and segment stays fixed), creation years, raw values, events, AHP judgments, DEMATEL influences and expert noise.
+- **Computed from those inputs**: `linguistic_value`, the fuzzy `l`, `m`, `u`, `gate_status`, `Qualification`, `AHP_Weights`, `AHP_Consistency`, `Fuzzy_TOPSIS_Ratings`, the business variables and the relationship values.
+- **Row counts**: fixed for every sheet except `Fuzzy_TOPSIS_Ratings`, which has 3 experts x 9 criteria x the number of qualified company-years.
+
+Rules the generator follows:
+- **Ratings**: 9 rows per company-year, `raw_value` from 1 to 10 with 2 decimals, year-to-year change at most 3 points. `gate_status` is `fail` exactly when a gated criterion is below 4.0, and blank for criteria without a gate. A company-year is qualified only if no gate fails.
+- **Direction**: `Cost / Price Competitiveness` is the only cost criterion, so a higher raw value is worse. A positive event impact lowers it.
+- **Events**: harmful events have a negative impact, beneficial events a positive one, and each event type affects only certain criteria. The impact flows into that year's raw value.
+- **AHP**: 36 upper-triangle Saaty judgments per matrix, and any matrix with CR > 0.10 is redrawn. `ahp_weight`, `lambda_max`, `CI` and `CR` are computed from the principal eigenvector of that matrix.
+- **Fuzzy AHP**: 1 is (1, 1, 1), 9 is (9, 9, 9), and 2-8 are (k - `tfn_delta`, k, k + `tfn_delta`) limited to 1-9, with reciprocals (1/u, 1/m, 1/l). `l`, `m`, `u` are live formulas that read `tfn_delta` from the `Config` sheet.
+- **DEMATEL**: one full 9x9 matrix per expert and scenario, integers 0-4 with a zero diagonal, never symmetric. The typical influence levels are modelling assumptions, not expert findings.
+- **Fuzzy TOPSIS**: 3 experts per scenario and entity type rate each qualified company. Companies that fail a gate are not rated that year.
+
+The web app and desktop GUI generate their decision matrices through `DatasetGenerator`, which uses the same raw value model.
 
 
 ## Evaluation Criteria
@@ -295,7 +309,7 @@ AHP (eigenvector weights + consistency check) → Fuzzy AHP (uncertainty-adjuste
 - **Consistency**: CI = (λmax − n)/(n − 1), CR = CI/RI with Saaty's RI table; CR > 0.10 is flagged
 
 ### Fuzzy AHP
-- **Input**: The same pairwise matrix, fuzzified: judgment k becomes (k−1, k, k+1) limited to 1–9, equal judgments become (½, 1, 2), and reciprocals are (1/u, 1/m, 1/l)
+- **Input**: The same pairwise matrix, fuzzified: 1 becomes (1, 1, 1), 2–8 become (k−1, k, k+1), 9 becomes (9, 9, 9), combined judgments between these values are interpolated linearly, and reciprocals are (1/u, 1/m, 1/l)
 - **Weights**: Buckley's fuzzy geometric mean, defuzzified by centroid and normalized to sum to 1
 - **Output**: Criteria ranked by final weight, reported next to the crisp AHP weights so the shift is visible
 

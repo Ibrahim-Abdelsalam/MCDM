@@ -138,7 +138,12 @@ def solve_mcdm(request: SolveRequest) -> SolveResponse:
         else:  # VIKOR
             solver = VIKORSolver()
             weights_crisp = {k: float(v if isinstance(v, (int, float)) else v[1]) for k, v in request.weights.items()}
-            res_df = solver.solve(weights_crisp, scores_df, v=request.vikor_v)
+            res_df = solver.solve(
+                weights_crisp,
+                scores_df,
+                v=request.vikor_v,
+                criteria_types=criteria_types,
+            )
 
             rankings = []
             for _, r in res_df.iterrows():
@@ -158,8 +163,10 @@ def solve_mcdm(request: SolveRequest) -> SolveResponse:
                     )
                 )
 
+            compromise = solver.compromise_solution(res_df)
             intermediates = {
                 "v_parameter": request.vikor_v,
+                "compromise_solution": compromise,
                 "best_worst": {
                     c: {
                         "direction": criteria_types.get(c, "benefit"),

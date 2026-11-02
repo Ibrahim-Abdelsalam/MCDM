@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
-import { ConsistencyMetrics, WeightsResponse } from "../types/api";
+import { ConsistencyMetrics, WeightSchemeRecord, WeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 
@@ -38,16 +38,20 @@ export const WeightsPage: React.FC = () => {
   const [consistency, setConsistency] = useState<ConsistencyMetrics | null>(null);
   const [calculatedWeights, setCalculatedWeights] = useState<Record<string, number>>(weights);
   const [crispWeights, setCrispWeights] = useState<Record<string, number>>({});
+  const [fuzzyWeights, setFuzzyWeights] = useState<Record<string, number[]>>({});
   const [criteriaRanks, setCriteriaRanks] = useState<Record<string, number>>({});
   const [appliedNotice, setAppliedNotice] = useState(false);
   const [schemeNameInput, setSchemeNameInput] = useState("");
   const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  const [viewedProfile, setViewedProfile] = useState<string | null>(null);
 
   // AHP (eigenvector weights + consistency check) -> Fuzzy AHP (final weights)
   const applyWeightsResponse = (res: WeightsResponse) => {
+    setViewedProfile(null);
     setCalculatedWeights(res.weights);
     setCrispWeights(res.crisp_weights ?? {});
+    setFuzzyWeights(res.fuzzy_weights ?? {});
     setCriteriaRanks(res.criteria_ranks ?? {});
     if (res.consistency) {
       setConsistency(res.consistency);
@@ -103,6 +107,39 @@ export const WeightsPage: React.FC = () => {
     setPairwiseMatrix(nextMatrix);
     setIsDirty(true);
     setAppliedNotice(false);
+    setViewedProfile(null);
+  };
+
+  const profileWeights = (scheme: WeightSchemeRecord) => scheme.normalized_weights ?? scheme.weights;
+
+  // The profile the system is ranking with, if its weights match the applied ones
+  const isAppliedProfile = (scheme: WeightSchemeRecord) => {
+    const target = profileWeights(scheme);
+    return (
+      criteria.length > 0 &&
+      criteria.every((c) => Math.abs((target[c.name] ?? NaN) - (weights[c.name] ?? NaN)) < 1e-9)
+    );
+  };
+
+  const handleApplyProfile = (scheme: WeightSchemeRecord) => {
+    setErrorMsg(null);
+    const target = profileWeights(scheme);
+    const missing = criteria.filter((c) => !(c.name in target)).map((c) => c.name);
+    if (missing.length > 0) {
+      setErrorMsg(`Cannot apply profile '${scheme.scheme_name}': it has no weight for ${missing.join(", ")}.`);
+      return;
+    }
+
+    applyWeightScheme(scheme);
+    setCalculatedWeights(target);
+    setCrispWeights({});
+    setFuzzyWeights({});
+    setCriteriaRanks({});
+    setViewedProfile(scheme.scheme_name);
+    setSavedSuccessMsg(
+      `Profile '${scheme.scheme_name}' applied. Rankings now use these weights; the pairwise matrix and its consistency check are unchanged.`
+    );
+    setTimeout(() => setSavedSuccessMsg(null), 5000);
   };
 
   const handleCompute = async () => {
@@ -198,7 +235,7 @@ export const WeightsPage: React.FC = () => {
       return;
     }
     try {
-      await saveCurrentScheme(schemeNameInput.trim());
+      await saveCurrentScheme(schemeNameInput.trim(), calculatedWeights);
       setSavedSuccessMsg(`Scheme '${schemeNameInput.trim()}' saved to repository!`);
       setSchemeNameInput("");
       setTimeout(() => setSavedSuccessMsg(null), 3000);
@@ -259,8 +296,7 @@ export const WeightsPage: React.FC = () => {
         title={`Criteria Weights & Expert Consensus (${isSupplier ? "Suppliers Evaluation" : "Buyers Evaluation"})`}
         description={
           <>
-            Derive criteria weights from Saaty's 1–9 pairwise comparisons with the principal eigenvector, verify consistency (
-            <MathSym>CR</MathSym> ≤ 0.10), then adjust for judgment uncertainty with Fuzzy AHP.
+            Derive criteria weights from Saaty's 1–9 pairwise comparisons with the principal eigenvector, verify consistency (CR ≤ 0.10), then adjust for judgment uncertainty with Fuzzy AHP.
           </>
         }
         actions={
@@ -274,6 +310,23 @@ export const WeightsPage: React.FC = () => {
           </button>
         }
       />
+
+      {/* Pipeline Order */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+        {[
+          { title: "1. AHP", detail: "Principal eigenvector weights, with CI and CR" },
+          { title: "2. Fuzzy AHP", detail: "Same matrix as fuzzy judgments, giving the final weights" },
+          { title: "3. TOPSIS & VIKOR", detail: "Rank the alternatives using the final weights" },
+        ].map((step) => (
+          <div
+            key={step.title}
+            className="p-3 bg-white border border-slate-200 rounded-xl shadow-sm dark:bg-slate-900 dark:border-slate-800"
+          >
+            <div className="font-bold text-slate-900 dark:text-white">{step.title}</div>
+            <div className="text-slate-500 dark:text-slate-400">{step.detail}</div>
+          </div>
+        ))}
+      </div>
 
       {errorMsg && (
         <div className="p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900">
@@ -299,8 +352,13 @@ export const WeightsPage: React.FC = () => {
             {savedSchemes.map((sch) => (
               <button
                 key={sch.scheme_name}
-                onClick={() => applyWeightScheme(sch)}
-                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-slate-700 border border-slate-200/70 transition-all dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
+                onClick={() => handleApplyProfile(sch)}
+                aria-pressed={isAppliedProfile(sch)}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all ${
+                  isAppliedProfile(sch)
+                    ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
+                    : "bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-slate-700 border-slate-200/70 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
+                }`}
               >
                 {sch.scheme_name}
               </button>
@@ -529,7 +587,9 @@ export const WeightsPage: React.FC = () => {
       {/* Weights Bar Chart */}
       <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-3">
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">Final Weights Distribution (Fuzzy AHP)</h3>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            {viewedProfile ? `Weights Distribution (Profile: ${viewedProfile})` : "Final Weights Distribution (Fuzzy AHP)"}
+          </h3>
           <span className="text-xs text-slate-500 font-mono">
             Sum = {Object.values(calculatedWeights).reduce((a, b) => a + b, 0).toFixed(4)}
           </span>
@@ -550,6 +610,9 @@ export const WeightsPage: React.FC = () => {
           <h3 className="text-base font-bold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-3">
             Crisp AHP vs Fuzzy AHP Weights
           </h3>
+          <p className="text-xs text-slate-500">
+            Judgments become triangular fuzzy numbers: 1 → (1, 1, 1), 2–8 → (k−1, k, k+1), 9 → (9, 9, 9), with reciprocals (1/u, 1/m, 1/l). Fuzzy weights use Buckley's fuzzy geometric mean; the final weight is their centroid, normalized to sum to 1.
+          </p>
           <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
             <table className="w-full text-xs border-collapse">
               <thead>
@@ -557,7 +620,8 @@ export const WeightsPage: React.FC = () => {
                   <th className="p-3 text-left font-bold">Rank</th>
                   <th className="p-3 text-left font-bold">Criterion</th>
                   <th className="p-3 text-right font-bold">AHP Weight</th>
-                  <th className="p-3 text-right font-bold">Fuzzy Weight</th>
+                  <th className="p-3 text-right font-bold">Fuzzy Weight (l, m, u)</th>
+                  <th className="p-3 text-right font-bold">Final Weight</th>
                   <th className="p-3 text-right font-bold">Shift</th>
                 </tr>
               </thead>
@@ -571,6 +635,9 @@ export const WeightsPage: React.FC = () => {
                         <td className="p-3 font-mono">{criteriaRanks[name]}</td>
                         <td className="p-3 font-semibold">{name}</td>
                         <td className="p-3 text-right font-mono">{(crispWeights[name] ?? 0).toFixed(4)}</td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap">
+                          ({(fuzzyWeights[name] ?? []).map((x) => x.toFixed(4)).join(", ")})
+                        </td>
                         <td className="p-3 text-right font-mono">{calculatedWeights[name].toFixed(4)}</td>
                         <td className="p-3 text-right font-mono">
                           {shift >= 0 ? "+" : ""}

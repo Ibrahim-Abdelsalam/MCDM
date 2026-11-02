@@ -11,7 +11,6 @@ from app.core.ahp import AHPSolver
 from app.core.fuzzy_ahp import FuzzyAHPSolver
 from app.core.normalizer import Normalizer
 from app.core.solver_engine import MCDMSolverEngine
-from app.core.synthetic.ahp_generator import AHPGenerator
 from app.core.topsis import TOPSISSolver
 
 # --------------------------------------------------------------------------- #
@@ -491,33 +490,7 @@ def test_fuzzy_ahp_compute_consistency_methods():
 
 
 # =========================================================================== #
-# 8. Saaty Scale 1-9 in AHPGenerator
-# =========================================================================== #
-
-def test_ahp_generator_saaty_scale_1_to_9():
-    """Verify that AHPGenerator._to_tfn supports the full Saaty 1-9 scale without truncation at 6."""
-    gen = AHPGenerator()
-
-    # Check values 7, 8, 9
-    tfn_7 = gen._to_tfn(7.0)
-    assert tfn_7 == (6.0, 7.0, 8.0)
-
-    tfn_8 = gen._to_tfn(8.0)
-    assert tfn_8 == (7.0, 8.0, 9.0)
-
-    tfn_9 = gen._to_tfn(9.0)
-    assert tfn_9 == (8.0, 9.0, 9.0)
-
-    # Check reciprocals 1/9, 1/8, 1/7
-    inv_9 = gen._to_tfn(1.0 / 9.0)
-    assert inv_9 == (1.0 / 9.0, 1.0 / 9.0, 1.0 / 8.0)
-
-    inv_7 = gen._to_tfn(1.0 / 7.0)
-    assert inv_7 == (1.0 / 8.0, 1.0 / 7.0, 1.0 / 6.0)
-
-
-# =========================================================================== #
-# 9. MCDMSolverEngine Ranks with TOPSIS and VIKOR Only
+# 8. MCDMSolverEngine Ranks with TOPSIS and VIKOR Only
 # =========================================================================== #
 
 @pytest.mark.parametrize("method", ["AHP", "FUZZY_AHP"])

@@ -94,7 +94,6 @@ class MCDMSolverEngine:
         *,
         criteria_types: dict[str, str] | None = None,
         v: float = 0.5,
-        fuzzy_spread: float = 1.0,
     ) -> PipelineResult:
         """
         Run the weighting and ranking pipeline in order:
@@ -105,10 +104,8 @@ class MCDMSolverEngine:
             pairwise_input: Crisp pairwise matrix accepted by AHPSolver.analyze.
             scores_df: DataFrame with ID column and criterion score columns.
             criteria_names: Optional criteria names when passing a raw 2D numpy array.
-            criteria_types: Optional {criterion: "benefit" | "cost"} override, used by TOPSIS only;
-                VIKOR reads directions from CriteriaConfig.
+            criteria_types: Optional {criterion: "benefit" | "cost"} override for TOPSIS and VIKOR.
             v: VIKOR v parameter (0.0-1.0, default 0.5).
-            fuzzy_spread: Half-width of the fuzzy judgments on the Saaty scale (default 1.0).
 
         Returns:
             PipelineResult. A matrix with CR > 0.10 raises a UserWarning and is flagged through
@@ -123,7 +120,7 @@ class MCDMSolverEngine:
                 stacklevel=2,
             )
 
-        fuzzy_result = self.fuzzy_ahp_solver.analyze(ahp_result, spread=fuzzy_spread)
+        fuzzy_result = self.fuzzy_ahp_solver.analyze(ahp_result)
         final_weights = fuzzy_result.weights
 
         return PipelineResult(
@@ -131,7 +128,7 @@ class MCDMSolverEngine:
             fuzzy_ahp=fuzzy_result,
             final_weights=final_weights,
             topsis=self.topsis_solver.solve(final_weights, scores_df, criteria_types=criteria_types),
-            vikor=self.vikor_solver.solve(final_weights, scores_df, v=v),
+            vikor=self.vikor_solver.solve(final_weights, scores_df, v=v, criteria_types=criteria_types),
         )
 
     def run_analysis(

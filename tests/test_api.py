@@ -63,6 +63,30 @@ def test_api_weights_fuzzy_ahp_from_crisp_matrix_runs_after_ahp():
     assert all(len(tfn) == 3 for tfn in data["fuzzy_weights"].values())
 
 
+def test_api_vikor_applies_the_requested_criteria_types():
+    """A cost criterion sent in the request must rank the cheapest alternative first."""
+    body = {
+        "criteria": [{"name": "Price", "type": "cost"}, {"name": "Looks", "type": "benefit"}],
+        "weights": {"Price": 0.8, "Looks": 0.2},
+        "alternatives": [
+            {"id": "Cheap", "scores": {"Price": 100.0, "Looks": 5.0}},
+            {"id": "Mid", "scores": {"Price": 200.0, "Looks": 4.0}},
+            {"id": "Dear", "scores": {"Price": 300.0, "Looks": 3.0}},
+        ],
+    }
+    solved = client.post("/api/solve", json={"method": "VIKOR", **body})
+    assert solved.status_code == 200
+    data = solved.json()
+    assert [r["id"] for r in sorted(data["rankings"], key=lambda r: r["rank"])] == ["Cheap", "Mid", "Dear"]
+    assert data["intermediates"]["compromise_solution"]
+    assert data["intermediates"]["best_worst"]["Price"]["direction"] == "cost"
+
+    compared = client.post("/api/compare", json={"methods": ["TOPSIS", "VIKOR"], **body})
+    assert compared.status_code == 200
+    vikor = compared.json()["method_results"]["VIKOR"]
+    assert [r["id"] for r in sorted(vikor, key=lambda r: r["rank"])] == ["Cheap", "Mid", "Dear"]
+
+
 @pytest.mark.parametrize("method", ["AHP", "FUZZY_AHP"])
 def test_api_ahp_is_not_a_ranking_method(method):
     """AHP and Fuzzy AHP only weight criteria: /api/solve and /api/compare must refuse them."""

@@ -359,6 +359,21 @@ def test_unknown_criterion_type_rejected(solve):
         solve(PHONES_5, PHONE_W, dict(PHONE_TYPES, **{PRICE: "minimise"}))
 
 
+def test_explicit_criteria_types_parameter_overrides_config(mod):
+    """Passing criteria_types directly to VIKORSolver.solve() works without CriteriaConfig."""
+    res = mod.VIKORSolver().solve(PHONE_W, PHONES_5, v=0.5, criteria_types=PHONE_TYPES)
+    assert list(res["ID"]) == ["M4", "M3", "M5", "M1", "M2"]
+    q = q_of(res)
+    assert q["M4"] == pytest.approx(0.2813, abs=1e-4)
+
+
+def test_unregistered_criterion_emits_warning_when_criteria_types_omitted(mod):
+    """An unregistered criterion not in criteria_types or CriteriaConfig warns before defaulting."""
+    df = pd.DataFrame({"ID": ["A", "B"], "Unregistered_Crit": [10.0, 20.0]})
+    with pytest.warns(UserWarning, match="not found in criteria_types or CriteriaConfig"):
+        mod.VIKORSolver().solve({"Unregistered_Crit": 1.0}, df, v=0.5)
+
+
 # --------------------------------------------------------------------------- #
 # 5. Randomised cross-check against the textbook oracle
 # --------------------------------------------------------------------------- #

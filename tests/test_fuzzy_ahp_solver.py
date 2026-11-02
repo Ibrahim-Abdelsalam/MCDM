@@ -21,47 +21,60 @@ if str(repo_root) not in sys.path:
 from app.core.ahp import AHPSolver
 from app.core.fuzzy_ahp import FuzzyAHPSolver, fuzzify_judgment, fuzzify_matrix
 from app.core.solver_engine import MCDMSolverEngine
-from app.core.synthetic import PlatformDatasetGenerator
 from app.core.topsis import TOPSISSolver
 from app.core.vikor import VIKORSolver
+from scripts.run_mcdm_pipeline import unqualified_ids, year_scores
 
 EXACT_TOL = 1e-9
 
 
 @pytest.fixture(scope="module")
-def sheets():
-    return PlatformDatasetGenerator(seed=42).generate_all(100, 25, 2018, 2023)
+def sheets(platform_sheets):
+    return platform_sheets
 
 
 @pytest.fixture(scope="module")
 def matrices(sheets):
     """(key, criteria order, stored 9x9 matrix, pairwise rows, AHP_Weights rows) per expert-year."""
     pw, aw = sheets["AHP_Pairwise"], sheets["AHP_Weights"]
+    stored_cr = sheets["AHP_Consistency"].set_index(["expert_id", "year"])["CR"]
     pw_groups = dict(tuple(pw.groupby(["expert_id", "year"], sort=False)))
     out = []
     for key, w_sub in aw.groupby(["expert_id", "year"], sort=False):
         crit = list(w_sub["criterion"])
         idx = {c: i for i, c in enumerate(crit)}
         p_sub = pw_groups[key]
-        A = np.full((len(crit), len(crit)), np.nan)
+        A = np.ones((len(crit), len(crit)))
         for r in p_sub.itertuples(index=False):
             A[idx[r.criterion_i], idx[r.criterion_j]] = r.comparison_value
-        out.append((key, crit, A, p_sub, w_sub))
+            A[idx[r.criterion_j], idx[r.criterion_i]] = 1.0 / r.comparison_value
+        out.append((key, crit, A, p_sub, w_sub.assign(CR=stored_cr[key])))
     return out
 
 
-def _tfn_rows(A: np.ndarray, crit: list[str], half_width: float = 1.0) -> pd.DataFrame:
-    """Upper-triangle TFNs around a crisp Saaty matrix: (k-w, k, k+w) clipped to 1..9."""
+# Crisp and triangular fuzzy scale of relative importance from Methods.tex
+METHODS_SCALE = {
+    1: (1.0, 1.0, 1.0),
+    2: (1.0, 2.0, 3.0),
+    3: (2.0, 3.0, 4.0),
+    4: (3.0, 4.0, 5.0),
+    5: (4.0, 5.0, 6.0),
+    6: (5.0, 6.0, 7.0),
+    7: (6.0, 7.0, 8.0),
+    8: (7.0, 8.0, 9.0),
+    9: (9.0, 9.0, 9.0),
+}
+
+
+def _tfn_rows(A: np.ndarray, crit: list[str]) -> pd.DataFrame:
+    """Upper-triangle TFNs of a crisp Saaty matrix, read from the Methods.tex scale."""
     rows = []
     n = len(crit)
     for i in range(n):
         for j in range(i + 1, n):
             v = A[i, j]
             k = v if v >= 1 else A[j, i]  # the integer Saaty judgment of the pair
-            if k == 1:
-                l, m, u = 1.0 / (1.0 + half_width), 1.0, 1.0 + half_width
-            else:
-                l, m, u = max(1.0, k - half_width), k, min(9.0, k + half_width)
+            l, m, u = METHODS_SCALE[int(round(k))]
             if v < 1:
                 l, m, u = 1.0 / u, 1.0 / m, 1.0 / l
             rows.append({"criterion_i": crit[i], "criterion_j": crit[j], "l": l, "m": m, "u": u})
@@ -70,18 +83,9 @@ def _tfn_rows(A: np.ndarray, crit: list[str], half_width: float = 1.0) -> pd.Dat
 
 # ── Fuzzification of a Saaty judgment ────────────────────────────────────────
 
-@pytest.mark.parametrize(
-    "k, expected",
-    [
-        (1.0, (0.5, 1.0, 2.0)),
-        (2.0, (1.0, 2.0, 3.0)),
-        (3.0, (2.0, 3.0, 4.0)),
-        (8.0, (7.0, 8.0, 9.0)),
-        (9.0, (8.0, 9.0, 9.0)),
-    ],
-)
+@pytest.mark.parametrize("k, expected", METHODS_SCALE.items())
 def test_fuzzify_saaty_judgments(k, expected):
-    assert fuzzify_judgment(k) == pytest.approx(expected)
+    assert fuzzify_judgment(float(k)) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize("k", [1.0, 1.4, 2.0, 2.5, 3.0, 5.0, 9.0])
@@ -91,22 +95,52 @@ def test_fuzzified_reciprocal_is_one_over_u_m_l(k):
     assert l <= m <= u
 
 
-def test_fuzzify_is_continuous_between_equal_and_2():
+def test_fuzzify_combined_judgments_are_interpolated_between_scale_values():
     """A combined judgment such as 1.01 stays close to the fuzzy number of 1."""
-    near = fuzzify_judgment(1.0 + 1e-9)
-    assert near == pytest.approx(fuzzify_judgment(1.0), abs=1e-6)
-    assert fuzzify_judgment(1.5) == pytest.approx((0.75, 1.5, 2.5))
-    assert fuzzify_judgment(2.0 - 1e-9) == pytest.approx(fuzzify_judgment(2.0), abs=1e-6)
+    assert fuzzify_judgment(1.5) == pytest.approx((1.0, 1.5, 2.0))
+    assert fuzzify_judgment(8.5) == pytest.approx((8.0, 8.5, 9.0))
+    for k in METHODS_SCALE:
+        for near in (k - 1e-9, k + 1e-9):
+            if 1 <= near <= 9:
+                assert fuzzify_judgment(near) == pytest.approx(METHODS_SCALE[k], abs=1e-6)
 
 
-def test_fuzzify_spread_zero_is_crisp():
-    assert fuzzify_judgment(3.0, spread=0.0) == (3.0, 3.0, 3.0)
+def test_fuzzify_rounded_reciprocal_of_9_keeps_tfn_order():
+    """A stored 0.1111 means 1/9, but 1/0.1111 lands just above 9."""
+    l, m, u = fuzzify_judgment(0.1111)
+    assert l <= m <= u
+    assert (l, m, u) == pytest.approx((1 / 9, 1 / 9, 1 / 9), abs=1e-4)
 
 
-@pytest.mark.parametrize("value, spread", [(0.0, 1.0), (-1.0, 1.0), (np.nan, 1.0), (2.0, -1.0)])
-def test_fuzzify_rejects_invalid_input(value, spread):
+@pytest.mark.parametrize("value", [0.0, -1.0, np.nan])
+def test_fuzzify_rejects_invalid_input(value):
     with pytest.raises(ValueError):
-        fuzzify_judgment(value, spread)
+        fuzzify_judgment(value)
+
+
+def test_fuzzy_ahp_reproduces_methods_tables():
+    """Methods.tex Table 6 fuzzifies into Table 11 and gives the weights of Table 13."""
+    crit = ["Price", "Storage", "Camera", "Looks"]
+    A = np.array(
+        [
+            [1.0, 5.0, 4.0, 7.0],
+            [1 / 5, 1.0, 1 / 2, 3.0],
+            [1 / 4, 2.0, 1.0, 3.0],
+            [1 / 7, 1 / 3, 1 / 3, 1.0],
+        ]
+    )
+    table_11 = [
+        (4.0, 5.0, 6.0), (3.0, 4.0, 5.0), (6.0, 7.0, 8.0),
+        (1 / 3, 1 / 2, 1.0), (2.0, 3.0, 4.0),
+        (2.0, 3.0, 4.0),
+    ]
+    got = fuzzify_matrix(A, crit)
+    np.testing.assert_allclose(got[["l", "m", "u"]].to_numpy(), table_11, atol=EXACT_TOL)
+
+    weights = FuzzyAHPSolver().analyze(AHPSolver().analyze(A, crit)).weights
+    expected = {"Price": 0.598, "Storage": 0.138, "Camera": 0.198, "Looks": 0.065}
+    for c, w in expected.items():
+        assert weights[c] == pytest.approx(w, abs=3e-3), c
 
 
 def test_fuzzify_matrix_on_stored_matrices(matrices):
@@ -226,6 +260,18 @@ def test_analyze_consistent_matrix_keeps_the_ranking():
 
 # ── Pipeline: AHP -> Fuzzy AHP -> TOPSIS and VIKOR ───────────────────────────
 
+@pytest.mark.parametrize("entity, sheet", [("supplier", "Supplier_Ratings"), ("buyer", "Buyer_Ratings")])
+@pytest.mark.parametrize("year", range(2018, 2024))
+def test_pipeline_script_only_ranks_qualified_companies(sheets, entity, sheet, year):
+    ratings = sheets[sheet]
+    ratings = ratings[ratings["year"] == year]
+    # A company is unqualified exactly when one of its gated criteria fails
+    failed = set(ratings.loc[ratings["gate_status"] == "fail", "entity_id"])
+
+    assert set(unqualified_ids(sheets, entity, year)) == failed
+    assert set(year_scores(sheets, entity, year)["ID"]) == set(ratings["entity_id"]) - failed
+
+
 @pytest.fixture(scope="module")
 def ranking_case(sheets, matrices):
     sr = sheets["Supplier_Ratings"]
@@ -268,6 +314,19 @@ def test_pipeline_flags_inconsistent_matrix_and_still_completes():
     assert result.ahp.is_consistent is False
     assert result.ahp.cr > 0.10
     assert len(result.topsis) == 2 and len(result.vikor) == 2
+
+
+def test_pipeline_applies_custom_cost_criteria_to_topsis_and_vikor():
+    names = ["Price", "Looks"]
+    scores = pd.DataFrame({"ID": ["Cheap", "Mid", "Dear"], "Price": [100.0, 200.0, 300.0], "Looks": [5.0, 4.0, 3.0]})
+    result = MCDMSolverEngine().run_pipeline(
+        np.array([[1.0, 4.0], [0.25, 1.0]]),
+        scores,
+        names,
+        criteria_types={"Price": "cost", "Looks": "benefit"},
+    )
+    assert list(result.topsis["ID"]) == ["Cheap", "Mid", "Dear"]
+    assert list(result.vikor["ID"]) == ["Cheap", "Mid", "Dear"]
 
 
 def test_pipeline_consistent_matrix_does_not_warn(ranking_case):

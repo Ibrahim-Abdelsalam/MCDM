@@ -48,7 +48,7 @@ interface MCDMContextType {
 
   savedSchemes: WeightSchemeRecord[];
   refreshSchemes: () => Promise<void>;
-  saveCurrentScheme: (schemeName: string) => Promise<void>;
+  saveCurrentScheme: (schemeName: string, schemeWeights?: Record<string, number>) => Promise<void>;
   deleteSchemeRecord: (schemeName: string) => Promise<void>;
   applyWeightScheme: (scheme: WeightSchemeRecord) => void;
 
@@ -225,11 +225,11 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const saveCurrentScheme = async (schemeName: string) => {
+  const saveCurrentScheme = async (schemeName: string, schemeWeights: Record<string, number> = weights) => {
     await api.saveWeightScheme({
       scheme_name: schemeName,
       entity_type: role,
-      weights,
+      weights: schemeWeights,
     });
     await refreshSchemes(role);
   };

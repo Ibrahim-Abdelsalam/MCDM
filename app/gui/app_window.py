@@ -115,7 +115,7 @@ class MainWindow(QMainWindow):
         subtitle_container = QWidget()
         subtitle_layout = QVBoxLayout(subtitle_container)
         subtitle_layout.setContentsMargins(20, 0, 20, 0)
-        subtitle = QLabel(f"Bidirectional Evaluation Platform utilizing AHP, TOPSIS, and VIKOR Solvers ({role_title} Perspective)")
+        subtitle = QLabel(f"Bidirectional Evaluation Platform utilizing AHP, Fuzzy AHP, TOPSIS, and VIKOR Solvers ({role_title} Perspective)")
         subtitle.setProperty("role", "subheader")
         subtitle_layout.addWidget(subtitle)
         main_layout.addWidget(subtitle_container)

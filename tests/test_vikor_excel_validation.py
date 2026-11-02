@@ -122,10 +122,10 @@ def test_vikor_supplier_longitudinal_matches_oracle(excel_data, year):
     df_s = excel_data["supplier_ratings"]
     df_w = excel_data["ahp_weights"]
 
-    # Filter year & pivot to decision matrix
+    # Filter year & pivot to decision matrix (use raw_value so Cost is inverted only once)
     df_year = df_s[df_s["year"] == year]
     matrix = (
-        df_year.pivot(index="entity_id", columns="criterion", values="normalized_rating")
+        df_year.pivot(index="entity_id", columns="criterion", values="raw_value")
         .reset_index()
         .rename(columns={"entity_id": "ID"})
     )
@@ -188,7 +188,7 @@ def test_vikor_buyer_longitudinal_matches_oracle(excel_data, year):
 
     df_year = df_b[df_b["year"] == year]
     matrix = (
-        df_year.pivot(index="entity_id", columns="criterion", values="normalized_rating")
+        df_year.pivot(index="entity_id", columns="criterion", values="raw_value")
         .reset_index()
         .rename(columns={"entity_id": "ID"})
     )
@@ -239,7 +239,7 @@ def test_vikor_v_parameter_sensitivity(excel_data, v):
 
     df_2023 = df_s[df_s["year"] == 2023]
     matrix = (
-        df_2023.pivot(index="entity_id", columns="criterion", values="normalized_rating")
+        df_2023.pivot(index="entity_id", columns="criterion", values="raw_value")
         .reset_index()
         .rename(columns={"entity_id": "ID"})
     )
@@ -273,7 +273,7 @@ def test_vikor_direct_vs_ahp_weights_correlation(excel_data):
 
     df_2023 = df_s[df_s["year"] == 2023]
     matrix = (
-        df_2023.pivot(index="entity_id", columns="criterion", values="normalized_rating")
+        df_2023.pivot(index="entity_id", columns="criterion", values="raw_value")
         .reset_index()
         .rename(columns={"entity_id": "ID"})
     )
@@ -327,3 +327,58 @@ def test_vikor_cost_criterion_directionality():
     assert expensive_row["VIKOR_Rank"] == 2
     assert cheap_row["VIKOR_Score"] > expensive_row["VIKOR_Score"]
     assert cheap_row["VIKOR_Q"] < expensive_row["VIKOR_Q"]
+
+
+def test_raw_value_cost_equals_normalized_rating_all_benefit(excel_data):
+    """Verify raw_value (Cost='cost') matches normalized_rating (all='benefit') with zero double-inversion."""
+    df_s = excel_data["supplier_ratings"]
+    df_w = excel_data["ahp_weights"]
+
+    df_2023 = df_s[df_s["year"] == 2023]
+    mat_raw = (
+        df_2023.pivot(index="entity_id", columns="criterion", values="raw_value")
+        .reset_index()
+        .rename(columns={"entity_id": "ID"})
+    )
+    mat_norm = (
+        df_2023.pivot(index="entity_id", columns="criterion", values="normalized_rating")
+        .reset_index()
+        .rename(columns={"entity_id": "ID"})
+    )
+    weights = (
+        df_w[(df_w["entity_type"] == "supplier") & (df_w["year"] == 2023)]
+        .groupby("criterion")["ahp_weight"]
+        .mean()
+        .to_dict()
+    )
+
+    solver = VIKORSolver()
+    # 1. Solve on raw_value using canonical types (Cost / Price Competitiveness = 'cost')
+    res_raw = solver.solve(weights, mat_raw, v=0.5).set_index("ID")
+
+    # 2. Solve on normalized_rating with all criteria treated as 'benefit' (since normalized_rating is pre-oriented)
+    all_benefit_types = {c: "benefit" for c in weights}
+    res_norm_benefit = solver.solve(
+        weights, mat_norm, v=0.5, criteria_types=all_benefit_types
+    ).set_index("ID").loc[res_raw.index]
+
+    # Stored raw_value (2 decimals) and normalized_rating (4 decimals) agree within rounding tolerance (1e-4)
+    # and produce 100% identical rankings across all 97 suppliers
+    np.testing.assert_allclose(res_raw["VIKOR_S"], res_norm_benefit["VIKOR_S"], atol=1e-4)
+    np.testing.assert_allclose(res_raw["VIKOR_R"], res_norm_benefit["VIKOR_R"], atol=1e-4)
+    np.testing.assert_allclose(res_raw["VIKOR_Q"], res_norm_benefit["VIKOR_Q"], atol=1e-4)
+    np.testing.assert_allclose(res_raw["VIKOR_Score"], res_norm_benefit["VIKOR_Score"], atol=1e-4)
+    assert (res_raw["VIKOR_Rank"] == res_norm_benefit["VIKOR_Rank"]).all()
+
+    # Exact affine-invariance proof (atol=1e-12) when normalizing unrounded from mat_raw
+    mat_exact_norm = mat_raw.copy()
+    for c in weights:
+        if c == "Cost / Price Competitiveness":
+            mat_exact_norm[c] = (10.0 - mat_raw[c]) / 9.0
+        else:
+            mat_exact_norm[c] = (mat_raw[c] - 1.0) / 9.0
+    res_exact_norm = solver.solve(
+        weights, mat_exact_norm, v=0.5, criteria_types=all_benefit_types
+    ).set_index("ID").loc[res_raw.index]
+    np.testing.assert_allclose(res_raw["VIKOR_Q"], res_exact_norm["VIKOR_Q"], atol=1e-12)
+

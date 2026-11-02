@@ -17,44 +17,38 @@ from .ahp import CR_THRESHOLD, SAATY_RI_TABLE, AHPResult
 
 _EPS = 1e-12
 
-SAATY_MAX = 9.0
+# Triangular fuzzy scale of relative importance (Methods.tex) for the Saaty judgments 1..9
+_SCALE_K = np.arange(1.0, 10.0)
+_SCALE_L = np.array([1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 9.0])
+_SCALE_U = np.array([1.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 9.0])
 
 
-def fuzzify_judgment(value: float, spread: float = 1.0) -> tuple[float, float, float]:
+def fuzzify_judgment(value: float) -> tuple[float, float, float]:
     """
     Fuzzify a Saaty judgment into a triangular fuzzy number (l, m, u).
 
-    - k >= 1 + spread: (k - spread, k, k + spread), with u limited to 9.
-    - k = 1 (equal importance): (1 / (1 + spread), 1, 1 + spread), which is its own reciprocal.
-    - 1 < k < 1 + spread: l moves linearly from 1 / (1 + spread) up to 1.
+    - k = 1 (equal importance): (1, 1, 1).
+    - k = 2..8: (k - 1, k, k + 1).
+    - k = 9 (extreme importance): (9, 9, 9).
+    - k between two scale values (a combined judgment): l and u are interpolated linearly.
     - k < 1 (a reciprocal judgment): (1/u, 1/m, 1/l) of the fuzzified 1/k.
-
-    A spread of 0 returns the crisp judgment (k, k, k).
     """
     val = float(value)
     if not np.isfinite(val) or val <= 0:
         raise ValueError(f"Pairwise judgment must be finite and > 0 (got {value}).")
-    if not np.isfinite(spread) or spread < 0:
-        raise ValueError(f"Fuzzification spread must be finite and >= 0 (got {spread}).")
-    if spread == 0:
-        return (val, val, val)
     if val < 1.0:
-        l, m, u = fuzzify_judgment(1.0 / val, spread)
+        l, m, u = fuzzify_judgment(1.0 / val)
         return (1.0 / u, 1.0 / m, 1.0 / l)
 
-    equal_lower = 1.0 / (1.0 + spread)
-    if val < 1.0 + spread:
-        lower = equal_lower + (1.0 - equal_lower) * (val - 1.0) / spread
-    else:
-        lower = val - spread
-    upper = max(val, min(SAATY_MAX, val + spread))
+    # Stored reciprocals are rounded, so 1/0.1111 lands just above 9: keep l <= m <= u
+    lower = float(np.interp(val, _SCALE_K, _SCALE_L))
+    upper = max(val, float(np.interp(val, _SCALE_K, _SCALE_U)))
     return (lower, val, upper)
 
 
 def fuzzify_matrix(
     matrix: np.ndarray,
     criteria_names: Sequence[str],
-    spread: float = 1.0,
 ) -> pd.DataFrame:
     """
     Fuzzify a crisp pairwise matrix into long-format TFN rows (one row per pair, i < j).
@@ -71,7 +65,7 @@ def fuzzify_matrix(
     rows = []
     for i in range(n):
         for j in range(i + 1, n):
-            l, m, u = fuzzify_judgment(mat[i, j], spread)
+            l, m, u = fuzzify_judgment(mat[i, j])
             rows.append({"criterion_i": criteria_names[i], "criterion_j": criteria_names[j], "l": l, "m": m, "u": u})
     return pd.DataFrame(rows)
 
@@ -105,20 +99,19 @@ class FuzzyAHPSolver:
     def __init__(self) -> None:
         """Initialize Fuzzy AHP solver."""
 
-    def analyze(self, ahp_result: AHPResult, spread: float = 1.0) -> FuzzyAHPResult:
+    def analyze(self, ahp_result: AHPResult) -> FuzzyAHPResult:
         """
         Fuzzify the matrix of a crisp AHP run and derive the final criteria weights.
 
         Args:
             ahp_result: Output of AHPSolver.analyze; its stored matrix is the one fuzzified.
-            spread: Half-width of the fuzzy judgments on the Saaty scale (default 1.0).
 
         Returns:
             FuzzyAHPResult with TFN weights, final (defuzzified, normalized) weights, the criteria
             ranked by final weight, and comparison_df showing the shift from the crisp AHP weights.
         """
         crits = list(ahp_result.criteria_names)
-        fuzzy_pairwise = fuzzify_matrix(ahp_result.pairwise_matrix, crits, spread)
+        fuzzy_pairwise = fuzzify_matrix(ahp_result.pairwise_matrix, crits)
         fuzzy_weights = self.derive_fuzzy_weights(fuzzy_pairwise)
         final_weights = self.derive_weights(fuzzy_pairwise)
 

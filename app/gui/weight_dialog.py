@@ -1,5 +1,8 @@
 """
-weight_dialog.py — Dialog for creating, viewing, and deleting weight schemes using AHP Pairwise Comparison Matrix.
+weight_dialog.py — Dialog for creating, viewing, and deleting weight schemes.
+
+A pairwise comparison matrix goes through AHP (eigenvector weights + consistency check) and then
+Fuzzy AHP, whose final weights are the ones saved in the scheme.
 """
 
 from __future__ import annotations
@@ -28,14 +31,16 @@ from PyQt6.QtWidgets import (
     QDoubleSpinBox,
 )
 
+from app.core.ahp import AHPResult, AHPSolver
 from app.core.criteria import CriteriaConfig
+from app.core.fuzzy_ahp import FuzzyAHPResult, FuzzyAHPSolver
 from app.core.weight_manager import WeightSchemeManager
 from app.config import DIMENSIONS
 from app.gui.widgets import confirm_delete, make_scroll_area
 
 
 class WeightSchemeDialog(QDialog):
-    """Dialog to manage criteria weight profiles using AHP Pairwise Comparison."""
+    """Dialog to manage criteria weight profiles using AHP and Fuzzy AHP."""
 
     def __init__(self, entity_type: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -43,7 +48,7 @@ class WeightSchemeDialog(QDialog):
         self.weight_manager = WeightSchemeManager()
         self.criteria_names = CriteriaConfig.get_criteria_names(self.entity_type)
 
-        self.setWindowTitle(f"Manage {entity_type.title()} Weight Schemes (AHP Pairwise)")
+        self.setWindowTitle(f"Manage {entity_type.title()} Weight Schemes (AHP + Fuzzy AHP)")
         self.setMinimumSize(DIMENSIONS["dialog_width"] + 200, DIMENSIONS["dialog_height"] + 100)
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMaximizeButtonHint)
 
@@ -55,7 +60,7 @@ class WeightSchemeDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(14)
 
-        header = QLabel(f"{self.entity_type.title()} Weight Management (AHP Matrix)")
+        header = QLabel(f"{self.entity_type.title()} Weight Management (AHP + Fuzzy AHP)")
         header.setProperty("role", "header")
         layout.addWidget(header)
 
@@ -129,7 +134,7 @@ class WeightSchemeDialog(QDialog):
 
         tab_layout.addWidget(left_pane, 3)
 
-        # Right Column: Normalized Preview
+        # Right Column: Consistency and Weights Preview
         right_pane = QFrame()
         right_pane.setProperty("role", "card")
         right_pane.style().unpolish(right_pane)
@@ -137,7 +142,7 @@ class WeightSchemeDialog(QDialog):
         
         right_layout = QVBoxLayout(right_pane)
         
-        preview_title = QLabel("Derived Eigenvector Weights")
+        preview_title = QLabel("Crisp AHP vs Fuzzy AHP Weights")
         preview_title.setProperty("role", "subheader")
         preview_title.style().unpolish(preview_title)
         preview_title.style().polish(preview_title)
@@ -147,8 +152,8 @@ class WeightSchemeDialog(QDialog):
         self.preview_text.setFrameShape(QFrame.Shape.NoFrame)
         right_layout.addWidget(self.preview_text)
 
-        tab_layout.addWidget(right_pane, 1)
-        self.tab_widget.addTab(tab, "Create Scheme (AHP)")
+        tab_layout.addWidget(right_pane, 2)
+        self.tab_widget.addTab(tab, "Create Scheme (AHP + Fuzzy AHP)")
         self.update_preview()
 
     def _on_matrix_change(self, row: int, col: int, val: float) -> None:
@@ -167,46 +172,47 @@ class WeightSchemeDialog(QDialog):
             
         self.update_preview()
 
-    def _calculate_eigenvector(self) -> dict[str, float]:
-        """Calculate the principal eigenvector of the AHP pairwise matrix."""
+    def _calculate_weights(self) -> tuple[AHPResult, FuzzyAHPResult] | None:
+        """Run AHP and then Fuzzy AHP on the pairwise matrix in the table."""
         n = len(self.criteria_names)
-        if n == 0:
-            return {}
-            
+        if n < 2:
+            return None
+
         matrix = np.ones((n, n))
         for i in range(n):
             for j in range(n):
                 widget = self.matrix_table.cellWidget(i, j)
                 if isinstance(widget, QDoubleSpinBox):
                     matrix[i, j] = widget.value()
-                    
-        # Calculate Eigenvalues and Eigenvectors
-        eigenvalues, eigenvectors = np.linalg.eig(matrix)
-        
-        # Get the principal eigenvector (corresponding to max eigenvalue)
-        max_index = np.argmax(np.real(eigenvalues))
-        principal_eigenvector = np.real(eigenvectors[:, max_index])
-        
-        # Ensure it's positive (sometimes it can be entirely negative)
-        if np.sum(principal_eigenvector) < 0:
-            principal_eigenvector = -principal_eigenvector
-            
-        # Normalize
-        normalized_weights = principal_eigenvector / np.sum(principal_eigenvector)
-        
-        return {name: float(weight) for name, weight in zip(self.criteria_names, normalized_weights)}
+
+        ahp_result = AHPSolver().analyze(matrix, self.criteria_names)
+        return ahp_result, FuzzyAHPSolver().analyze(ahp_result)
 
     def update_preview(self) -> None:
-        """Update the derived weights preview."""
-        weights = self._calculate_eigenvector()
-        if not weights:
+        """Update the consistency check and the crisp vs fuzzy weights preview."""
+        results = self._calculate_weights()
+        if results is None:
             self.preview_text.setHtml("<p>No criteria found.</p>")
             return
-            
-        html_lines = ["<ul style='line-height: 1.4;'>"]
-        for name, w in weights.items():
-            html_lines.append(f"<li><b>{name}:</b> {w * 100:.1f}%</li>")
-        html_lines.append("</ul>")
+
+        ahp_result, fuzzy_result = results
+        status_color = "#15803d" if ahp_result.is_consistent else "#b91c1c"
+        status = "Consistent" if ahp_result.is_consistent else "Inconsistent: CR &gt; 0.10"
+        html_lines = [
+            f"<p><b style='color: {status_color};'>{status}</b><br/>",
+            f"&lambda;max = {ahp_result.lambda_max:.4f}<br/>",
+            f"CI = {ahp_result.ci:.4f}<br/>",
+            f"CR = {ahp_result.cr:.4f}</p>",
+            "<table width='100%' cellpadding='3'>",
+            "<tr><th align='left'>#</th><th align='left'>Criterion</th><th align='right'>AHP</th>"
+            "<th align='right'>Fuzzy</th><th align='right'>Shift</th></tr>",
+        ]
+        for row in fuzzy_result.comparison_df.itertuples(index=False):
+            html_lines.append(
+                f"<tr><td>{row.Rank}</td><td>{row.Criterion}</td><td align='right'>{row.AHP_Weight:.4f}</td>"
+                f"<td align='right'>{row.Fuzzy_Weight:.4f}</td><td align='right'>{row.Shift:+.4f}</td></tr>"
+            )
+        html_lines.append("</table>")
         self.preview_text.setHtml("".join(html_lines))
 
     def save_scheme(self) -> None:
@@ -215,13 +221,23 @@ class WeightSchemeDialog(QDialog):
             QMessageBox.warning(self, "Validation Error", "Weight scheme name cannot be empty.")
             return
 
-        weights = self._calculate_eigenvector()
-        if not weights:
+        results = self._calculate_weights()
+        if results is None:
+            return
+
+        ahp_result, fuzzy_result = results
+        if not ahp_result.is_consistent:
+            QMessageBox.warning(
+                self,
+                "Inconsistent Matrix",
+                f"The pairwise matrix is inconsistent (CR = {ahp_result.cr:.4f} > 0.10). "
+                "Revise the judgments before saving this scheme.",
+            )
             return
 
         try:
-            # Save the final computed weights
-            self.weight_manager.save_scheme(self.entity_type, name, weights)
+            # Save the final Fuzzy AHP weights
+            self.weight_manager.save_scheme(self.entity_type, name, fuzzy_result.weights)
             QMessageBox.information(self, "Success", f"Weight scheme '{name}' saved successfully.")
             
             self.name_input.clear()

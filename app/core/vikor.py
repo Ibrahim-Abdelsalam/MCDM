@@ -23,6 +23,7 @@ class VIKORSolver:
         weight_vector: dict[str, float],
         scores_df: pd.DataFrame,
         v: float = 0.5,
+        criteria_types: dict[str, str] | None = None,
     ) -> pd.DataFrame:
         """
         Solve using VIKOR: compromise ranking based on group utility and regret.
@@ -31,6 +32,7 @@ class VIKORSolver:
             weight_vector: dict mapping criterion names to weights
             scores_df: DataFrame with ID column and criterion score columns
             v: weight of group utility (0 ≤ v ≤ 1, default 0.5)
+            criteria_types: optional dict mapping criterion names to "benefit" or "cost"
 
         Returns:
             DataFrame with columns:
@@ -74,7 +76,18 @@ class VIKORSolver:
 
         is_benefit = np.empty(len(criteria_names), dtype=bool)
         for j, name in enumerate(criteria_names):
-            ctype = str(all_criteria.get(name, {}).get("type", "benefit")).strip().lower()
+            if criteria_types and name in criteria_types:
+                raw_type = criteria_types[name]
+            elif name in all_criteria:
+                raw_type = all_criteria[name].get("type", "benefit")
+            else:
+                warnings.warn(
+                    f"Criterion '{name}' not found in criteria_types or CriteriaConfig; defaulting to 'benefit'.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                raw_type = "benefit"
+            ctype = str(raw_type).strip().lower()
             if ctype not in ("benefit", "cost"):
                 raise ValueError(f"Criterion '{name}' has unknown type '{ctype}'.")
             is_benefit[j] = ctype == "benefit"

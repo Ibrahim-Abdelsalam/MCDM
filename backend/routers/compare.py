@@ -98,7 +98,12 @@ def compare_mcdm_methods(request: CompareRequest) -> CompareResponse:
 
             elif method == "VIKOR":
                 solver = VIKORSolver()
-                df_res = solver.solve(weights_crisp, scores_df, v=request.vikor_v)
+                df_res = solver.solve(
+                    weights_crisp,
+                    scores_df,
+                    v=request.vikor_v,
+                    criteria_types=criteria_types,
+                )
                 rankings = []
                 for _, r in df_res.iterrows():
                     aid = str(r["ID"])

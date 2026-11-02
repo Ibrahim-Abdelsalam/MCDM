@@ -22,7 +22,6 @@ if str(repo_root) not in sys.path:
 from app.core.dematel import DEMATELSolver
 from app.core.exceptions import FuzzyTOPSISValidationError, SingularMatrixError
 from app.core.fuzzy_topsis import FuzzyTOPSISSolver
-from app.core.synthetic import PlatformDatasetGenerator
 from app.core.topsis import TOPSISSolver
 
 EXACT_TOL = 1e-12
@@ -193,8 +192,8 @@ def test_fuzzify_scalars_rejects_values_outside_1_to_10():
 # ── Fuzzy TOPSIS on the generated workbook ───────────────────────────────────
 
 @pytest.fixture(scope="module")
-def sheets():
-    return PlatformDatasetGenerator(seed=42).generate_all(100, 25, 2018, 2023)
+def sheets(platform_sheets):
+    return platform_sheets
 
 
 def _year_case(sheets, entity: str, year: int):
@@ -202,7 +201,7 @@ def _year_case(sheets, entity: str, year: int):
     scores = (ratings[ratings["year"] == year]
               .pivot(index="entity_id", columns="criterion", values="raw_value")
               .reset_index().rename(columns={"entity_id": "ID"}))
-    aw = sheets["AHP_Weights"]
+    aw = sheets["AHP_Weights"].merge(sheets["Experts"][["expert_id", "entity_type"]], on="expert_id")
     weights = (aw[(aw["entity_type"] == entity) & (aw["year"] == year)]
                .groupby("criterion")["ahp_weight"].mean().to_dict())
     return scores, weights

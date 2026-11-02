@@ -6,6 +6,8 @@ import {
   RefreshCw,
   Check,
   TrendingUp,
+  ArrowUp,
+  ArrowDown,
   ArrowUpDown,
   Layers,
   Activity,
@@ -18,6 +20,40 @@ import { MathSym } from "../components/MathSym";
 
 type MethodOption = "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
 
+type SortState = { key: string; direction: "asc" | "desc" };
+
+const DIRECTION_LABELS = { asc: "low to high", desc: "high to low" };
+
+interface SortableHeaderProps {
+  label: string;
+  sortKey: string;
+  sort: SortState | null;
+  onSort: (key: string) => void;
+  className?: string;
+  buttonClassName?: string;
+}
+
+const SortableHeader: React.FC<SortableHeaderProps> = ({ label, sortKey, sort, onSort, className = "", buttonClassName = "" }) => {
+  const direction = sort?.key === sortKey ? sort.direction : null;
+  const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowUpDown;
+
+  return (
+    <th className={className} aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}>
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        title={`Sort ${DIRECTION_LABELS[direction === "asc" ? "desc" : "asc"]}`}
+        className={`inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white transition-colors ${
+          direction ? "text-brand-600 dark:text-brand-400" : ""
+        } ${buttonClassName}`}
+      >
+        <span>{label}</span>
+        <Icon className={`w-3 h-3 flex-shrink-0 ${direction ? "" : "opacity-50"}`} />
+      </button>
+    </th>
+  );
+};
+
 export const ComparePage: React.FC = () => {
   const { role, criteria, weights, alternatives } = useMCDM();
 
@@ -29,6 +65,7 @@ export const ComparePage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [compareResult, setCompareResult] = useState<CompareResponse | null>(null);
   const [activeMetricTab, setActiveMetricTab] = useState<"all" | "spearman" | "kendall" | "shifts">("all");
+  const [tableSort, setTableSort] = useState<SortState | null>(null);
 
   useEffect(() => {
     setErrorMsg(null);
@@ -87,6 +124,40 @@ export const ComparePage: React.FC = () => {
       setLoading(false);
     }
   };
+
+  const handleTableSort = (key: string) => {
+    setTableSort((prev) => ({
+      key,
+      direction: prev?.key === key && prev.direction === "asc" ? "desc" : "asc",
+    }));
+  };
+
+  // A sort on a method that has since been deselected no longer applies
+  const activeSort =
+    tableSort && (tableSort.key === "Alternative" || selectedMethods.some((m) => tableSort.key.startsWith(`${m}_`)))
+      ? tableSort
+      : null;
+
+  const sortedRows = [...(compareResult?.comparison_table ?? [])];
+  if (activeSort) {
+    const sign = activeSort.direction === "asc" ? 1 : -1;
+    const cellValue = (row: (typeof sortedRows)[number]) =>
+      activeSort.key === "Alternative" ? row.Alternative || row.id || "" : row[activeSort.key];
+
+    sortedRows.sort((a, b) => {
+      const va = cellValue(a);
+      const vb = cellValue(b);
+      // Rows without a value stay at the bottom in both directions
+      if (va === undefined || va === null) return vb === undefined || vb === null ? 0 : 1;
+      if (vb === undefined || vb === null) return -1;
+      if (typeof va === "number" && typeof vb === "number") return sign * (va - vb);
+      return sign * String(va).localeCompare(String(vb), undefined, { numeric: true });
+    });
+  }
+
+  const activeSortLabel = activeSort
+    ? `Sorted by ${activeSort.key.replace(/_(Rank|Score)$/, " $1").replace(/_/g, " ")}, ${DIRECTION_LABELS[activeSort.direction]}`
+    : null;
 
   // ECharts Bump / Slope Rank Trajectory Chart
   const bumpChartOption = compareResult
@@ -392,14 +463,23 @@ export const ComparePage: React.FC = () => {
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 Consolidated Method Comparison Table
               </h3>
-              <span className="text-xs text-slate-500">{compareResult.alternatives.length} alternatives</span>
+              <span className="text-xs text-slate-500">
+                {activeSortLabel && <>{activeSortLabel} · </>}
+                {compareResult.alternatives.length} alternatives
+              </span>
             </div>
 
             <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-100/80 border-b border-slate-200 dark:bg-slate-800/60 dark:border-slate-700">
-                    <th className="p-3 font-bold text-slate-700 dark:text-slate-300 min-w-[140px]">Alternative</th>
+                    <SortableHeader
+                      label="Alternative"
+                      sortKey="Alternative"
+                      sort={activeSort}
+                      onSort={handleTableSort}
+                      className="p-3 font-bold text-slate-700 dark:text-slate-300 min-w-[140px]"
+                    />
                     {selectedMethods.map((m) => (
                       <th
                         key={m}
@@ -414,14 +494,28 @@ export const ComparePage: React.FC = () => {
                     <th className="p-2"></th>
                     {selectedMethods.map((m) => (
                       <React.Fragment key={`${m}-sub`}>
-                        <th className="p-2 text-center border-l border-slate-200 dark:border-slate-700">Rank</th>
-                        <th className="p-2 text-right">Score</th>
+                        <SortableHeader
+                          label="Rank"
+                          sortKey={`${m}_Rank`}
+                          sort={activeSort}
+                          onSort={handleTableSort}
+                          className="p-2 text-center border-l border-slate-200 dark:border-slate-700"
+                          buttonClassName="uppercase tracking-wider"
+                        />
+                        <SortableHeader
+                          label="Score"
+                          sortKey={`${m}_Score`}
+                          sort={activeSort}
+                          onSort={handleTableSort}
+                          className="p-2 text-right"
+                          buttonClassName="uppercase tracking-wider"
+                        />
                       </React.Fragment>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {compareResult.comparison_table.map((row) => {
+                  {sortedRows.map((row) => {
                     const altId = row.Alternative || row.id || "";
                     return (
                       <tr key={altId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
