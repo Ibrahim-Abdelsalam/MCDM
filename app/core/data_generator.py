@@ -21,6 +21,8 @@ MAX_YEAR_CHANGE = 3.0
 MAX_CR = 0.10
 RI_9 = 1.45
 DRIFT_SCALE = 0.6
+# Experts differ in how noisy their judgments are, so some matrices reach the CR limit and get redrawn
+JUDGMENT_NOISE_RANGE = (0.25, 0.50)
 FACTOR_SCALE = 1.3
 PANEL_SIZE = 3
 DEFAULT_TFN_DELTA = 1
@@ -1003,6 +1005,7 @@ def _generate_ahp(seed: int, experts: pd.DataFrame) -> tuple[pd.DataFrame, pd.Da
         base = np.log([AHP_BASE_WEIGHTS[expert.entity_type][expert.industry][c] for c in order])
         expert_shift = rng.normal(0, 0.22, 9)
         year_shift = rng.normal(0, 0.12, 9)
+        judgment_noise = float(rng.uniform(*JUDGMENT_NOISE_RANGE))
         for year in YEARS:
             year_shift = 0.6 * year_shift + rng.normal(0, 0.12, 9)
             log_weight = base + expert_shift + year_shift
@@ -1011,7 +1014,7 @@ def _generate_ahp(seed: int, experts: pd.DataFrame) -> tuple[pd.DataFrame, pd.Da
                 cells = {}
                 for i in range(9):
                     for j in range(i + 1, 9):
-                        value = saaty_value(float(np.exp(log_weight[i] - log_weight[j] + rng.normal(0, 0.30))))
+                        value = saaty_value(float(np.exp(log_weight[i] - log_weight[j] + rng.normal(0, judgment_noise))))
                         cells[(i, j)] = value
                         matrix[i, j], matrix[j, i] = value, 1.0 / value
                 weights, lambda_max, ci, cr = eigen_metrics(matrix)

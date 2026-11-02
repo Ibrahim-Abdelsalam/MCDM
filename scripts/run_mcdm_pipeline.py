@@ -2,9 +2,9 @@
 """
 Run AHP -> Fuzzy AHP -> TOPSIS and VIKOR on the generated platform dataset.
 
-The experts of one entity type and year are combined into one pairwise matrix (geometric mean
-of their judgments), and that matrix goes through MCDMSolverEngine.run_pipeline. Companies that
-fail a qualification gate in that year are not ranked.
+The experts of one entity type and year go through MCDMSolverEngine.run_group_pipeline: AHP on the
+geometric mean of their judgments, then Fuzzy AHP on the geometric mean of their TFNs, using tfn_delta
+from the Config sheet. Companies that fail a qualification gate in that year are not ranked.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ repo_root = Path(__file__).resolve().parent.parent
 if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
-from app.core.ahp import AHPSolver
 from app.core.data_generator import generate_sheets
 from app.core.solver_engine import MCDMSolverEngine, PipelineResult
 
@@ -94,10 +93,14 @@ def print_result(
     print(f"    CR         = {ahp.cr:.4f}  ({'consistent' if ahp.is_consistent else 'FLAGGED: CR > 0.10'})")
 
     print("\n[2] Fuzzy AHP: criteria ranked by final weight, with the shift from the crisp AHP weights")
-    print(f"    {'Rank':<5}{'Criterion':<42}{'AHP':>8}{'Fuzzy (l, m, u)':>26}{'Fuzzy':>8}{'Shift':>9}")
+    print("    Total shift = method shift (eigenvector to geometric mean) + fuzzy shift (geometric mean to final weight)")
+    print(f"    {'Rank':<5}{'Criterion':<42}{'AHP':>8}{'GM':>8}{'Fuzzy (l, m, u)':>26}{'Final':>8}{'Method':>9}{'Fuzzy':>9}{'Total':>9}")
     for row in result.fuzzy_ahp.comparison_df.itertuples(index=False):
         tfn = f"({row.Fuzzy_L:.4f}, {row.Fuzzy_M:.4f}, {row.Fuzzy_U:.4f})"
-        print(f"    {row.Rank:<5}{row.Criterion[:40]:<42}{row.AHP_Weight:>8.4f}{tfn:>26}{row.Fuzzy_Weight:>8.4f}{row.Shift:>+9.4f}")
+        print(
+            f"    {row.Rank:<5}{row.Criterion[:40]:<42}{row.AHP_Weight:>8.4f}{row.GM_Weight:>8.4f}{tfn:>26}{row.Fuzzy_Weight:>8.4f}"
+            f"{row.Method_Shift:>+9.4f}{row.Fuzzy_Shift:>+9.4f}{row.Shift:>+9.4f}"
+        )
 
     table = result.fuzzy_ahp.comparison_df
     print(f"    Sum of final weights = {table['Fuzzy_Weight'].sum():.4f}; largest shift = {table['Shift'].abs().max():.4f}")
@@ -128,12 +131,12 @@ def main() -> None:
     args = parser.parse_args()
 
     sheets = pd.read_excel(args.workbook, sheet_name=None) if args.workbook else generate_sheets(args.seed)
+    tfn_delta = float(sheets["Config"].set_index("parameter")["value"]["tfn_delta"])
 
     engine = MCDMSolverEngine()
     for entity in ("supplier", "buyer"):
         matrices, crits, expert_crs = expert_matrices(sheets, entity, args.year)
-        combined = AHPSolver.aggregate_expert_matrices(matrices)
-        result = engine.run_pipeline(combined, year_scores(sheets, entity, args.year), crits)
+        result = engine.run_group_pipeline(matrices, year_scores(sheets, entity, args.year), crits, tfn_delta=tfn_delta)
         print_result(entity, args.year, expert_crs, result, args.top, unqualified_ids(sheets, entity, args.year))
 
 

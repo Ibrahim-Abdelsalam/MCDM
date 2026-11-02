@@ -98,6 +98,17 @@ class WeightSchemeDialog(QDialog):
         name_layout.addWidget(self.name_input)
         left_layout.addLayout(name_layout)
 
+        delta_layout = QHBoxLayout()
+        delta_layout.addWidget(QLabel("Fuzzy spread (tfn_delta):"))
+        self.tfn_delta_input = QDoubleSpinBox()
+        self.tfn_delta_input.setRange(0.0, 8.0)
+        self.tfn_delta_input.setSingleStep(0.5)
+        self.tfn_delta_input.setValue(1.0)
+        self.tfn_delta_input.valueChanged.connect(lambda _value: self.update_preview())
+        delta_layout.addWidget(self.tfn_delta_input)
+        delta_layout.addStretch()
+        left_layout.addLayout(delta_layout)
+
         # AHP Matrix Table
         n = len(self.criteria_names)
         self.matrix_table = QTableWidget(n, n)
@@ -186,7 +197,7 @@ class WeightSchemeDialog(QDialog):
                     matrix[i, j] = widget.value()
 
         ahp_result = AHPSolver().analyze(matrix, self.criteria_names)
-        return ahp_result, FuzzyAHPSolver().analyze(ahp_result)
+        return ahp_result, FuzzyAHPSolver().analyze(ahp_result, tfn_delta=self.tfn_delta_input.value())
 
     def update_preview(self) -> None:
         """Update the consistency check and the crisp vs fuzzy weights preview."""
@@ -205,14 +216,18 @@ class WeightSchemeDialog(QDialog):
             f"CR = {ahp_result.cr:.4f}</p>",
             "<table width='100%' cellpadding='3'>",
             "<tr><th align='left'>#</th><th align='left'>Criterion</th><th align='right'>AHP</th>"
-            "<th align='right'>Fuzzy</th><th align='right'>Shift</th></tr>",
+            "<th align='right'>GM</th><th align='right'>Fuzzy</th><th align='right'>Method</th>"
+            "<th align='right'>Fuzzy shift</th><th align='right'>Total</th></tr>",
         ]
         for row in fuzzy_result.comparison_df.itertuples(index=False):
             html_lines.append(
                 f"<tr><td>{row.Rank}</td><td>{row.Criterion}</td><td align='right'>{row.AHP_Weight:.4f}</td>"
-                f"<td align='right'>{row.Fuzzy_Weight:.4f}</td><td align='right'>{row.Shift:+.4f}</td></tr>"
+                f"<td align='right'>{row.GM_Weight:.4f}</td><td align='right'>{row.Fuzzy_Weight:.4f}</td>"
+                f"<td align='right'>{row.Method_Shift:+.4f}</td><td align='right'>{row.Fuzzy_Shift:+.4f}</td>"
+                f"<td align='right'>{row.Shift:+.4f}</td></tr>"
             )
         html_lines.append("</table>")
+        html_lines.append("<p>GM = geometric mean of the same judgments. Method = GM - AHP. Fuzzy shift = Fuzzy - GM.</p>")
         self.preview_text.setHtml("".join(html_lines))
 
     def save_scheme(self) -> None:

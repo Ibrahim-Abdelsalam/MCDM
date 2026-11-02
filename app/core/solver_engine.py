@@ -11,7 +11,7 @@ import pandas as pd
 
 from .ahp import CR_THRESHOLD, AHPResult, AHPSolver
 from .dematel import DEMATELResult, DEMATELSolver
-from .fuzzy_ahp import FuzzyAHPResult, FuzzyAHPSolver
+from .fuzzy_ahp import DEFAULT_TFN_DELTA, FuzzyAHPResult, FuzzyAHPSolver
 from .fuzzy_topsis import FuzzyTOPSISSolver
 from .topsis import TOPSISSolver
 from .vikor import VIKORSolver
@@ -94,6 +94,7 @@ class MCDMSolverEngine:
         *,
         criteria_types: dict[str, str] | None = None,
         v: float = 0.5,
+        tfn_delta: float = DEFAULT_TFN_DELTA,
     ) -> PipelineResult:
         """
         Run the weighting and ranking pipeline in order:
@@ -106,21 +107,63 @@ class MCDMSolverEngine:
             criteria_names: Optional criteria names when passing a raw 2D numpy array.
             criteria_types: Optional {criterion: "benefit" | "cost"} override for TOPSIS and VIKOR.
             v: VIKOR v parameter (0.0-1.0, default 0.5).
+            tfn_delta: Spread of the Fuzzy AHP TFNs for judgments 2-8 (default 1).
 
         Returns:
             PipelineResult. A matrix with CR > 0.10 raises a UserWarning and is flagged through
             ahp.is_consistent = False; the pipeline still completes.
         """
         ahp_result = self.ahp_solver.analyze(pairwise_input, criteria_names)
+        return self._finish_pipeline(ahp_result, scores_df, criteria_types, v, tfn_delta)
+
+    def run_group_pipeline(
+        self,
+        expert_matrices: Sequence[np.ndarray],
+        scores_df: pd.DataFrame,
+        criteria_names: Sequence[str],
+        *,
+        criteria_types: dict[str, str] | None = None,
+        v: float = 0.5,
+        tfn_delta: float = DEFAULT_TFN_DELTA,
+    ) -> PipelineResult:
+        """
+        Run the same pipeline for several experts: AHP on the geometric mean of their judgments,
+        then Fuzzy AHP on the geometric mean of their TFNs, then TOPSIS and VIKOR.
+
+        Args:
+            expert_matrices: One crisp pairwise matrix per expert, in the same criteria order.
+            scores_df: DataFrame with ID column and criterion score columns.
+            criteria_names: Criteria names in the order of the matrices.
+            criteria_types: Optional {criterion: "benefit" | "cost"} override for TOPSIS and VIKOR.
+            v: VIKOR v parameter (0.0-1.0, default 0.5).
+            tfn_delta: Spread of the Fuzzy AHP TFNs for judgments 2-8 (default 1).
+
+        Returns:
+            PipelineResult, with the same CR handling as run_pipeline.
+        """
+        combined = AHPSolver.aggregate_expert_matrices(expert_matrices)
+        ahp_result = self.ahp_solver.analyze(combined, criteria_names)
+        return self._finish_pipeline(ahp_result, scores_df, criteria_types, v, tfn_delta, expert_matrices)
+
+    def _finish_pipeline(
+        self,
+        ahp_result: AHPResult,
+        scores_df: pd.DataFrame,
+        criteria_types: dict[str, str] | None,
+        v: float,
+        tfn_delta: float,
+        expert_matrices: Sequence[np.ndarray] | None = None,
+    ) -> PipelineResult:
+        """Flag an inconsistent AHP result, then run Fuzzy AHP, TOPSIS and VIKOR."""
         if not ahp_result.is_consistent:
             warnings.warn(
                 f"Pairwise matrix is inconsistent: CR = {ahp_result.cr:.4f} > {CR_THRESHOLD:.2f}. "
                 "Re-evaluation of the judgments is recommended.",
                 UserWarning,
-                stacklevel=2,
+                stacklevel=3,
             )
 
-        fuzzy_result = self.fuzzy_ahp_solver.analyze(ahp_result)
+        fuzzy_result = self.fuzzy_ahp_solver.analyze(ahp_result, tfn_delta, expert_matrices)
         final_weights = fuzzy_result.weights
 
         return PipelineResult(

@@ -51,6 +51,9 @@ class WeightsRequest(BaseModel):
     fuzzy_matrix: list[list[list[float]]] | None = Field(
         None, description="Square (n x n) fuzzy pairwise matrix of TFN triplets [l, m, u]"
     )
+    tfn_delta: float = Field(
+        1.0, ge=0.0, description="Spread of the TFNs for judgments 2-8 when FUZZY_AHP fuzzifies a crisp matrix"
+    )
 
     @model_validator(mode="after")
     def validate_matrices(self) -> WeightsRequest:

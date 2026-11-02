@@ -24,6 +24,7 @@ export interface WeightsRequest {
   criteria: string[];
   matrix?: number[][];
   fuzzy_matrix?: number[][][];
+  tfn_delta?: number;
 }
 
 export interface WeightsResponse {

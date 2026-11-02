@@ -2,7 +2,7 @@
 
 A comprehensive multi-criteria decision-support platform for **Supplier and Buyer Selection** featuring 6 MCDM methods:
 - **AHP** (Analytic Hierarchy Process)
-- **Fuzzy AHP** (Triangular Fuzzy Numbers with Extent Analysis)
+- **Fuzzy AHP** (Triangular Fuzzy Numbers with Buckley's fuzzy geometric mean)
 - **TOPSIS** (Technique for Order of Preference by Similarity to Ideal Solution)
 - **Fuzzy TOPSIS** (Fuzzy Positive/Negative Ideal Solutions)
 - **VIKOR** (Compromise Ranking with Compromise Solution Verification)
@@ -267,7 +267,7 @@ Rules the generator follows:
 - **Ratings**: 9 rows per company-year, `raw_value` from 1 to 10 with 2 decimals, year-to-year change at most 3 points. `gate_status` is `fail` exactly when a gated criterion is below 4.0, and blank for criteria without a gate. A company-year is qualified only if no gate fails.
 - **Direction**: `Cost / Price Competitiveness` is the only cost criterion, so a higher raw value is worse. A positive event impact lowers it.
 - **Events**: harmful events have a negative impact, beneficial events a positive one, and each event type affects only certain criteria. The impact flows into that year's raw value.
-- **AHP**: 36 upper-triangle Saaty judgments per matrix, and any matrix with CR > 0.10 is redrawn. `ahp_weight`, `lambda_max`, `CI` and `CR` are computed from the principal eigenvector of that matrix.
+- **AHP**: 36 upper-triangle Saaty judgments per matrix. Experts differ in how noisy their judgments are, so some matrices reach the CR limit, and any matrix with CR > 0.10 is redrawn. `ahp_weight`, `lambda_max`, `CI` and `CR` are computed from the principal eigenvector of that matrix.
 - **Fuzzy AHP**: 1 is (1, 1, 1), 9 is (9, 9, 9), and 2-8 are (k - `tfn_delta`, k, k + `tfn_delta`) limited to 1-9, with reciprocals (1/u, 1/m, 1/l). `l`, `m`, `u` are live formulas that read `tfn_delta` from the `Config` sheet.
 - **DEMATEL**: one full 9x9 matrix per expert and scenario, integers 0-4 with a zero diagonal, never symmetric. The typical influence levels are modelling assumptions, not expert findings.
 - **Fuzzy TOPSIS**: 3 experts per scenario and entity type rate each qualified company. Companies that fail a gate are not rated that year.
@@ -306,12 +306,14 @@ AHP (eigenvector weights + consistency check) → Fuzzy AHP (uncertainty-adjuste
 
 ### AHP (Analytical Hierarchy Process)
 - **Weights**: Saaty's principal eigenvector, A·w = λmax·w, normalized to sum to 1
-- **Consistency**: CI = (λmax − n)/(n − 1), CR = CI/RI with Saaty's RI table; CR > 0.10 is flagged
+- **Consistency**: CI = (λmax − n)/(n − 1), CR = CI/RI with Saaty's RI table (up to 15 criteria); CR > 0.10 is flagged
+- **Input rules**: Missing, duplicate and non-reciprocal judgments and values outside 1/9 to 9 are rejected. Rounded reciprocals such as 0.3333 (within 1%) and non-integer combined judgments are accepted.
 
 ### Fuzzy AHP
-- **Input**: The same pairwise matrix, fuzzified: 1 becomes (1, 1, 1), 2–8 become (k−1, k, k+1), 9 becomes (9, 9, 9), combined judgments between these values are interpolated linearly, and reciprocals are (1/u, 1/m, 1/l)
+- **Input**: The same pairwise matrix, fuzzified: 1 becomes (1, 1, 1), 2–8 become (k − `tfn_delta`, k, k + `tfn_delta`) limited to 1–9 with `tfn_delta` 1 by default (set it on the Criteria Weights page, in the desktop weight dialog, through the API, or on the workbook's `Config` sheet), 9 becomes (9, 9, 9), and reciprocals are (1/u, 1/m, 1/l). A single non-integer judgment is interpolated between these values.
+- **Several experts**: `run_group_pipeline` runs AHP on the geometric mean of their judgments and Fuzzy AHP on the geometric mean of their TFNs.
 - **Weights**: Buckley's fuzzy geometric mean, defuzzified by centroid and normalized to sum to 1
-- **Output**: Criteria ranked by final weight, reported next to the crisp AHP weights so the shift is visible
+- **Output**: Criteria ranked by final weight, reported next to the crisp AHP weights so the shift is visible. The total shift is split into a method shift (eigenvector to the plain geometric mean of the same judgments) and a fuzzy shift (geometric mean to final weight), and only the fuzzy shift is the effect of the judgment uncertainty.
 
 ### TOPSIS (Technique for Order Preference by Similarity to Ideal Solution)
 - **Normalization**: Vector normalization (Euclidean)

@@ -28,6 +28,8 @@ export const WeightsPage: React.FC = () => {
     setWeights,
     pairwiseMatrix,
     setPairwiseMatrix,
+    tfnDelta,
+    setTfnDelta,
     savedSchemes,
     applyWeightScheme,
     saveCurrentScheme,
@@ -78,6 +80,7 @@ export const WeightsPage: React.FC = () => {
         method: "FUZZY_AHP",
         criteria: critNames,
         matrix: matrixToUse,
+        tfn_delta: tfnDelta,
       })
         .then(applyWeightsResponse)
         .catch((err) => {
@@ -105,6 +108,15 @@ export const WeightsPage: React.FC = () => {
     nextMatrix[i][j] = val;
     nextMatrix[j][i] = parseFloat((1.0 / val).toFixed(4));
     setPairwiseMatrix(nextMatrix);
+    setIsDirty(true);
+    setAppliedNotice(false);
+    setViewedProfile(null);
+  };
+
+  const handleTfnDeltaChange = (valStr: string) => {
+    const val = parseFloat(valStr);
+    if (Number.isNaN(val) || val < 0) return;
+    setTfnDelta(val);
     setIsDirty(true);
     setAppliedNotice(false);
     setViewedProfile(null);
@@ -163,6 +175,7 @@ export const WeightsPage: React.FC = () => {
         method: "FUZZY_AHP",
         criteria: critNames,
         matrix: matrixToUse,
+        tfn_delta: tfnDelta,
       });
 
       applyWeightsResponse(res);
@@ -191,6 +204,7 @@ export const WeightsPage: React.FC = () => {
           method: "FUZZY_AHP",
           criteria: critNames,
           matrix: demoMatrix,
+          tfn_delta: tfnDelta,
         });
         applyWeightsResponse(res);
         setIsDirty(false);
@@ -395,9 +409,21 @@ export const WeightsPage: React.FC = () => {
                 Saaty Pairwise Comparison Matrix (<MathSym>A</MathSym>)
               </h3>
               <p className="text-xs text-slate-500">
-                1 = Equal, 3 = Moderate, 5 = Strong, 7 = Very Strong, 9 = Extreme. Reciprocals update automatically.
+                1 = Equal, 3 = Moderate, 5 = Strong, 7 = Very Strong, 9 = Extreme. Values from 1/9 to 9. Reciprocals update automatically.
               </p>
             </div>
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+              <span>Fuzzy spread (tfn_delta)</span>
+              <input
+                type="number"
+                min={0}
+                max={8}
+                step={0.5}
+                value={tfnDelta}
+                onChange={(e) => handleTfnDeltaChange(e.target.value)}
+                className="w-16 px-1.5 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-brand-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
+              />
+            </label>
           </div>
 
           <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
@@ -431,6 +457,8 @@ export const WeightsPage: React.FC = () => {
                             <input
                               type="number"
                               step="any"
+                              min={0.1111}
+                              max={9}
                               value={val}
                               onChange={(e) => handleCellChange(i, j, e.target.value)}
                               className="w-16 px-1.5 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-brand-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
@@ -611,7 +639,10 @@ export const WeightsPage: React.FC = () => {
             Crisp AHP vs Fuzzy AHP Weights
           </h3>
           <p className="text-xs text-slate-500">
-            Judgments become triangular fuzzy numbers: 1 → (1, 1, 1), 2–8 → (k−1, k, k+1), 9 → (9, 9, 9), with reciprocals (1/u, 1/m, 1/l). Fuzzy weights use Buckley's fuzzy geometric mean; the final weight is their centroid, normalized to sum to 1.
+            Judgments become triangular fuzzy numbers: 1 → (1, 1, 1), 2–8 → (k−{tfnDelta}, k, k+{tfnDelta}) limited to 1–9, 9 → (9, 9, 9), with reciprocals (1/u, 1/m, 1/l). Fuzzy weights use Buckley's fuzzy geometric mean; the final weight is their centroid, normalized to sum to 1.
+          </p>
+          <p className="text-xs text-slate-500">
+            The total shift has two parts. Method Shift is the change from the eigenvector to the plain geometric mean of the same judgments, before any fuzziness. Fuzzy Shift is the change from the geometric mean to the final weight, which is the effect of the judgment uncertainty.
           </p>
           <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
             <table className="w-full text-xs border-collapse">
@@ -620,29 +651,38 @@ export const WeightsPage: React.FC = () => {
                   <th className="p-3 text-left font-bold">Rank</th>
                   <th className="p-3 text-left font-bold">Criterion</th>
                   <th className="p-3 text-right font-bold">AHP Weight</th>
+                  <th className="p-3 text-right font-bold">Geometric Mean</th>
                   <th className="p-3 text-right font-bold">Fuzzy Weight (l, m, u)</th>
                   <th className="p-3 text-right font-bold">Final Weight</th>
-                  <th className="p-3 text-right font-bold">Shift</th>
+                  <th className="p-3 text-right font-bold">Method Shift</th>
+                  <th className="p-3 text-right font-bold">Fuzzy Shift</th>
+                  <th className="p-3 text-right font-bold">Total Shift</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
                 {Object.keys(calculatedWeights)
                   .sort((a, b) => (criteriaRanks[a] ?? 0) - (criteriaRanks[b] ?? 0))
                   .map((name) => {
-                    const shift = calculatedWeights[name] - (crispWeights[name] ?? 0);
+                    const crisp = crispWeights[name] ?? 0;
+                    // The middle fuzzy weight is the plain geometric mean of the judgments
+                    const geometricMean = fuzzyWeights[name]?.[1] ?? crisp;
+                    const shifts = [geometricMean - crisp, calculatedWeights[name] - geometricMean, calculatedWeights[name] - crisp];
                     return (
                       <tr key={name}>
                         <td className="p-3 font-mono">{criteriaRanks[name]}</td>
                         <td className="p-3 font-semibold">{name}</td>
-                        <td className="p-3 text-right font-mono">{(crispWeights[name] ?? 0).toFixed(4)}</td>
+                        <td className="p-3 text-right font-mono">{crisp.toFixed(4)}</td>
+                        <td className="p-3 text-right font-mono">{geometricMean.toFixed(4)}</td>
                         <td className="p-3 text-right font-mono whitespace-nowrap">
                           ({(fuzzyWeights[name] ?? []).map((x) => x.toFixed(4)).join(", ")})
                         </td>
                         <td className="p-3 text-right font-mono">{calculatedWeights[name].toFixed(4)}</td>
-                        <td className="p-3 text-right font-mono">
-                          {shift >= 0 ? "+" : ""}
-                          {shift.toFixed(4)}
-                        </td>
+                        {shifts.map((shift, column) => (
+                          <td key={column} className="p-3 text-right font-mono">
+                            {shift >= 0 ? "+" : ""}
+                            {shift.toFixed(4)}
+                          </td>
+                        ))}
                       </tr>
                     );
                   })}

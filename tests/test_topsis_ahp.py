@@ -232,15 +232,12 @@ def test_fuzzy_ahp_methods_tex_table_11_reproduction():
     pairwise_df = pd.DataFrame(pairwise_data)
     weights = FuzzyAHPSolver().derive_weights(pairwise_df)
 
-    # Expected normalized weights from Methods.tex Table 13:
-    # Price: ~0.5974 (exact: 0.5999)
-    # Storage: ~0.1389 (exact: 0.1376)
-    # Camera: ~0.1985 (exact: 0.1977)
-    # Looks: ~0.0652 (exact: 0.0648)
-    assert weights["Price"] == pytest.approx(0.598, abs=3e-3)
-    assert weights["Storage"] == pytest.approx(0.138, abs=3e-3)
-    assert weights["Camera"] == pytest.approx(0.198, abs=3e-3)
-    assert weights["Looks"] == pytest.approx(0.065, abs=3e-3)
+    # Exact values, computed separately. Methods.tex Table 13 states 0.5974, 0.1389, 0.1985, 0.0652,
+    # but its total of 1.058 comes from rounded fuzzy weights; its own bracketed values give 1.0527.
+    assert weights["Price"] == pytest.approx(0.600646, abs=1e-6)
+    assert weights["Storage"] == pytest.approx(0.137515, abs=1e-6)
+    assert weights["Camera"] == pytest.approx(0.196858, abs=1e-6)
+    assert weights["Looks"] == pytest.approx(0.064982, abs=1e-6)
     assert sum(weights.values()) == pytest.approx(1.0, abs=1e-9)
 
 
@@ -308,10 +305,11 @@ def test_ahp_consistency_consistent_matrix():
         ]
     )
     metrics = AHPSolver().compute_consistency(mat)
-    # Expected from Methods.tex Table 8 / Eq. 491-497:
-    # lambda_max ~ 4.1007, CI ~ 0.0336, CR ~ 0.0373 < 0.10
-    assert metrics["lambda_max"] == pytest.approx(4.117, abs=0.03)
-    assert metrics["CR"] == pytest.approx(0.04, abs=0.02)
+    # Exact principal eigenvalue, computed separately. Methods.tex Table 8 states 4.10074 and CR 0.0373
+    # because it averages normalized columns, an approximation of the eigenvector.
+    assert metrics["lambda_max"] == pytest.approx(4.099205, abs=1e-6)
+    assert metrics["CI"] == pytest.approx(0.033068, abs=1e-6)
+    assert metrics["CR"] == pytest.approx(0.036743, abs=1e-6)
     assert metrics["is_consistent"] is True
 
 
@@ -460,7 +458,7 @@ def test_fuzzy_ahp_solver_isolated_module():
 
     solver = FuzzyAHPSolver()
     weights = solver.derive_weights(pairwise_df)
-    assert weights["Price"] == pytest.approx(0.598, abs=3e-3)
+    assert weights["Price"] == pytest.approx(0.600646, abs=1e-6)
     assert sum(weights.values()) == pytest.approx(1.0, abs=1e-9)
 
     # Fuzzy non-defuzzified weights

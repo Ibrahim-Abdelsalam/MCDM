@@ -17,6 +17,11 @@ _EPS = 1e-12
 
 CR_THRESHOLD = 0.10
 
+SAATY_MAX = 9.0
+
+# Allowance for rounded reciprocals: 0.3333 * 3 and 0.111 * 9 pass, 0.14 * 7 does not
+RECIPROCAL_TOLERANCE = 0.01
+
 SAATY_RI_TABLE: dict[int, float] = {
     1: 0.00,
     2: 0.00,
@@ -28,7 +33,51 @@ SAATY_RI_TABLE: dict[int, float] = {
     8: 1.41,
     9: 1.45,
     10: 1.49,
+    11: 1.51,
+    12: 1.48,
+    13: 1.56,
+    14: 1.57,
+    15: 1.59,
 }
+
+
+def random_index(n: int) -> float:
+    """Saaty's Random Index for n criteria."""
+    if n not in SAATY_RI_TABLE:
+        raise ValueError(f"No Random Index is published for {n} criteria; the table covers up to {max(SAATY_RI_TABLE)}.")
+    return SAATY_RI_TABLE[n]
+
+
+def is_on_saaty_scale(value: float) -> bool:
+    """True from 1/9 to 9, which includes rounded reciprocals and non-integer combined judgments."""
+    return max(value, 1.0 / value) <= SAATY_MAX * (1.0 + RECIPROCAL_TOLERANCE)
+
+
+def are_reciprocal(a: float, b: float) -> bool:
+    """True when b is 1/a, allowing for a rounded reciprocal."""
+    return abs(a * b - 1.0) <= RECIPROCAL_TOLERANCE + _EPS
+
+
+def validate_pairwise_matrix(matrix: np.ndarray, criteria: Sequence[str]) -> None:
+    """Reject a matrix that is not a reciprocal set of judgments on Saaty's scale."""
+    if len(set(criteria)) != len(criteria):
+        raise ValueError(f"Criteria names must be unique, got {list(criteria)}.")
+    if not np.isfinite(matrix).all() or (matrix <= 0).any():
+        raise ValueError("Pairwise matrix must contain finite, strictly positive values.")
+
+    n = matrix.shape[0]
+    for i in range(n):
+        if abs(matrix[i, i] - 1.0) > 1e-9:
+            raise ValueError(f"The diagonal must be 1, got {matrix[i, i]} at {criteria[i]}.")
+        for j in range(n):
+            if i != j and not is_on_saaty_scale(matrix[i, j]):
+                raise ValueError(f"Judgment at ({criteria[i]}, {criteria[j]}) must be on Saaty's scale from 1/9 to 9 (got {matrix[i, j]}).")
+        for j in range(i + 1, n):
+            if not are_reciprocal(matrix[i, j], matrix[j, i]):
+                raise ValueError(
+                    f"Judgments at ({criteria[i]}, {criteria[j]}) and ({criteria[j]}, {criteria[i]}) must be reciprocal "
+                    f"(got {matrix[i, j]} and {matrix[j, i]})."
+                )
 
 
 @dataclass(frozen=True)
@@ -124,8 +173,11 @@ class AHPSolver:
         if not np.isfinite(stack).all() or (stack <= 0).any():
             raise ValueError("Expert matrices must contain finite, strictly positive values.")
 
+        n = stack.shape[1]
+        for matrix in stack:
+            validate_pairwise_matrix(matrix, [f"C{i + 1}" for i in range(n)])
+
         aggregated = np.exp(np.mean(np.log(stack), axis=0))
-        n = aggregated.shape[0]
         for i in range(n):
             aggregated[i, i] = 1.0
             for j in range(i + 1, n):
@@ -147,9 +199,23 @@ class AHPSolver:
                 if "comparison_value" not in pairwise_input.columns:
                     raise ValueError("pairwise_df must contain 'comparison_value'; use FuzzyAHPSolver for fuzzy judgments.")
 
+                repeated = pairwise_input[pairwise_input.duplicated(["criterion_i", "criterion_j"])]
+                if not repeated.empty:
+                    first = repeated.iloc[0]
+                    raise ValueError(f"Duplicate judgment for ({first['criterion_i']}, {first['criterion_j']}).")
+
                 crits = list(pd.concat([pairwise_input["criterion_i"], pairwise_input["criterion_j"]]).unique())
                 c_idx = {c: i for i, c in enumerate(crits)}
                 provided_pairs = set(zip(pairwise_input["criterion_i"], pairwise_input["criterion_j"]))
+
+                missing = [
+                    (a, b)
+                    for i, a in enumerate(crits)
+                    for b in crits[i + 1:]
+                    if (a, b) not in provided_pairs and (b, a) not in provided_pairs
+                ]
+                if missing:
+                    raise ValueError(f"{len(missing)} pairwise judgment(s) are missing, for example {missing[0]}.")
 
                 mat = np.ones((len(crits), len(crits)), dtype=float)
                 for _, row in pairwise_input.iterrows():
@@ -163,8 +229,16 @@ class AHPSolver:
             else:
                 if pairwise_input.shape[0] != pairwise_input.shape[1] or not pd.api.types.is_numeric_dtype(pairwise_input.dtypes.iloc[0]):
                     raise ValueError("pairwise_df must contain 'criterion_i' and 'criterion_j' columns or be a square matrix.")
-                mat = pairwise_input.to_numpy(dtype=float)
                 crits = list(pairwise_input.columns)
+                rows = pairwise_input
+                if not isinstance(pairwise_input.index, pd.RangeIndex):
+                    # Named rows may be in another order than the columns
+                    if sorted(map(str, pairwise_input.index)) != sorted(map(str, crits)):
+                        raise ValueError("The row labels of a square pairwise_df must match its column names.")
+                    if len(set(crits)) != len(crits):
+                        raise ValueError(f"Criteria names must be unique, got {crits}.")
+                    rows = pairwise_input.loc[crits]
+                mat = rows.to_numpy(dtype=float)
         else:
             mat = np.asarray(pairwise_input, dtype=float)
             if mat.ndim != 2:
@@ -177,8 +251,7 @@ class AHPSolver:
             raise ValueError(f"AHP requires at least 2 criteria, found {mat.shape[0]}.")
         if len(crits) != mat.shape[0]:
             raise ValueError(f"criteria_names length ({len(crits)}) must match matrix dimension ({mat.shape[0]}).")
-        if not np.isfinite(mat).all() or (mat <= 0).any():
-            raise ValueError("Pairwise matrix must contain finite, strictly positive values.")
+        validate_pairwise_matrix(mat, crits)
         return mat, crits
 
     @staticmethod
@@ -210,7 +283,7 @@ class AHPSolver:
             }
 
         ci = max(0.0, (lambda_max - n) / (n - 1))
-        ri = SAATY_RI_TABLE.get(n, 1.49 if n > 10 else 1.45)
+        ri = random_index(n)
         cr = max(0.0, ci / ri) if ri > 0 else 0.0
 
         return {
@@ -222,4 +295,15 @@ class AHPSolver:
         }
 
 
-__all__ = ["AHPResult", "AHPSolver", "CR_THRESHOLD", "SAATY_RI_TABLE"]
+__all__ = [
+    "AHPResult",
+    "AHPSolver",
+    "CR_THRESHOLD",
+    "RECIPROCAL_TOLERANCE",
+    "SAATY_MAX",
+    "SAATY_RI_TABLE",
+    "are_reciprocal",
+    "is_on_saaty_scale",
+    "random_index",
+    "validate_pairwise_matrix",
+]

@@ -119,7 +119,7 @@ def test_fuzzify_rejects_invalid_input(value):
 
 
 def test_fuzzy_ahp_reproduces_methods_tables():
-    """Methods.tex Table 6 fuzzifies into Table 11 and gives the weights of Table 13."""
+    """Methods.tex Table 6 fuzzifies into Table 11, and Buckley's method gives the exact weights."""
     crit = ["Price", "Storage", "Camera", "Looks"]
     A = np.array(
         [
@@ -138,9 +138,10 @@ def test_fuzzy_ahp_reproduces_methods_tables():
     np.testing.assert_allclose(got[["l", "m", "u"]].to_numpy(), table_11, atol=EXACT_TOL)
 
     weights = FuzzyAHPSolver().analyze(AHPSolver().analyze(A, crit)).weights
-    expected = {"Price": 0.598, "Storage": 0.138, "Camera": 0.198, "Looks": 0.065}
+    # Exact values, computed separately; Table 13 carries rounding errors (see test_topsis_ahp.py)
+    expected = {"Price": 0.600646, "Storage": 0.137515, "Camera": 0.196858, "Looks": 0.064982}
     for c, w in expected.items():
-        assert weights[c] == pytest.approx(w, abs=3e-3), c
+        assert weights[c] == pytest.approx(w, abs=1e-6), c
 
 
 def test_fuzzify_matrix_on_stored_matrices(matrices):
@@ -222,7 +223,10 @@ def test_analyze_report_shows_crisp_fuzzy_shift_and_ranks(matrices):
     fuzzy = FuzzyAHPSolver().analyze(ahp_result)
     table = fuzzy.comparison_df
 
-    assert list(table.columns) == ["Criterion", "AHP_Weight", "Fuzzy_L", "Fuzzy_M", "Fuzzy_U", "Fuzzy_Weight", "Shift", "Rank"]
+    assert list(table.columns) == [
+        "Criterion", "AHP_Weight", "Fuzzy_L", "Fuzzy_M", "Fuzzy_U", "Fuzzy_Weight",
+        "GM_Weight", "Method_Shift", "Fuzzy_Shift", "Shift", "Rank",
+    ]
     assert sorted(table["Criterion"]) == sorted(crit)
     for row in table.itertuples(index=False):
         assert row.AHP_Weight == ahp_result.weights[row.Criterion]

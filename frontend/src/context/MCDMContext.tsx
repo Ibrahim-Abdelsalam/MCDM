@@ -31,6 +31,9 @@ interface MCDMContextType {
   pairwiseMatrix: number[][];
   setPairwiseMatrix: React.Dispatch<React.SetStateAction<number[][]>>;
 
+  tfnDelta: number;
+  setTfnDelta: React.Dispatch<React.SetStateAction<number>>;
+
   fuzzyPairwiseMatrix: number[][][];
   setFuzzyPairwiseMatrix: React.Dispatch<React.SetStateAction<number[][][]>>;
 
@@ -65,6 +68,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [alternatives, setAlternatives] = useState<AlternativeDef[]>([]);
   const [weights, setWeights] = useState<Record<string, number>>({});
   const [pairwiseMatrix, setPairwiseMatrix] = useState<number[][]>([]);
+  const [tfnDelta, setTfnDelta] = useState<number>(1);
   const [fuzzyPairwiseMatrix, setFuzzyPairwiseMatrix] = useState<number[][][]>([]);
   const [dematelMatrix, setDematelMatrix] = useState<number[][]>([]);
 
@@ -394,6 +398,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAlternatives([]);
     setWeights({});
     setPairwiseMatrix([]);
+    setTfnDelta(1);
     setFuzzyPairwiseMatrix([]);
     setDematelMatrix([]);
   };
@@ -428,6 +433,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setWeights,
         pairwiseMatrix,
         setPairwiseMatrix,
+        tfnDelta,
+        setTfnDelta,
         fuzzyPairwiseMatrix,
         setFuzzyPairwiseMatrix,
         dematelMatrix,

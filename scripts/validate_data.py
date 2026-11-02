@@ -328,6 +328,7 @@ def validate(path: Path) -> tuple[Report, dict]:
     report.check("AHP weights sum to 1", gaps["sum"] <= 1e-9, f"largest gap {gaps['sum']:.1e}")
     report.check("lambda_max, CI, RI, CR match", gaps["lambda"] <= TOLERANCE and gaps["ci"] <= TOLERANCE and gaps["cr"] <= TOLERANCE and ri_ok, f"gaps {gaps['lambda']:.1e}, {gaps['ci']:.1e}, {gaps['cr']:.1e}")
     report.check("Every CR <= 0.10", max_cr <= 0.10 and ac.CR.max() <= 0.10, f"largest CR {max_cr:.4f}")
+    report.check("Data reaches the CR limit (largest CR >= 0.08)", max_cr >= 0.08, f"{int((ac.CR > 0.08).sum())} matrices above 0.08")
     allowed = {float(k) for k in SAATY} | {1 / k for k in SAATY}
     report.check("Comparison values on Saaty's scale", all(any(abs(v - a) < 1e-12 for a in allowed) for v in pw.comparison_value.unique()) and pw.groupby(key).size().eq(36).all())
     terms = pw.comparison_value.map(lambda v: SAATY[int(round(v))] if v >= 1 else "Inverse of " + SAATY[int(round(1 / v))])

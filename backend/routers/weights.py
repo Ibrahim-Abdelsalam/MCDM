@@ -56,7 +56,7 @@ def compute_weights(request: WeightsRequest) -> WeightsResponse:
             ahp_solver = AHPSolver()
             mat = np.array(request.matrix, dtype=float)
             ahp_result = ahp_solver.analyze(mat, criteria_names=crits)
-            fuzzy_result = FuzzyAHPSolver().analyze(ahp_result)
+            fuzzy_result = FuzzyAHPSolver().analyze(ahp_result, tfn_delta=request.tfn_delta)
 
             return WeightsResponse(
                 method="FUZZY_AHP",

@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from app.core import data_generator
 from app.core.data_generator import (
     SHEET_ORDER,
     eigen_metrics,
@@ -56,6 +57,27 @@ def test_different_seed_changes_values_but_not_structure(platform_sheets):
     assert not np.array_equal(other["AHP_Pairwise"]["comparison_value"], platform_sheets["AHP_Pairwise"]["comparison_value"])
     assert list(other["Suppliers"]["industry"]) != list(platform_sheets["Suppliers"]["industry"])
     assert sorted(other["Suppliers"]["industry"]) == sorted(platform_sheets["Suppliers"]["industry"])
+
+
+def test_data_reaches_the_cr_limit_and_regenerates_matrices(platform_sheets, monkeypatch):
+    """Noise is high enough that some matrices fail CR <= 0.10 on the first draw and get redrawn."""
+    consistency = platform_sheets["AHP_Consistency"]
+    assert 0.08 <= consistency["CR"].max() <= 0.10
+
+    attempts = []
+    original = data_generator.eigen_metrics
+
+    def counted(matrix):
+        result = original(matrix)
+        attempts.append(result[3])
+        return result
+
+    monkeypatch.setattr(data_generator, "eigen_metrics", counted)
+    pairwise, _, stored = data_generator._generate_ahp(42, data_generator._generate_experts(42))
+    assert sum(cr > data_generator.MAX_CR for cr in attempts) > 0
+    assert len(attempts) > len(stored) == 420
+    assert stored["CR"].max() <= data_generator.MAX_CR
+    pd.testing.assert_frame_equal(pairwise, platform_sheets["AHP_Pairwise"])
 
 
 def test_config_records_seed_and_tfn_delta():

@@ -20,7 +20,7 @@ def test_api_health():
 
 
 def test_api_weights_ahp_reproduces_textbook():
-    """Verify POST /api/weights for AHP matches Methods.tex Section 4.4."""
+    """Verify POST /api/weights for AHP gives the principal eigenvector of the Methods.tex matrix."""
     payload = {
         "method": "AHP",
         "criteria": ["Price", "Storage", "Camera", "Looks"],
@@ -35,9 +35,12 @@ def test_api_weights_ahp_reproduces_textbook():
     assert res.status_code == 200
     data = res.json()
     w = data["weights"]
-    assert w["Price"] == pytest.approx(0.6038, abs=0.01)
-    assert w["Storage"] == pytest.approx(0.1365, abs=0.01)
-    assert data["consistency"]["cr"] < 0.10
+    assert w["Price"] == pytest.approx(0.608816, abs=1e-6)
+    assert w["Storage"] == pytest.approx(0.132160, abs=1e-6)
+    assert w["Camera"] == pytest.approx(0.195695, abs=1e-6)
+    assert w["Looks"] == pytest.approx(0.063329, abs=1e-6)
+    assert data["consistency"]["lambda_max"] == pytest.approx(4.099266, abs=1e-6)
+    assert data["consistency"]["cr"] == pytest.approx(0.036765, abs=1e-6)
     assert data["consistency"]["is_consistent"] is True
 
 
@@ -61,6 +64,53 @@ def test_api_weights_fuzzy_ahp_from_crisp_matrix_runs_after_ahp():
     assert data["criteria_ranks"]["Price"] == 1
     assert sorted(data["criteria_ranks"].values()) == [1, 2, 3, 4]
     assert all(len(tfn) == 3 for tfn in data["fuzzy_weights"].values())
+
+
+@pytest.mark.parametrize(
+    "matrix, message",
+    [
+        ([[1, 3, 5], [3, 1, 3], [5, 3, 1]], "reciprocal"),
+        ([[1, 50, 200], [1 / 50, 1, 4], [1 / 200, 1 / 4, 1]], "Saaty's scale"),
+        ([[5, 3, 5], [1 / 3, 5, 3], [1 / 5, 1 / 3, 5]], "diagonal"),
+    ],
+)
+@pytest.mark.parametrize("method", ["AHP", "FUZZY_AHP"])
+def test_api_weights_rejects_invalid_judgments(method, matrix, message):
+    res = client.post("/api/weights", json={"method": method, "criteria": ["A", "B", "C"], "matrix": matrix})
+    assert res.status_code == 422
+    assert message in res.json()["detail"]
+
+
+def test_api_weights_honours_tfn_delta():
+    body = {"method": "FUZZY_AHP", "criteria": ["A", "B", "C"], "matrix": [[1, 3, 5], [1 / 3, 1, 3], [1 / 5, 1 / 3, 1]]}
+    default = client.post("/api/weights", json=body).json()
+    assert default == client.post("/api/weights", json={**body, "tfn_delta": 1}).json()
+    wider = client.post("/api/weights", json={**body, "tfn_delta": 2}).json()
+    assert wider["weights"] != default["weights"]
+    assert wider["crisp_weights"] == default["crisp_weights"]
+    assert client.post("/api/weights", json={**body, "tfn_delta": -1}).status_code == 422
+
+
+def test_api_fuzzy_matrix_reports_the_same_cr_as_the_crisp_matrix():
+    """The fuzzy_matrix route used to inflate CR by defuzzifying both triangles separately."""
+    crits = ["A", "B", "C"]
+    crisp = client.post("/api/weights", json={"method": "AHP", "criteria": crits, "matrix": [[1, 3, 5], [1 / 3, 1, 3], [1 / 5, 1 / 3, 1]]}).json()
+    fuzzy = [
+        [[1, 1, 1], [2, 3, 4], [4, 5, 6]],
+        [[1 / 4, 1 / 3, 1 / 2], [1, 1, 1], [2, 3, 4]],
+        [[1 / 6, 1 / 5, 1 / 4], [1 / 4, 1 / 3, 1 / 2], [1, 1, 1]],
+    ]
+    res = client.post("/api/weights", json={"method": "FUZZY_AHP", "criteria": crits, "fuzzy_matrix": fuzzy}).json()
+    assert res["consistency"]["cr"] == pytest.approx(crisp["consistency"]["cr"], abs=1e-9)
+
+
+def test_api_demo_matrices_pass_the_judgment_rules():
+    demo = client.get("/api/demo-data").json()
+    for scenario in demo.values():
+        if isinstance(scenario, dict) and scenario.get("pairwise_matrix"):
+            crits = [c["name"] for c in scenario["criteria"]]
+            res = client.post("/api/weights", json={"method": "FUZZY_AHP", "criteria": crits, "matrix": scenario["pairwise_matrix"]})
+            assert res.status_code == 200, res.text
 
 
 def test_api_vikor_applies_the_requested_criteria_types():
@@ -117,7 +167,10 @@ def test_api_weights_fuzzy_ahp_reproduces_buckley():
     res = client.post("/api/weights", json=payload)
     assert res.status_code == 200
     data = res.json()
-    assert data["weights"]["Price"] == pytest.approx(0.598, abs=0.01)
+    assert data["weights"]["Price"] == pytest.approx(0.600646, abs=1e-6)
+    assert data["weights"]["Storage"] == pytest.approx(0.137516, abs=1e-6)
+    assert data["weights"]["Camera"] == pytest.approx(0.196855, abs=1e-6)
+    assert data["weights"]["Looks"] == pytest.approx(0.064984, abs=1e-6)
     assert "Price" in data["fuzzy_weights"]
 
 
@@ -145,7 +198,9 @@ def test_api_solve_topsis_matches_textbook():
     assert rankings["Mobile 3"][1] == 1
     assert rankings["Mobile 1"][1] == 2
     assert rankings["Mobile 2"][1] == 3
-    assert rankings["Mobile 3"][0] == pytest.approx(0.6799, abs=0.01)
+    assert rankings["Mobile 3"][0] == pytest.approx(0.6799, abs=5e-5)
+    assert rankings["Mobile 1"][0] == pytest.approx(0.4355, abs=5e-5)
+    assert rankings["Mobile 2"][0] == pytest.approx(0.2687, abs=5e-5)
 
 
 def test_api_dematel_reproduces_textbook():
@@ -165,9 +220,9 @@ def test_api_dematel_reproduces_textbook():
     assert len(data["summary"]) == 4
     # Check C1 prominence & relation from Table 4
     c1 = next(item for item in data["summary"] if item["criterion"] == "C1")
-    assert c1["d"] == pytest.approx(1.2807, abs=0.01)
-    assert c1["r"] == pytest.approx(2.3486, abs=0.01)
-    assert c1["prominence"] == pytest.approx(3.6293, abs=0.01)
+    assert c1["d"] == pytest.approx(1.2807, abs=5e-5)
+    assert c1["r"] == pytest.approx(2.3486, abs=5e-5)
+    assert c1["prominence"] == pytest.approx(3.6293, abs=5e-5)
     assert c1["causal_type"] == "Effect (Receiver)"
     assert len(data["edges"]) > 0
 

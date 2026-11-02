@@ -69,6 +69,9 @@ def test_preview_shows_consistency_and_crisp_next_to_fuzzy_weights(dialog):
     assert top["Criterion"] in text
     assert f"{top['AHP_Weight']:.4f}" in text
     assert f"{top['Fuzzy_Weight']:.4f}" in text
+    assert f"{top['GM_Weight']:.4f}" in text
+    assert f"{top['Method_Shift']:+.4f}" in text
+    assert f"{top['Fuzzy_Shift']:+.4f}" in text
 
 
 def test_save_stores_the_final_fuzzy_weights(dialog, monkeypatch):
@@ -82,6 +85,22 @@ def test_save_stores_the_final_fuzzy_weights(dialog, monkeypatch):
 
     assert dialog.weight_manager.saved == [("supplier", "Quality Focused", expected_fuzzy.weights)]
     assert expected_fuzzy.weights != expected_ahp.weights
+
+
+def test_tfn_delta_changes_the_preview_and_saved_weights(dialog, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: None)
+    _set_judgment(dialog, 0, 1, 3.0)
+    expected_ahp = AHPSolver().analyze(_table_matrix(dialog), dialog.criteria_names)
+    expected_fuzzy = FuzzyAHPSolver().analyze(expected_ahp, tfn_delta=2)
+    before = dialog.preview_text.toPlainText()
+
+    dialog.tfn_delta_input.setValue(2.0)
+    assert dialog.preview_text.toPlainText() != before
+    assert f"{expected_fuzzy.comparison_df.iloc[0]['Fuzzy_Weight']:.4f}" in dialog.preview_text.toPlainText()
+
+    dialog.name_input.setText("Wider Spread")
+    dialog.save_scheme()
+    assert dialog.weight_manager.saved == [("supplier", "Wider Spread", expected_fuzzy.weights)]
 
 
 def test_inconsistent_matrix_is_flagged_and_not_saved(dialog, monkeypatch):
