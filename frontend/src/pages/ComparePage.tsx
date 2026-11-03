@@ -15,6 +15,7 @@ import {
 import { useMCDM } from "../context/MCDMContext";
 import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
+import { chartAxisColor, chartGridColor } from "../lib/utils";
 import { CompareResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
@@ -66,6 +67,7 @@ const TRAJECTORY_COLORS = {
 export const ComparePage: React.FC = () => {
   const { role, criteria, weights, alternatives } = useMCDM();
   const { theme } = useTheme();
+  const axisColor = chartAxisColor(theme);
   const trajectoryColorSlots = useRef(new Map<string, number>());
 
   const [selectedMethods, setSelectedMethods] = useState<MethodOption[]>([
@@ -214,12 +216,12 @@ export const ComparePage: React.FC = () => {
               orient: "vertical",
               right: 0,
               top: "middle",
-              textStyle: { color: "#64748b", width: 110, overflow: "truncate" },
+              textStyle: { color: axisColor, width: 110, overflow: "truncate" },
             }
           : {
               data: compareResult.alternatives,
               bottom: 0,
-              textStyle: { color: "#64748b" },
+              textStyle: { color: axisColor },
             },
         grid: {
           left: "5%",
@@ -232,9 +234,9 @@ export const ComparePage: React.FC = () => {
           type: "category",
           data: selectedMethods.map((m) => m.replace("_", " ")),
           boundaryGap: false,
-          axisLine: { lineStyle: { color: "#cbd5e1" } },
+          axisLine: { lineStyle: { color: chartGridColor(theme) } },
           axisLabel: {
-            color: "#64748b",
+            color: axisColor,
             fontSize: 11,
             fontWeight: 600,
             margin: 12,
@@ -251,13 +253,13 @@ export const ComparePage: React.FC = () => {
           nameLocation: "start", // Position at top above Rank #1 (prevents collision with x-axis tick label at bottom)
           nameGap: 16,
           nameTextStyle: {
-            color: "#64748b",
+            color: axisColor,
             fontSize: 11,
             fontWeight: 600,
           },
           axisLabel: {
             formatter: "#{value}",
-            color: "#64748b",
+            color: axisColor,
             fontSize: 11,
           },
           splitLine: { lineStyle: { color: theme === "dark" ? "#1e293b" : "#f1f5f9" } },

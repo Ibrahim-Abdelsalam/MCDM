@@ -9,13 +9,18 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
+import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
+import { chartAxisColor, chartGridColor, chartLabelStyle, wrapChartLabel } from "../lib/utils";
 import { DEMATELResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 
 export const DematelPage: React.FC = () => {
   const { role, criteria, dematelMatrix, setDematelMatrix, setWeights } = useMCDM();
+  const { theme } = useTheme();
+  const axisColor = chartAxisColor(theme);
+  const gridColor = chartGridColor(theme);
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -46,7 +51,7 @@ export const DematelPage: React.FC = () => {
 
   const handleRunAnalysis = async (customAlpha?: number) => {
     if (n < 2) {
-      setErrorMsg("Please define at least 2 criteria in Setup.");
+      setErrorMsg("Please define at least 2 criteria in Criteria Definitions.");
       return;
     }
     setErrorMsg(null);
@@ -132,6 +137,8 @@ export const DematelPage: React.FC = () => {
     setTimeout(() => setAppliedNotice(false), 3000);
   };
 
+  const causalColor = (relation: number) => (relation >= 0 ? "#2e7d5e" : isSupplier ? "#0f4662" : "#39466c");
+
   // ECharts Options
   // 1. Causal Scatter Plot (X = D+R, Y = D-R)
   const causalPlotOption = dematelResult
@@ -151,27 +158,32 @@ export const DematelPage: React.FC = () => {
             `;
           },
         },
-        grid: { left: "8%", right: "8%", bottom: "10%", top: "10%", containLabel: true },
+        grid: { left: "8%", right: "8%", bottom: "10%", top: "6%", containLabel: true },
         xAxis: {
           name: "Prominence (D + R)",
           nameLocation: "middle",
           nameGap: 30,
+          nameTextStyle: { color: axisColor },
           type: "value",
           scale: true,
-          splitLine: { lineStyle: { type: "dashed", color: "#e2e8f0" } },
+          axisLabel: { color: axisColor },
+          splitLine: { lineStyle: { type: "dashed", color: gridColor } },
         },
         yAxis: {
           name: "Net Relation (D − R)",
           nameLocation: "middle",
           nameGap: 40,
+          nameTextStyle: { color: axisColor },
           type: "value",
           scale: true,
-          splitLine: { lineStyle: { type: "dashed", color: "#e2e8f0" } },
+          axisLabel: { color: axisColor },
+          splitLine: { lineStyle: { type: "dashed", color: gridColor } },
         },
         series: [
           {
             type: "scatter",
-            symbolSize: 24,
+            symbolSize: 20,
+            emphasis: { focus: "self" },
             data: dematelResult.summary.map((s) => [
               s.prominence,
               s.relation,
@@ -179,18 +191,22 @@ export const DematelPage: React.FC = () => {
               s.causal_type,
             ]),
             itemStyle: {
-              color: (params: any) => (params.data[1] >= 0 ? "#2e7d5e" : isSupplier ? "#0f4662" : "#39466c"),
+              color: (params: any) => causalColor(params.data[1]),
             },
+            // Close points would make names collide, so each point shows its number from the key below the chart
             label: {
               show: true,
-              formatter: (p: any) => p.data[2],
-              position: "top",
-              fontSize: 11,
+              formatter: (p: any) => `${p.dataIndex + 1}`,
+              position: "inside",
+              fontSize: 10,
               fontWeight: "bold",
+              color: "#ffffff",
+              textBorderWidth: 0,
             },
             markLine: {
               silent: true,
               lineStyle: { type: "dashed", color: "#94a3b8" },
+              label: chartLabelStyle(theme),
               data: [{ yAxis: 0 }],
             },
           },
@@ -213,20 +229,36 @@ export const DematelPage: React.FC = () => {
           {
             type: "graph",
             layout: "circular",
-            symbolSize: 38,
+            // Room around the circle for the names, which sit outside it
+            left: 95,
+            right: 95,
+            top: 62,
+            bottom: 62,
+            symbolSize: 24,
             roam: true,
-            label: { show: true, fontSize: 11, fontWeight: "bold" },
+            label: {
+              show: true,
+              formatter: (p: any) => wrapChartLabel(p.name, 13),
+              fontSize: 11,
+              fontWeight: "bold",
+              ...chartLabelStyle(theme),
+            },
             edgeSymbol: ["circle", "arrow"],
             edgeSymbolSize: [4, 10],
             edgeLabel: {
               fontSize: 10,
             },
-            data: dematelResult.criteria.map((c) => {
+            data: dematelResult.criteria.map((c, i) => {
               const item = dematelResult.summary.find((s) => s.criterion === c);
               const isCause = (item?.relation ?? 0) >= 0;
+              // The circular layout runs clockwise from the right, so each name points away from the center
+              const angle = ((i + 0.5) * 2 * Math.PI) / dematelResult.criteria.length;
+              const horizontal = Math.cos(angle) > 0 ? "right" : "left";
+              const vertical = Math.sin(angle) > 0 ? "bottom" : "top";
               return {
                 name: c,
                 itemStyle: { color: isCause ? "#2e7d5e" : isSupplier ? "#0f4662" : "#39466c" },
+                label: { position: Math.abs(Math.cos(angle)) > 0.3 ? horizontal : vertical },
               };
             }),
             links: activeEdges.map((e) => ({
@@ -354,6 +386,19 @@ export const DematelPage: React.FC = () => {
                   style={{ height: "100%", width: "100%" }}
                 />
               </div>
+              <ol className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+                {dematelResult.summary.map((s, index) => (
+                  <li key={s.criterion} className="flex items-center gap-2">
+                    <span
+                      className="flex-shrink-0 flex items-center justify-center w-5 h-5 rounded-full text-[10px] font-bold text-white"
+                      style={{ backgroundColor: causalColor(s.relation) }}
+                    >
+                      {index + 1}
+                    </span>
+                    <span>{s.criterion}</span>
+                  </li>
+                ))}
+              </ol>
             </div>
 
             {/* Influence Network Graph */}

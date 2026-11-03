@@ -7,7 +7,9 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
+import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
+import { chartAxisColor, chartGridColor, chartLabelStyle, wrapChartLabel } from "../lib/utils";
 import { RankedAlternative } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
@@ -19,6 +21,9 @@ const BAR_CHART_LIMIT = 15;
 
 export const RankingPage: React.FC = () => {
   const { role, criteria, weights, alternatives } = useMCDM();
+  const { theme } = useTheme();
+  const axisColor = chartAxisColor(theme);
+  const gridColor = chartGridColor(theme);
 
   const [selectedMethod, setSelectedMethod] = useState<SolverMethod>("TOPSIS");
   const [vikorV, setVikorV] = useState(0.5);
@@ -46,7 +51,7 @@ export const RankingPage: React.FC = () => {
 
   const handleRunSolve = async () => {
     if (alternatives.length === 0 || criteria.length === 0) {
-      setErrorMsg("Please ensure criteria and alternatives are populated in Setup.");
+      setErrorMsg("No companies to rank. Load a scenario from Data Generation or a quick scenario, and check Criteria Definitions.");
       return;
     }
     if (alternatives.length < 2) {
@@ -91,11 +96,16 @@ export const RankingPage: React.FC = () => {
   const barChartOption = {
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
     grid: { left: "3%", right: "16%", bottom: "3%", top: "4%", containLabel: true },
-    xAxis: { type: "value" },
+    xAxis: {
+      type: "value",
+      splitNumber: 3,
+      axisLabel: { color: axisColor, hideOverlap: true },
+      splitLine: { lineStyle: { color: gridColor } },
+    },
     yAxis: {
       type: "category",
       data: sortedForBar.map((r) => r.id),
-      axisLabel: { width: 140, overflow: "truncate", interval: 0 },
+      axisLabel: { formatter: (name: string) => wrapChartLabel(name), interval: 0, color: axisColor },
     },
     series: [
       {
@@ -112,6 +122,7 @@ export const RankingPage: React.FC = () => {
           formatter: (p: any) => p.value.toFixed(4),
           fontSize: 11,
           fontWeight: "bold",
+          ...chartLabelStyle(theme),
         },
       },
     ],
@@ -140,11 +151,14 @@ export const RankingPage: React.FC = () => {
     legend: {
       data: selectedRadarAlts,
       bottom: 0,
-      textStyle: { color: "#64748b" },
+      textStyle: { color: axisColor },
     },
     radar: {
       indicator: radarIndicators,
       radius: "65%",
+      axisName: { color: axisColor, formatter: (name?: string) => wrapChartLabel(name ?? "") },
+      axisLine: { lineStyle: { color: gridColor } },
+      splitLine: { lineStyle: { color: gridColor } },
       splitArea: {
         areaStyle: {
           color: ["rgba(250, 250, 250, 0.1)", "rgba(200, 200, 200, 0.1)"],

@@ -15,7 +15,9 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
+import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
+import { chartAxisColor, chartGridColor, chartLabelStyle, wrapChartLabel } from "../lib/utils";
 import { ConsistencyMetrics, WeightSchemeRecord, WeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
@@ -37,6 +39,8 @@ export const WeightsPage: React.FC = () => {
     applyWeightScheme,
     saveCurrentScheme,
   } = useMCDM();
+  const { theme } = useTheme();
+  const axisColor = chartAxisColor(theme);
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -286,14 +290,17 @@ export const WeightsPage: React.FC = () => {
       max: Math.max(...Object.values(calculatedWeights), 0.2) * 1.15,
       axisLabel: {
         formatter: (val: number) => `${(val * 100).toFixed(0)}%`,
+        color: axisColor,
       },
+      splitLine: { lineStyle: { color: chartGridColor(theme) } },
     },
     yAxis: {
       type: "category",
       data: Object.keys(calculatedWeights),
       axisLabel: {
-        width: 130,
-        overflow: "truncate",
+        formatter: (name: string) => wrapChartLabel(name),
+        interval: 0,
+        color: axisColor,
       },
     },
     series: [
@@ -310,6 +317,7 @@ export const WeightsPage: React.FC = () => {
           formatter: (p: any) => `${(p.value * 100).toFixed(1)}%`,
           fontSize: 11,
           fontWeight: "bold",
+          ...chartLabelStyle(theme),
         },
       },
     ],

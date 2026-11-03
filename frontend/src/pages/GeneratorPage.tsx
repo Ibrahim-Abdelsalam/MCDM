@@ -564,7 +564,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 <span>Load Scenario into Pipeline</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Replaces the current decision matrix, pairwise matrix, weights and DEMATEL matrix with every qualified {role} for one year from workbook seed #{overview.seed}. Enter a max number to load only the first ones by ID. Companies that failed a qualification gate that year are never loaded.
+                Replaces the current company scores, pairwise matrix, weights and DEMATEL matrix with every qualified {role} for one year from workbook seed #{overview.seed}. Enter a max number to load only the first ones by ID. Companies that failed a qualification gate that year are never loaded.
               </p>
             </div>
 
@@ -626,10 +626,10 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
               {onNavigateTab && (
                 <button
                   type="button"
-                  onClick={() => onNavigateTab("setup")}
+                  onClick={() => onNavigateTab("ranking")}
                   className="px-3 py-1.5 font-bold bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-100 rounded-lg transition-colors dark:bg-slate-800 dark:text-emerald-300 dark:border-emerald-800 shrink-0"
                 >
-                  Open Setup Matrix →
+                  Open MCDM Ranking →
                 </button>
               )}
             </div>

@@ -4,7 +4,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 import { MCDMProvider } from "./context/MCDMContext";
 import { Sidebar, NavTab } from "./components/Sidebar";
 import { Navbar } from "./components/Navbar";
-import { SetupPage } from "./pages/SetupPage";
+import { CriteriaPage } from "./pages/CriteriaPage";
 import { GeneratorPage } from "./pages/GeneratorPage";
 import { WeightsPage } from "./pages/WeightsPage";
 import { RankingPage } from "./pages/RankingPage";
@@ -14,7 +14,7 @@ import { ComparePage } from "./pages/ComparePage";
 const queryClient = new QueryClient();
 
 export const AppContent: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<NavTab>("setup");
+  const [activeTab, setActiveTab] = useState<NavTab>("criteria");
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
@@ -29,8 +29,8 @@ export const AppContent: React.FC = () => {
       <div className="flex flex-col flex-1 min-w-0">
         <Navbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
         <main className="flex-1 p-4 md:p-8 overflow-y-auto">
+          {activeTab === "criteria" && <CriteriaPage />}
           {activeTab === "generator" && <GeneratorPage onNavigateTab={setActiveTab} />}
-          {activeTab === "setup" && <SetupPage onNavigateTab={setActiveTab} />}
           {activeTab === "weights" && <WeightsPage />}
           {activeTab === "ranking" && <RankingPage />}
           {activeTab === "dematel" && <DematelPage />}

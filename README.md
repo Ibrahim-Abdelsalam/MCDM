@@ -52,12 +52,9 @@ docker run -p 8000:8000 mcdm-platform
 
 ### 🖥️ Web Platform Features
 
-1. **Setup Page**:
-   - Dynamic criteria configuration (add/remove criteria, toggle Benefit vs. Cost).
-   - Dynamic supplier/alternative roster.
-   - Interactive spreadsheet-like matrix data editor with inline cell updates.
-   - CSV data import and export.
-   - **One-click Demo Data Loader** for examiner live demos (loads 5 real-world suppliers across 9 criteria).
+1. **Criteria Definitions Page**:
+   - Dynamic criteria configuration (add, rename or remove criteria, toggle Benefit vs. Cost).
+   - Companies come from **Load Scenario** on the Data Generation page, or from the **Quick Scenarios** demos in the sidebar, which open the Ranking page.
 
 2. **Weights Page**:
    - Saaty 1–9 pairwise comparison matrix editor with automatic reciprocal filling ($a_{ji} = 1 / a_{ij}$).

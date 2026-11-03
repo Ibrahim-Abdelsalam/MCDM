@@ -14,7 +14,7 @@ import {
 import { useMCDM } from "../context/MCDMContext";
 import { cn } from "../lib/utils";
 
-export type NavTab = "generator" | "setup" | "weights" | "ranking" | "dematel" | "compare";
+export type NavTab = "criteria" | "generator" | "weights" | "ranking" | "dematel" | "compare";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -32,8 +32,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { role, switchRole, loadDemoData } = useMCDM();
 
   const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
+    { id: "criteria", label: "Criteria Definitions", icon: <Sliders className="w-5 h-5" /> },
     { id: "generator", label: "Data Generation", icon: <Sparkles className="w-5 h-5" /> },
-    { id: "setup", label: "Setup Matrix", icon: <Sliders className="w-5 h-5" /> },
     { id: "weights", label: "Criteria Weights", icon: <Scale className="w-5 h-5" /> },
     { id: "ranking", label: "MCDM Ranking", icon: <Award className="w-5 h-5" /> },
     { id: "dematel", label: "DEMATEL Causal", icon: <GitBranch className="w-5 h-5" /> },
@@ -148,7 +148,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             onClick={() => {
               switchRole("supplier");
-              setActiveTab("setup");
+              setActiveTab("ranking");
               setIsOpen(false);
             }}
             className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-brand-50 hover:text-brand-700 rounded-lg border border-slate-200/80 transition-all dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700/60 dark:hover:bg-slate-800 dark:hover:text-brand-400"
@@ -160,7 +160,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             onClick={() => {
               switchRole("buyer");
-              setActiveTab("setup");
+              setActiveTab("ranking");
               setIsOpen(false);
             }}
             className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-brand-50 hover:text-brand-700 rounded-lg border border-slate-200/80 transition-all dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700/60 dark:hover:bg-slate-800 dark:hover:text-brand-400"
@@ -172,7 +172,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             onClick={() => {
               loadDemoData("textbook");
-              setActiveTab("setup");
+              setActiveTab("ranking");
               setIsOpen(false);
             }}
             className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-brand-50 hover:text-brand-700 rounded-lg border border-slate-200/80 transition-all dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700/60 dark:hover:bg-slate-800 dark:hover:text-brand-400"
