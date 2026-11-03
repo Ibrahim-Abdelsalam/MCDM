@@ -8,6 +8,7 @@ import {
   DEMATELRequest,
   DEMATELResponse,
   EntityRole,
+  ExpertAveragesResponse,
   GenerateCompaniesRequest,
   SolveRequest,
   SolveResponse,
@@ -53,6 +54,11 @@ export const api = {
       body: JSON.stringify(data),
     });
     return handleResponse<WeightsResponse>(res);
+  },
+
+  getExpertAverages: async (entityType: EntityRole, seed: number): Promise<ExpertAveragesResponse> => {
+    const res = await fetch(`${API_BASE}/weights/expert-averages?entity_type=${entityType}&seed=${seed}`);
+    return handleResponse<ExpertAveragesResponse>(res);
   },
 
   solve: async (data: SolveRequest): Promise<SolveResponse> => {

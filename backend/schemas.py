@@ -108,6 +108,32 @@ class WeightsResponse(BaseModel):
     consistency: ConsistencyMetrics | None = None
 
 
+class ExpertInfo(BaseModel):
+    expert_id: str
+    role: str
+
+
+class ExpertWeightRow(BaseModel):
+    criterion: str
+    expert_weights: dict[str, float] = Field(..., description="AHP weight each expert gave this criterion")
+    avg_ahp_weight: float = Field(..., description="Plain average of the experts' weights")
+    expert_count: int
+
+
+class ExpertWeightScenario(BaseModel):
+    scenario_id: str
+    year: int
+    industry: str
+    experts: list[ExpertInfo]
+    rows: list[ExpertWeightRow]
+
+
+class ExpertAveragesResponse(BaseModel):
+    seed: int
+    entity_type: Literal["supplier", "buyer"]
+    scenarios: list[ExpertWeightScenario]
+
+
 # --------------------------------------------------------------------------- #
 # 2. Solve Endpoint Schemas (TOPSIS, Fuzzy TOPSIS, VIKOR)
 # --------------------------------------------------------------------------- #

@@ -91,6 +91,26 @@ def test_api_weights_honours_tfn_delta():
     assert client.post("/api/weights", json={**body, "tfn_delta": -1}).status_code == 422
 
 
+def test_api_expert_averages():
+    url = "/api/weights/expert-averages"
+    body = client.get(url, params={"entity_type": "buyer", "seed": 7}).json()
+    assert body["seed"] == 7 and body["entity_type"] == "buyer"
+    assert len(body["scenarios"]) == 42
+    for scenario in body["scenarios"]:
+        experts = [e["expert_id"] for e in scenario["experts"]]
+        assert len(experts) == 5 and len(scenario["rows"]) == 9
+        for row in scenario["rows"]:
+            assert list(row["expert_weights"]) == experts
+            assert row["avg_ahp_weight"] == pytest.approx(sum(row["expert_weights"].values()) / 5, abs=1e-12)
+            assert row["expert_count"] == 5
+        assert sum(row["avg_ahp_weight"] for row in scenario["rows"]) == pytest.approx(1, abs=1e-12)
+
+    assert client.get(url, params={"entity_type": "buyer", "seed": 7}).json() == body
+    assert client.get(url, params={"entity_type": "buyer", "seed": 8}).json()["scenarios"] != body["scenarios"]
+    assert client.get(url, params={"seed": -1}).status_code == 422
+    assert client.get(url, params={"entity_type": "other"}).status_code == 422
+
+
 def test_api_fuzzy_matrix_reports_the_same_cr_as_the_crisp_matrix():
     """The fuzzy_matrix route used to inflate CR by defuzzifying both triangles separately."""
     crits = ["A", "B", "C"]

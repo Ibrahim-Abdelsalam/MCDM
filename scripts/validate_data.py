@@ -178,6 +178,7 @@ SHEET_COLUMNS = {
     "AHP_Pairwise": ["expert_id", "scenario_id", "year", "criterion_i", "criterion_j", "comparison_value", "linguistic_value"],
     "AHP_Pairwise_Fuzzy": ["expert_id", "scenario_id", "year", "criterion_i", "criterion_j", "l", "m", "u"],
     "AHP_Weights": ["expert_id", "scenario_id", "year", "criterion", "ahp_weight"],
+    "AHP_Weights_Avg": ["scenario_id", "year", "entity_type", "criterion", "avg_ahp_weight", "expert_count"],
     "AHP_Consistency": ["expert_id", "scenario_id", "year", "lambda_max", "CI", "RI", "CR"],
     "Supplier_Business_Vars": ["entity_id", "year", "defect_rate", "on_time_delivery_rate", "average_lead_time_days", "lead_time_variability_days", "production_capacity_units", "MOQ_units", "capacity_utilization", "unit_cost_index", "cost_variability", "financial_risk_score", "flexibility_score", "ERP_integration_level", "technical_capability_cpk", "ESG_compliance", "HSE_compliance", "quality_certification_status"],
     "Buyer_Business_Vars": ["entity_id", "year", "annual_order_volume_usd", "order_frequency_per_year", "forecast_accuracy", "average_payment_days", "payment_delay_days", "credit_limit_usd", "overdue_ratio", "revenue_usd_m", "revenue_growth", "financial_risk_score", "communication_response_time_hours", "ERP_integration_level", "compliance_status", "reputation_score"],
@@ -189,7 +190,7 @@ SHEET_COLUMNS = {
 }
 FIXED_ROW_COUNTS = {
     "Criteria": 18, "Suppliers": 100, "Buyers": 25, "Supplier_Ratings": 5346, "Buyer_Ratings": 1350, "Qualification": 744, "Events_Log": 256, "Experts": 70,
-    "AHP_Pairwise": 15120, "AHP_Pairwise_Fuzzy": 15120, "AHP_Weights": 3780, "AHP_Consistency": 420, "Supplier_Business_Vars": 594, "Buyer_Business_Vars": 150,
+    "AHP_Pairwise": 15120, "AHP_Pairwise_Fuzzy": 15120, "AHP_Weights": 3780, "AHP_Weights_Avg": 756, "AHP_Consistency": 420, "Supplier_Business_Vars": 594, "Buyer_Business_Vars": 150,
     "Relationships": 345, "Config": 2, "DEMATEL_Direct": 34020, "Fuzzy_TOPSIS_Scale": 5,
 }
 RI = {1: 0.0, 2: 0.0, 3: 0.58, 4: 0.90, 5: 1.12, 6: 1.24, 7: 1.32, 8: 1.41, 9: 1.45, 10: 1.49}
@@ -326,6 +327,14 @@ def validate(path: Path) -> tuple[Report, dict]:
         ri_ok &= row.RI == ri; max_cr = max(max_cr, cr_value); n += 1
     report.check("AHP weights match eigenvector (1e-4)", gaps["w"] <= TOLERANCE and n == 420, f"largest gap {gaps['w']:.6f}")
     report.check("AHP weights sum to 1", gaps["sum"] <= 1e-9, f"largest gap {gaps['sum']:.1e}")
+    avg_key = ["scenario_id", "year", "entity_type", "criterion"]
+    per_group = aw.merge(ex[["expert_id", "entity_type"]], on="expert_id").groupby(avg_key).agg(total=("ahp_weight", "sum"), experts=("expert_id", "nunique"))
+    stored_avg = x["AHP_Weights_Avg"].set_index(avg_key)
+    same_groups = stored_avg.index.is_unique and set(stored_avg.index) == set(per_group.index)
+    avg_gap = float((stored_avg.avg_ahp_weight.reindex(per_group.index) - per_group.total / per_group.experts).abs().max()) if same_groups else float("inf")
+    report.check("AHP_Weights_Avg is the average of the experts", same_groups and avg_gap <= 1e-9 and per_group.experts.eq(5).all() and (stored_avg.expert_count.reindex(per_group.index) == per_group.experts).all(), f"largest gap {avg_gap:.1e}, 5 experts per row")
+    avg_sum_gap = float((stored_avg.groupby(["scenario_id", "entity_type"]).avg_ahp_weight.sum() - 1).abs().max())
+    report.check("AHP_Weights_Avg sums to 1 per scenario and entity type", avg_sum_gap <= 1e-9, f"largest gap {avg_sum_gap:.1e}")
     report.check("lambda_max, CI, RI, CR match", gaps["lambda"] <= TOLERANCE and gaps["ci"] <= TOLERANCE and gaps["cr"] <= TOLERANCE and ri_ok, f"gaps {gaps['lambda']:.1e}, {gaps['ci']:.1e}, {gaps['cr']:.1e}")
     report.check("Every CR <= 0.10", max_cr <= 0.10 and ac.CR.max() <= 0.10, f"largest CR {max_cr:.4f}")
     report.check("Data reaches the CR limit (largest CR >= 0.08)", max_cr >= 0.08, f"{int((ac.CR > 0.08).sum())} matrices above 0.08")

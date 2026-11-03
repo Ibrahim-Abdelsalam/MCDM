@@ -19,6 +19,7 @@ pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from app.core.ahp import AHPSolver
+from app.core.data_generator import expert_weight_scenarios
 from app.core.fuzzy_ahp import FuzzyAHPSolver
 from app.gui import weight_dialog
 from app.gui.weight_dialog import WeightSchemeDialog
@@ -116,3 +117,30 @@ def test_inconsistent_matrix_is_flagged_and_not_saved(dialog, monkeypatch):
 
     assert dialog.weight_manager.saved == []
     assert warnings == ["Inconsistent Matrix"]
+
+
+def test_expert_averages_tab_follows_the_selected_seed_and_scenario(dialog):
+    assert dialog.experts_table.rowCount() == 0  # nothing is generated until the tab opens
+    dialog.tab_widget.setCurrentIndex(dialog.experts_tab_index)
+
+    def expected_top_row(seed, year, industry):
+        scenarios = expert_weight_scenarios(seed, "supplier")
+        scenario = next(s for s in scenarios if s["year"] == year and s["industry"] == industry)
+        row = scenario["rows"][0]
+        return [row["criterion"], *[f"{row['expert_weights'][e['expert_id']]:.4f}" for e in scenario["experts"]], f"{row['avg_ahp_weight']:.5f}", "5"]
+
+    def top_row():
+        table = dialog.experts_table
+        return [table.item(0, c).text() for c in range(table.columnCount())]
+
+    assert top_row() == expected_top_row(42, 2018, "FMCG")
+    assert dialog.experts_table.rowCount() == 10
+    total = dialog.experts_table.item(9, dialog.experts_table.columnCount() - 2)
+    assert total.text() == "1.00000"
+
+    dialog.experts_year_input.setCurrentText("2023")
+    dialog.experts_industry_input.setCurrentText("Packaging")
+    assert top_row() == expected_top_row(42, 2023, "Packaging")
+
+    dialog.experts_seed_input.setValue(7)
+    assert top_row() == expected_top_row(7, 2023, "Packaging")

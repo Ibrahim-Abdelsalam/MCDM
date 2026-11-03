@@ -29,7 +29,7 @@ DEFAULT_TFN_DELTA = 1
 
 SHEET_ORDER = [
     "Criteria", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Qualification", "Events_Log", "Experts",
-    "AHP_Pairwise", "AHP_Pairwise_Fuzzy", "AHP_Weights", "AHP_Consistency", "Supplier_Business_Vars",
+    "AHP_Pairwise", "AHP_Pairwise_Fuzzy", "AHP_Weights", "AHP_Weights_Avg", "AHP_Consistency", "Supplier_Business_Vars",
     "Buyer_Business_Vars", "Relationships", "Config", "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings",
 ]
 FUZZY_TOPSIS_SCALE = [("Very Low", 1, 1, 3), ("Low", 1, 3, 5), ("Average", 3, 5, 7), ("High", 5, 7, 9), ("Very High", 7, 9, 9)]
@@ -731,6 +731,7 @@ COLUMN_WIDTHS = {'Criteria': {'A': 13.0, 'B': 43.0, 'C': 32.0, 'D': 25.0},
  'AHP_Pairwise': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 31.0, 'E': 43.0, 'F': 25.7, 'G': 32.0},
  'AHP_Pairwise_Fuzzy': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 31.0, 'E': 43.0, 'F': 10.0, 'G': 20.0, 'H': 10.0},
  'AHP_Weights': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 43.0, 'E': 12.0},
+ 'AHP_Weights_Avg': {'A': 14.0, 'B': 10.0, 'C': 14.0, 'D': 43.0, 'E': 18.0, 'F': 15.0},
  'AHP_Consistency': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 12.0, 'E': 10.0},
  'Supplier_Business_Vars': {'A': 11.0,
                             'B': 10.0,
@@ -1031,6 +1032,19 @@ def _generate_ahp(seed: int, experts: pd.DataFrame) -> tuple[pd.DataFrame, pd.Da
     return pd.DataFrame(pair_rows), pd.DataFrame(weight_rows), pd.DataFrame(consistency_rows)
 
 
+def _average_weights(weights: pd.DataFrame, experts: pd.DataFrame) -> pd.DataFrame:
+    """One weight per scenario, entity type and criterion: the average of the experts' weights."""
+    frame = weights.merge(experts[["expert_id", "entity_type"]], on="expert_id")
+    average = (
+        frame.groupby(["scenario_id", "year", "entity_type", "criterion"], sort=False)
+        .agg(avg_ahp_weight=("ahp_weight", "mean"), expert_count=("expert_id", "nunique"))
+        .reset_index()
+    )
+    # 5 experts with 4-decimal weights: the average has at most 5 decimals, so each scenario still sums to 1
+    average["avg_ahp_weight"] = average["avg_ahp_weight"].round(5)
+    return average
+
+
 def _fuzzy_pairwise(pairwise: pd.DataFrame, config: pd.DataFrame) -> pd.DataFrame:
     delta = config.loc[config.parameter == "tfn_delta", "value"].iloc[0]
     tfns = [tfn_from_judgment(float(v), delta) for v in pairwise.comparison_value]
@@ -1293,6 +1307,7 @@ def generate_sheets(seed: int = 42, tfn_delta: float = DEFAULT_TFN_DELTA) -> dic
         "AHP_Pairwise": pairwise,
         "AHP_Pairwise_Fuzzy": _fuzzy_pairwise(pairwise, config),
         "AHP_Weights": weights,
+        "AHP_Weights_Avg": _average_weights(weights, experts),
         "AHP_Consistency": consistency,
         "Supplier_Business_Vars": _supplier_business_vars(business_rng, suppliers, supplier_ratings, hidden),
         "Buyer_Business_Vars": _buyer_business_vars(business_rng, buyers, buyer_ratings, hidden),
@@ -1400,6 +1415,38 @@ def _store_formula_values_and_fix_metadata(path: Path, fuzzy: pd.DataFrame) -> N
 def generate_workbook(path: str | Path, seed: int = 42, tfn_delta: float = DEFAULT_TFN_DELTA) -> Path:
     """Generate the full workbook for a seed and write it to path."""
     return write_workbook(generate_sheets(seed, tfn_delta), path)
+
+
+def expert_weight_scenarios(seed: int, entity_type: str) -> list[dict]:
+    """Per scenario, each expert's AHP weight next to the average, highest average first. Same values as the workbook."""
+    experts = _generate_experts(seed)
+    _, weights, _ = _generate_ahp(seed, experts)
+    average = _average_weights(weights, experts)
+    average = average[average.entity_type == entity_type]
+    scenarios = []
+    for industry in EXPERT_INDUSTRIES:
+        panel = experts[(experts.industry == industry) & (experts.entity_type == entity_type)]
+        for year in YEARS:
+            scenario_id = _scenario(year, industry)
+            given = weights[(weights.scenario_id == scenario_id) & weights.expert_id.isin(panel.expert_id)]
+            by_criterion = given.pivot(index="criterion", columns="expert_id", values="ahp_weight")
+            rows = average[average.scenario_id == scenario_id].sort_values("avg_ahp_weight", ascending=False, kind="stable")
+            scenarios.append({
+                "scenario_id": scenario_id,
+                "year": year,
+                "industry": industry,
+                "experts": panel[["expert_id", "role"]].to_dict("records"),
+                "rows": [
+                    {
+                        "criterion": row.criterion,
+                        "expert_weights": by_criterion.loc[row.criterion].to_dict(),
+                        "avg_ahp_weight": float(row.avg_ahp_weight),
+                        "expert_count": int(row.expert_count),
+                    }
+                    for row in rows.itertuples(index=False)
+                ],
+            })
+    return scenarios
 
 
 def generate_decision_matrix(entity_type: str, n: int, seed: int | None = None) -> pd.DataFrame:

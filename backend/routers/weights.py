@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import numpy as np
 import pandas as pd
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from app.core.ahp import AHPSolver
+from app.core.data_generator import expert_weight_scenarios
 from app.core.fuzzy_ahp import FuzzyAHPSolver
-from backend.schemas import ConsistencyMetrics, WeightsRequest, WeightsResponse
+from backend.schemas import ConsistencyMetrics, ExpertAveragesResponse, WeightsRequest, WeightsResponse
 
 router = APIRouter(prefix="/api/weights", tags=["Weights"])
 
@@ -29,6 +32,15 @@ def _consistency_metrics(consistency_raw: dict) -> ConsistencyMetrics:
         is_consistent=is_cons,
         status_message=status_msg,
     )
+
+
+@router.get("/expert-averages", response_model=ExpertAveragesResponse)
+def get_expert_averages(
+    entity_type: Literal["supplier", "buyer"] = Query("supplier", description="Entity type: 'supplier' or 'buyer'"),
+    seed: int = Query(42, ge=0, description="Seed of the generated dataset"),
+) -> ExpertAveragesResponse:
+    """Each expert's AHP weight next to the average, per scenario, as in the generated dataset for this seed."""
+    return ExpertAveragesResponse(seed=seed, entity_type=entity_type, scenarios=expert_weight_scenarios(seed, entity_type))
 
 
 @router.post("", response_model=WeightsResponse)

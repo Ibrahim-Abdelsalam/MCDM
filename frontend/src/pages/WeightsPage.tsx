@@ -19,6 +19,7 @@ import { api } from "../lib/api";
 import { ConsistencyMetrics, WeightSchemeRecord, WeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
+import { ExpertAverageWeights } from "../components/ExpertAverageWeights";
 
 export const WeightsPage: React.FC = () => {
   const {
@@ -691,6 +692,8 @@ export const WeightsPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ExpertAverageWeights />
     </div>
   );
 };

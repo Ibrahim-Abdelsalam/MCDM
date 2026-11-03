@@ -37,6 +37,27 @@ export interface WeightsResponse {
   consistency?: ConsistencyMetrics;
 }
 
+export interface ExpertWeightRow {
+  criterion: string;
+  expert_weights: Record<string, number>;
+  avg_ahp_weight: number;
+  expert_count: number;
+}
+
+export interface ExpertWeightScenario {
+  scenario_id: string;
+  year: number;
+  industry: string;
+  experts: Array<{ expert_id: string; role: string }>;
+  rows: ExpertWeightRow[];
+}
+
+export interface ExpertAveragesResponse {
+  seed: number;
+  entity_type: "supplier" | "buyer";
+  scenarios: ExpertWeightScenario[];
+}
+
 export interface RankedAlternative {
   id: string;
   score: number;

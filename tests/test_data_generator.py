@@ -80,6 +80,57 @@ def test_data_reaches_the_cr_limit_and_regenerates_matrices(platform_sheets, mon
     pd.testing.assert_frame_equal(pairwise, platform_sheets["AHP_Pairwise"])
 
 
+def test_average_weights_keep_scenarios_and_entity_types_apart():
+    experts = pd.DataFrame({"expert_id": ["A", "B", "C"], "entity_type": ["supplier", "supplier", "buyer"]})
+    weights = pd.DataFrame(
+        [("A", "S1", 2018, "Q", 0.1), ("B", "S1", 2018, "Q", 0.3), ("C", "S1", 2018, "Q", 0.9), ("A", "S2", 2019, "Q", 0.5)],
+        columns=["expert_id", "scenario_id", "year", "criterion", "ahp_weight"],
+    )
+    average = data_generator._average_weights(weights, experts)
+    assert average.values.tolist() == [
+        ["S1", 2018, "supplier", "Q", 0.2, 2],
+        ["S1", 2018, "buyer", "Q", 0.9, 1],
+        ["S2", 2019, "supplier", "Q", 0.5, 1],
+    ]
+
+
+def test_average_weights_sheet_covers_every_scenario(platform_sheets):
+    average = platform_sheets["AHP_Weights_Avg"]
+    assert len(average) == 42 * 2 * 9
+    assert average["expert_count"].eq(5).all()
+    totals = average.groupby(["scenario_id", "entity_type"])["avg_ahp_weight"].sum()
+    assert np.abs(totals - 1).max() < 1e-12
+
+    weights = platform_sheets["AHP_Weights"]
+    panel = [f"EXP-{i:05d}" for i in range(1, 6)]
+    given = weights[weights["expert_id"].isin(panel) & (weights["scenario_id"] == "SCN-2018-FMC") & (weights["criterion"] == "Quality Performance")]
+    row = average[(average["scenario_id"] == "SCN-2018-FMC") & (average["criterion"] == "Quality Performance")]
+    assert len(given) == 5 and len(row) == 1
+    assert row["avg_ahp_weight"].iloc[0] == pytest.approx(given["ahp_weight"].sum() / 5, abs=1e-12)
+
+
+@pytest.mark.parametrize("entity", ["supplier", "buyer"])
+def test_expert_weight_scenarios_match_the_sheets(platform_sheets, entity):
+    average = platform_sheets["AHP_Weights_Avg"].set_index(["scenario_id", "entity_type", "criterion"])
+    given = platform_sheets["AHP_Weights"].set_index(["expert_id", "scenario_id", "criterion"])["ahp_weight"]
+    experts = platform_sheets["Experts"].set_index("expert_id")
+
+    scenarios = data_generator.expert_weight_scenarios(42, entity)
+    assert len(scenarios) == 42
+    for scenario in scenarios:
+        assert len(scenario["experts"]) == 5
+        for expert in scenario["experts"]:
+            who = experts.loc[expert["expert_id"]]
+            assert (who["entity_type"], who["industry"], who["role"]) == (entity, scenario["industry"], expert["role"])
+        assert len(scenario["rows"]) == 9
+        for row in scenario["rows"]:
+            stored = average.loc[(scenario["scenario_id"], entity, row["criterion"])]
+            assert row["avg_ahp_weight"] == stored["avg_ahp_weight"] and row["expert_count"] == stored["expert_count"]
+            assert row["expert_weights"] == {e["expert_id"]: given[(e["expert_id"], scenario["scenario_id"], row["criterion"])] for e in scenario["experts"]}
+        values = [row["avg_ahp_weight"] for row in scenario["rows"]]
+        assert values == sorted(values, reverse=True)
+
+
 def test_config_records_seed_and_tfn_delta():
     sheets = generate_sheets(seed=3, tfn_delta=2)
     config = sheets["Config"].set_index("parameter")["value"]

@@ -12,6 +12,7 @@ import numpy as np
 
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QComboBox,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -29,10 +30,12 @@ from PyQt6.QtWidgets import (
     QWidget,
     QHeaderView,
     QDoubleSpinBox,
+    QSpinBox,
 )
 
 from app.core.ahp import AHPResult, AHPSolver
 from app.core.criteria import CriteriaConfig
+from app.core.data_generator import EXPERT_INDUSTRIES, YEARS, expert_weight_scenarios
 from app.core.fuzzy_ahp import FuzzyAHPResult, FuzzyAHPSolver
 from app.core.weight_manager import WeightSchemeManager
 from app.config import DIMENSIONS
@@ -69,6 +72,7 @@ class WeightSchemeDialog(QDialog):
 
         self._setup_create_tab()
         self._setup_view_tab()
+        self._setup_experts_tab()
 
         btn_layout = QHBoxLayout()
         btn_layout.setContentsMargins(14, 0, 14, 14)
@@ -361,3 +365,94 @@ class WeightSchemeDialog(QDialog):
                 try: self.weight_manager.delete_scheme(self.entity_type, s)
                 except: pass
             self.refresh_schemes_list()
+
+    # -------- Expert Averages Tab --------
+    def _setup_experts_tab(self) -> None:
+        tab = QWidget()
+        tab_layout = QVBoxLayout(tab)
+        tab_layout.setContentsMargins(14, 14, 14, 14)
+        tab_layout.setSpacing(10)
+
+        note = QLabel(
+            "Average of the experts' AHP weights per criterion, the same values as the AHP_Weights_Avg sheet "
+            "of the generated dataset for this seed. Shown for reference: it doesn't change any saved scheme."
+        )
+        note.setWordWrap(True)
+        tab_layout.addWidget(note)
+
+        controls = QHBoxLayout()
+        controls.addWidget(QLabel("Seed:"))
+        self.experts_seed_input = QSpinBox()
+        self.experts_seed_input.setRange(0, 2_147_483_647)
+        self.experts_seed_input.setValue(42)
+        self.experts_seed_input.setKeyboardTracking(False)
+        self.experts_seed_input.valueChanged.connect(lambda _value: self._load_expert_scenarios())
+        controls.addWidget(self.experts_seed_input)
+        controls.addWidget(QLabel("Year:"))
+        self.experts_year_input = QComboBox()
+        self.experts_year_input.addItems([str(year) for year in YEARS])
+        self.experts_year_input.currentIndexChanged.connect(lambda _index: self._show_expert_scenario())
+        controls.addWidget(self.experts_year_input)
+        controls.addWidget(QLabel("Industry:"))
+        self.experts_industry_input = QComboBox()
+        self.experts_industry_input.addItems(EXPERT_INDUSTRIES)
+        self.experts_industry_input.currentIndexChanged.connect(lambda _index: self._show_expert_scenario())
+        controls.addWidget(self.experts_industry_input)
+        controls.addStretch()
+        tab_layout.addLayout(controls)
+
+        self.experts_table = QTableWidget()
+        self.experts_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.experts_table.verticalHeader().setVisible(False)
+        tab_layout.addWidget(self.experts_table)
+
+        self._expert_scenarios: dict[tuple[int, str], dict] = {}
+        self.experts_tab_index = self.tab_widget.addTab(tab, "Expert Averages")
+        self.tab_widget.currentChanged.connect(self._on_tab_changed)
+
+    def _on_tab_changed(self, index: int) -> None:
+        # Generated on first open, so the dialog itself opens without waiting for it
+        if index == self.experts_tab_index and not self._expert_scenarios:
+            self._load_expert_scenarios()
+
+    def _load_expert_scenarios(self) -> None:
+        scenarios = expert_weight_scenarios(self.experts_seed_input.value(), self.entity_type)
+        self._expert_scenarios = {(s["year"], s["industry"]): s for s in scenarios}
+        self._show_expert_scenario()
+
+    def _show_expert_scenario(self) -> None:
+        key = (int(self.experts_year_input.currentText()), self.experts_industry_input.currentText())
+        scenario = self._expert_scenarios.get(key)
+        if scenario is None:
+            return
+
+        experts = [expert["expert_id"] for expert in scenario["experts"]]
+        rows = scenario["rows"]
+        labels = ["Criterion", *[f"{e['expert_id']}\n{e['role']}" for e in scenario["experts"]], "Average", "Experts"]
+        table = self.experts_table
+        table.setColumnCount(len(labels))
+        table.setHorizontalHeaderLabels(labels)
+        table.setRowCount(len(rows) + 1)
+
+        def set_cell(row: int, column: int, text: str) -> None:
+            item = QTableWidgetItem(text)
+            if column > 0:
+                item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            table.setItem(row, column, item)
+
+        for r, row in enumerate(rows):
+            set_cell(r, 0, row["criterion"])
+            for c, expert in enumerate(experts, start=1):
+                set_cell(r, c, f"{row['expert_weights'][expert]:.4f}")
+            set_cell(r, len(experts) + 1, f"{row['avg_ahp_weight']:.5f}")
+            set_cell(r, len(experts) + 2, str(row["expert_count"]))
+
+        set_cell(len(rows), 0, "Total")
+        for c, expert in enumerate(experts, start=1):
+            set_cell(len(rows), c, f"{sum(row['expert_weights'][expert] for row in rows):.4f}")
+        set_cell(len(rows), len(experts) + 1, f"{sum(row['avg_ahp_weight'] for row in rows):.5f}")
+        set_cell(len(rows), len(experts) + 2, "")
+
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
