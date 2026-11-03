@@ -98,12 +98,17 @@ def compute_weights(request: WeightsRequest) -> WeightsResponse:
             final_weights = solver.derive_weights(pairwise_df)
             fuzzy_weights = solver.derive_fuzzy_weights(pairwise_df)
             ranks = pd.Series(final_weights).round(12).rank(method="min", ascending=False).astype(int)
+            # The crisp matrix these judgments belong to, when sent, gives the weights to show next to them
+            crisp_weights = None
+            if request.matrix is not None:
+                crisp_weights = AHPSolver().analyze(np.array(request.matrix, dtype=float), criteria_names=crits).weights
 
             return WeightsResponse(
                 method="FUZZY_AHP",
                 criteria=crits,
                 weights={k: float(v) for k, v in final_weights.items()},
                 fuzzy_weights={k: [float(x) for x in v] for k, v in fuzzy_weights.items()},
+                crisp_weights=crisp_weights,
                 criteria_ranks={k: int(v) for k, v in ranks.items()},
                 consistency=_consistency_metrics(solver.compute_consistency(pairwise_df)),
             )

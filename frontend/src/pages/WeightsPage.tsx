@@ -29,6 +29,8 @@ export const WeightsPage: React.FC = () => {
     setWeights,
     pairwiseMatrix,
     setPairwiseMatrix,
+    fuzzyPairwiseMatrix,
+    setFuzzyPairwiseMatrix,
     tfnDelta,
     setTfnDelta,
     savedSchemes,
@@ -48,6 +50,10 @@ export const WeightsPage: React.FC = () => {
   const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [viewedProfile, setViewedProfile] = useState<string | null>(null);
+
+  // A loaded scenario keeps the experts' combined fuzzy judgments until its matrix or spread is changed
+  const usesExpertJudgments = criteria.length > 0 && fuzzyPairwiseMatrix.length === criteria.length;
+  const expertJudgments = usesExpertJudgments ? fuzzyPairwiseMatrix : undefined;
 
   // AHP (eigenvector weights + consistency check) -> Fuzzy AHP (final weights)
   const applyWeightsResponse = (res: WeightsResponse) => {
@@ -81,6 +87,7 @@ export const WeightsPage: React.FC = () => {
         method: "FUZZY_AHP",
         criteria: critNames,
         matrix: matrixToUse,
+        fuzzy_matrix: expertJudgments,
         tfn_delta: tfnDelta,
       })
         .then(applyWeightsResponse)
@@ -109,6 +116,7 @@ export const WeightsPage: React.FC = () => {
     nextMatrix[i][j] = val;
     nextMatrix[j][i] = parseFloat((1.0 / val).toFixed(4));
     setPairwiseMatrix(nextMatrix);
+    setFuzzyPairwiseMatrix([]);
     setIsDirty(true);
     setAppliedNotice(false);
     setViewedProfile(null);
@@ -118,6 +126,7 @@ export const WeightsPage: React.FC = () => {
     const val = parseFloat(valStr);
     if (Number.isNaN(val) || val < 0) return;
     setTfnDelta(val);
+    setFuzzyPairwiseMatrix([]);
     setIsDirty(true);
     setAppliedNotice(false);
     setViewedProfile(null);
@@ -176,6 +185,7 @@ export const WeightsPage: React.FC = () => {
         method: "FUZZY_AHP",
         criteria: critNames,
         matrix: matrixToUse,
+        fuzzy_matrix: expertJudgments,
         tfn_delta: tfnDelta,
       });
 
@@ -200,6 +210,7 @@ export const WeightsPage: React.FC = () => {
 
       if (demoMatrix) {
         setPairwiseMatrix(demoMatrix);
+        setFuzzyPairwiseMatrix([]);
         const critNames = criteria.map((c) => c.name);
         const res = await api.computeWeights({
           method: "FUZZY_AHP",
@@ -642,6 +653,11 @@ export const WeightsPage: React.FC = () => {
           <p className="text-xs text-slate-500">
             Judgments become triangular fuzzy numbers: 1 → (1, 1, 1), 2–8 → (k−{tfnDelta}, k, k+{tfnDelta}) limited to 1–9, 9 → (9, 9, 9), with reciprocals (1/u, 1/m, 1/l). Fuzzy weights use Buckley's fuzzy geometric mean; the final weight is their centroid, normalized to sum to 1.
           </p>
+          {usesExpertJudgments && (
+            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+              These weights use the loaded scenario's expert judgments: each expert's judgments are fuzzified, then combined with the geometric mean of their fuzzy numbers. Changing a matrix value or the fuzzy spread switches to fuzzifying the matrix shown above.
+            </p>
+          )}
           <p className="text-xs text-slate-500">
             The total shift has two parts. Method Shift is the change from the eigenvector to the plain geometric mean of the same judgments, before any fuzziness. Fuzzy Shift is the change from the geometric mean to the final weight, which is the effect of the judgment uncertainty.
           </p>

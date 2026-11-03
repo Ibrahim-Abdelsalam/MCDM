@@ -424,3 +424,33 @@ def test_api_generator_load_leaves_out_companies_that_failed_a_gate(entity):
     assert loaded["summary"]["experts_aggregated"] == 35
 
 
+@pytest.mark.parametrize("entity", ["supplier", "buyer"])
+@pytest.mark.parametrize("tfn_delta", [1, 2])
+def test_api_weights_match_a_loaded_scenario_when_given_its_fuzzy_matrix(entity, tfn_delta):
+    loaded = client.post(
+        "/api/generator/load-into-pipeline",
+        json={"seed": 42, "tfn_delta": tfn_delta, "entity_type": entity, "year": 2023, "count": 5},
+    ).json()
+    names = [c["name"] for c in loaded["criteria"]]
+    body = {"method": "FUZZY_AHP", "criteria": names, "matrix": loaded["pairwise_matrix"], "tfn_delta": tfn_delta}
+
+    res = client.post("/api/weights", json={**body, "fuzzy_matrix": loaded["fuzzy_pairwise_matrix"]})
+    assert res.status_code == 200
+    page = res.json()
+    for name in names:
+        assert page["weights"][name] == pytest.approx(loaded["weights"][name], abs=1e-5)
+        assert page["crisp_weights"][name] == pytest.approx(loaded["crisp_weights"][name], abs=1e-5)
+    assert page["consistency"]["cr"] == pytest.approx(loaded["summary"]["group_cr"], abs=1e-4)
+    assert set(page["criteria_ranks"]) == set(names)
+
+    # Fuzzifying the combined crisp matrix is a different calculation, which is why the page needs the fuzzy matrix
+    from_crisp = client.post("/api/weights", json=body).json()
+    assert max(abs(from_crisp["weights"][n] - loaded["weights"][n]) for n in names) > 1e-4
+
+
+def test_api_fuzzy_matrix_alone_reports_no_crisp_weights():
+    fuzzy = [[[1, 1, 1], [2, 3, 4]], [[1 / 4, 1 / 3, 1 / 2], [1, 1, 1]]]
+    res = client.post("/api/weights", json={"method": "FUZZY_AHP", "criteria": ["A", "B"], "fuzzy_matrix": fuzzy}).json()
+    assert res["crisp_weights"] is None
+
+

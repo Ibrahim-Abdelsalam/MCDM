@@ -118,6 +118,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loadDemoData = async (scenario: "supplier" | "buyer" | "textbook" = role) => {
     try {
       const data = await api.getDemoData();
+      setFuzzyPairwiseMatrix([]);
       if (scenario === "supplier") {
         setRole("supplier");
         const sc = data.supplier_scenario;
@@ -180,7 +181,6 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setWeights(tb.weights);
         setAlternatives(tb.alternatives);
         setPairwiseMatrix(tb.pairwise_matrix);
-        setFuzzyPairwiseMatrix(tb.fuzzy_pairwise_matrix);
         setDematelMatrix(tb.dematel_direct_matrix);
       }
     } catch (e) {
@@ -291,6 +291,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
 
     const n = newCrits.length;
+    setFuzzyPairwiseMatrix([]);
     setPairwiseMatrix((prev) =>
       Array.from({ length: n }, (_, i) =>
         Array.from({ length: n }, (_, j) => {
@@ -334,6 +335,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
 
     if (idx !== -1) {
+      setFuzzyPairwiseMatrix([]);
       setPairwiseMatrix((prev) =>
         prev
           .filter((_, r) => r !== idx)
