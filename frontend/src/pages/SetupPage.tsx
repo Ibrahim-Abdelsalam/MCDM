@@ -14,16 +14,19 @@ import {
   Check,
   Edit2,
   X,
-  Dices,
-  RotateCcw,
   Hash,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { WeightSchemeRecord } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
+import { NavTab } from "../components/Sidebar";
 
-export const SetupPage: React.FC = () => {
+interface SetupPageProps {
+  onNavigateTab?: (tab: NavTab) => void;
+}
+
+export const SetupPage: React.FC<SetupPageProps> = ({ onNavigateTab }) => {
   const {
     role,
     criteria,
@@ -38,7 +41,6 @@ export const SetupPage: React.FC = () => {
     loadDemoData,
     savedCompanies,
     loadCompaniesIntoMatrix,
-    generateSyntheticAndLoad,
     saveCurrentCompany,
     deleteCompanyRecord,
     savedSchemes,
@@ -60,11 +62,6 @@ export const SetupPage: React.FC = () => {
   const [showCompanyModal, setShowCompanyModal] = useState(false);
   const [showSchemeModal, setShowSchemeModal] = useState(false);
   const [newSchemeName, setNewSchemeName] = useState("");
-  const [genCount, setGenCount] = useState(5);
-  const [genSeed, setGenSeed] = useState<number>(42);
-  const [genPersist, setGenPersist] = useState<boolean>(false);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [genNotification, setGenNotification] = useState<string | null>(null);
   const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
 
   const isSupplier = role === "supplier";
@@ -83,27 +80,6 @@ export const SetupPage: React.FC = () => {
     criteria.forEach((c) => (defaultScores[c.name] = 5.0));
     addAlternative({ id: newAltId.trim(), scores: defaultScores });
     setNewAltId("");
-  };
-
-  const handleRollRandomSeed = () => {
-    const randomSeed = Math.floor(Math.random() * 900000) + 1000;
-    setGenSeed(randomSeed);
-  };
-
-  const handleGenerateSynthetic = async () => {
-    setIsGenerating(true);
-    setGenNotification(null);
-    try {
-      await generateSyntheticAndLoad(genCount, genSeed, genPersist);
-      setGenNotification(
-        `Generated ${genCount} ${isSupplier ? "suppliers" : "buyers"} with Seed #${genSeed} (Reproducible)`
-      );
-      setTimeout(() => setGenNotification(null), 6000);
-    } catch (err: any) {
-      console.error("Failed to generate synthetic entities:", err);
-    } finally {
-      setIsGenerating(false);
-    }
   };
 
   // Export decision matrix to CSV
@@ -346,107 +322,28 @@ export const SetupPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Dedicated Reproducible Seed Generator Panel */}
-          <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Link to Dedicated Synthetic Data Generation & 19-Sheet Preview Page */}
+          <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-3">
+            <div className="space-y-0.5">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                  Synthetic Generator
+                  Synthetic Data Generation Phase
                 </span>
               </div>
-              <label className="flex items-center gap-1.5 text-[11px] text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={genPersist}
-                  onChange={(e) => setGenPersist(e.target.checked)}
-                  className="rounded text-brand-600 focus:ring-brand-500 w-3.5 h-3.5"
-                />
-                <span>Persist to disk</span>
-              </label>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Generate the 19-sheet platform workbook, preview every sheet, and load scenarios.
+              </p>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Count input */}
-              <div className="flex items-center gap-1 bg-white dark:bg-slate-900 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
-                <span className="text-[11px] text-slate-400 font-medium">Count:</span>
-                <input
-                  type="number"
-                  min={2}
-                  max={500}
-                  value={genCount}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    setGenCount(isNaN(val) ? 2 : Math.max(2, Math.min(500, val)));
-                  }}
-                  className="w-12 text-xs font-mono font-semibold text-center bg-transparent text-slate-800 dark:text-white focus:outline-none"
-                  title="Number of synthetic entities to generate (2-500)"
-                />
-              </div>
-
-              {/* Seed input */}
-              <div className="flex items-center gap-1 bg-white dark:bg-slate-900 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
-                <span className="text-[11px] text-slate-400 font-medium">Seed:</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={genSeed}
-                  onChange={(e) => {
-                    const val = parseInt(e.target.value, 10);
-                    setGenSeed(isNaN(val) ? 0 : Math.max(0, val));
-                  }}
-                  className="w-16 text-xs font-mono font-semibold text-center bg-transparent text-slate-800 dark:text-white focus:outline-none"
-                  title="Random seed ensuring 100% mathematical reproducibility"
-                />
-              </div>
-
-              {/* Roll Random Seed */}
+            {onNavigateTab && (
               <button
                 type="button"
-                onClick={handleRollRandomSeed}
-                title="Roll a new random seed"
-                className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-sm"
-              >
-                <Dices className="w-3.5 h-3.5" />
-              </button>
-
-              {/* Reset to 42 */}
-              <button
-                type="button"
-                onClick={() => setGenSeed(42)}
-                title="Reset to benchmark seed (42)"
-                className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors shadow-sm"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-
-              {/* Generate button */}
-              <button
-                type="button"
-                onClick={handleGenerateSynthetic}
-                disabled={isGenerating}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700 rounded-lg transition-colors shadow-sm disabled:opacity-50 ml-auto"
-                title={`Generate ${genCount} reproducible entities with Seed #${genSeed}`}
+                onClick={() => onNavigateTab("generator")}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-brand-600 text-white hover:bg-brand-700 rounded-lg transition-colors shadow-sm shrink-0"
               >
                 <Wand2 className="w-3.5 h-3.5" />
-                <span>{isGenerating ? "Generating..." : `Generate ${genCount}`}</span>
+                <span>Open Generator & Preview →</span>
               </button>
-            </div>
-
-            {/* Seed info & notification banner */}
-            {genNotification ? (
-              <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-1 rounded-md border border-emerald-200 dark:border-emerald-900">
-                <Check className="w-3 h-3 shrink-0" />
-                <span className="font-medium">{genNotification}</span>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 pt-0.5">
-                <span className="flex items-center gap-1">
-                  <Hash className="w-3 h-3 text-slate-400" />
-                  Deterministic: Seed #{genSeed} guarantees identical scores
-                </span>
-                <span>Default: 42</span>
-              </div>
             )}
           </div>
         </div>

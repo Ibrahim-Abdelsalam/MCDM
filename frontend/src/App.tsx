@@ -5,6 +5,7 @@ import { MCDMProvider } from "./context/MCDMContext";
 import { Sidebar, NavTab } from "./components/Sidebar";
 import { Navbar } from "./components/Navbar";
 import { SetupPage } from "./pages/SetupPage";
+import { GeneratorPage } from "./pages/GeneratorPage";
 import { WeightsPage } from "./pages/WeightsPage";
 import { RankingPage } from "./pages/RankingPage";
 import { DematelPage } from "./pages/DematelPage";
@@ -28,7 +29,8 @@ export const AppContent: React.FC = () => {
       <div className="flex flex-col flex-1 min-w-0">
         <Navbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
         <main className="flex-1 p-4 md:p-8 overflow-y-auto">
-          {activeTab === "setup" && <SetupPage />}
+          {activeTab === "generator" && <GeneratorPage />}
+          {activeTab === "setup" && <SetupPage onNavigateTab={setActiveTab} />}
           {activeTab === "weights" && <WeightsPage />}
           {activeTab === "ranking" && <RankingPage />}
           {activeTab === "dematel" && <DematelPage />}

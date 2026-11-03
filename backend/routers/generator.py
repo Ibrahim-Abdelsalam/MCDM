@@ -1,0 +1,594 @@
+"""Synthetic Data Generator & Full Workbook Preview router.
+
+Exposes endpoints to generate the deterministic 19-sheet MCDM platform workbook,
+preview and filter every sheet, export the workbook as Excel (.xlsx) or CSV,
+and load a generated year/entity scenario into the active MCDM pipeline.
+"""
+
+from __future__ import annotations
+
+import io
+import tempfile
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+import pandas as pd
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from app.core.ahp import AHPSolver
+from app.core.company_manager import CompanyManager
+from app.core.data_generator import (
+    AHP_ORDER,
+    DEFAULT_TFN_DELTA,
+    SHEET_ORDER,
+    YEARS,
+    generate_sheets,
+    write_workbook,
+)
+from app.core.fuzzy_ahp import FuzzyAHPSolver, _tfn_matrices, aggregate_expert_tfns
+
+router = APIRouter(prefix="/api/generator", tags=["Generator"])
+
+# In-memory cache of generated workbooks keyed by (seed, tfn_delta)
+_WORKBOOK_CACHE: dict[tuple[int, float], dict[str, pd.DataFrame]] = {}
+_MAX_CACHE_SIZE = 6
+
+SHEET_METADATA: dict[str, dict[str, str]] = {
+    "Criteria": {
+        "category": "Entities & Criteria",
+        "description": "Canonical evaluation criteria for Suppliers (9) and Buyers (9), optimization direction, and qualification gates (< 4.0).",
+    },
+    "Suppliers": {
+        "category": "Entities & Criteria",
+        "description": "Master directory of 100 industrial supplier entities with industry, country, size, strategic & risk segments, and lifecycle status.",
+    },
+    "Buyers": {
+        "category": "Entities & Criteria",
+        "description": "Master directory of 25 enterprise buyer entities with industry, country, size, strategic & risk segments, and lifecycle status.",
+    },
+    "Supplier_Ratings": {
+        "category": "Ratings & Qualification",
+        "description": "Multi-year (2018–2023) raw criterion scores (1.0–10.0) and qualification gate evaluations across all 100 suppliers.",
+    },
+    "Buyer_Ratings": {
+        "category": "Ratings & Qualification",
+        "description": "Multi-year (2018–2023) raw criterion scores (1.0–10.0) and qualification gate evaluations across all 25 buyers.",
+    },
+    "Qualification": {
+        "category": "Ratings & Qualification",
+        "description": "Annual qualification gate summary (is_qualified) per entity across 2018–2023 based on mandatory gate thresholds.",
+    },
+    "Events_Log": {
+        "category": "Ratings & Qualification",
+        "description": "Exogenous positive and negative shock events (2018–2023) with impact magnitudes and affected criteria.",
+    },
+    "Experts": {
+        "category": "Expert Panel & AHP",
+        "description": "Panel of 70 domain experts across industries, organization types, functional roles, and years of experience.",
+    },
+    "AHP_Pairwise": {
+        "category": "Expert Panel & AHP",
+        "description": "Crisp Saaty scale (1/9 to 9) pairwise criterion judgments for every expert and evaluation year.",
+    },
+    "AHP_Pairwise_Fuzzy": {
+        "category": "Expert Panel & AHP",
+        "description": "Triangular Fuzzy Number (l, m, u) pairwise criterion judgments derived from AHP_Pairwise and Config!tfn_delta.",
+    },
+    "AHP_Weights": {
+        "category": "Expert Panel & AHP",
+        "description": "Principal eigenvector criterion weights computed per expert and evaluation year.",
+    },
+    "AHP_Weights_Avg": {
+        "category": "Expert Panel & AHP",
+        "description": "Averaged expert AHP weights per scenario, entity type, and criterion with expert coverage count.",
+    },
+    "AHP_Consistency": {
+        "category": "Expert Panel & AHP",
+        "description": "Eigenvalue consistency metrics (lambda_max, CI, RI, CR <= 0.10) for each expert's pairwise matrix.",
+    },
+    "Supplier_Business_Vars": {
+        "category": "Business & Relationships",
+        "description": "18 operational & financial KPIs for suppliers across 2018–2023 (defect rate, OTD, lead time, Cpk, ESG/HSE, etc.).",
+    },
+    "Buyer_Business_Vars": {
+        "category": "Business & Relationships",
+        "description": "16 commercial & credit KPIs for buyers across 2018–2023 (order volume, forecast accuracy, payment delay, credit limit, etc.).",
+    },
+    "Relationships": {
+        "category": "Business & Relationships",
+        "description": "345 buyer–supplier relationship contracts with lead times, delivery/quality performance, disputes, collaboration, and risk.",
+    },
+    "Config": {
+        "category": "Configuration",
+        "description": "Reproducibility configuration parameters (tfn_delta and seed) embedded in the workbook.",
+    },
+    "DEMATEL_Direct": {
+        "category": "DEMATEL & Fuzzy TOPSIS",
+        "description": "Direct-influence ratings (0–4: No influence to Very high) between criteria pairs across experts and years.",
+    },
+    "Fuzzy_TOPSIS_Scale": {
+        "category": "DEMATEL & Fuzzy TOPSIS",
+        "description": "5-level linguistic Triangular Fuzzy Number rating scale (Very Low to Very High) for alternative evaluations.",
+    },
+    "Fuzzy_TOPSIS_Ratings": {
+        "category": "DEMATEL & Fuzzy TOPSIS",
+        "description": "Expert linguistic and Triangular Fuzzy Number (l, m, u) ratings for qualified entities across criteria and years.",
+    },
+}
+
+FILTERABLE_CANDIDATES = (
+    "entity_type",
+    "year",
+    "industry",
+    "country",
+    "company_size",
+    "strategic_segment",
+    "risk_segment",
+    "active_status",
+    "gate_status",
+    "is_qualified",
+    "event_type",
+    "expert_id",
+    "entity_id",
+    "criterion",
+    "criterion_i",
+    "criterion_j",
+    "relationship_quality",
+    "relationship_status",
+    "linguistic_rating",
+)
+
+
+def _get_cached_sheets(seed: int = 42, tfn_delta: float = DEFAULT_TFN_DELTA) -> dict[str, pd.DataFrame]:
+    """Return cached generated sheets for (seed, tfn_delta), generating if needed."""
+    norm_delta = int(tfn_delta) if float(tfn_delta).is_integer() else float(tfn_delta)
+    key = (int(seed), float(norm_delta))
+    if key not in _WORKBOOK_CACHE:
+        if len(_WORKBOOK_CACHE) >= _MAX_CACHE_SIZE:
+            oldest_key = next(iter(_WORKBOOK_CACHE))
+            del _WORKBOOK_CACHE[oldest_key]
+        _WORKBOOK_CACHE[key] = generate_sheets(seed=int(seed), tfn_delta=norm_delta)
+    return _WORKBOOK_CACHE[key]
+
+
+def _clean_val(val: Any) -> Any:
+    """Convert numpy/pandas scalars and NaNs into plain JSON-serializable values."""
+    if val is None:
+        return None
+    if isinstance(val, (float, np.floating)):
+        if np.isnan(val) or np.isinf(val):
+            return None
+        return float(val)
+    if isinstance(val, (bool, np.bool_)):
+        return bool(val)
+    if isinstance(val, (int, np.integer)):
+        return int(val)
+    if pd.isna(val):
+        return None
+    return val
+
+
+def _df_to_records(df: pd.DataFrame) -> list[dict[str, Any]]:
+    """Convert DataFrame rows into clean JSON-serializable dicts."""
+    records: list[dict[str, Any]] = []
+    cols = list(df.columns)
+    for row in df.itertuples(index=False, name=None):
+        records.append({cols[i]: _clean_val(v) for i, v in enumerate(row)})
+    return records
+
+
+def _compute_column_stats(df: pd.DataFrame) -> dict[str, dict[str, Any]]:
+    """Compute lightweight summary stats per column for the sheet preview header."""
+    stats: dict[str, dict[str, Any]] = {}
+    for col in df.columns:
+        series = df[col]
+        non_null = int(series.notna().sum())
+        if pd.api.types.is_bool_dtype(series):
+            true_cnt = int(series.sum())
+            stats[col] = {
+                "type": "boolean",
+                "non_null": non_null,
+                "true_count": true_cnt,
+                "false_count": non_null - true_cnt,
+            }
+        elif pd.api.types.is_numeric_dtype(series) and col != "year":
+            clean = series.dropna()
+            stats[col] = {
+                "type": "numeric",
+                "non_null": non_null,
+                "min": round(float(clean.min()), 4) if len(clean) > 0 else None,
+                "max": round(float(clean.max()), 4) if len(clean) > 0 else None,
+                "mean": round(float(clean.mean()), 4) if len(clean) > 0 else None,
+            }
+        else:
+            distinct = int(series.nunique(dropna=True))
+            stats[col] = {
+                "type": "categorical",
+                "non_null": non_null,
+                "distinct": distinct,
+            }
+    return stats
+
+
+def _extract_filter_options(df: pd.DataFrame) -> dict[str, list[Any]]:
+    """Return distinct values for filterable columns with reasonable cardinality."""
+    options: dict[str, list[Any]] = {}
+    for col in FILTERABLE_CANDIDATES:
+        if col in df.columns:
+            unique_vals = df[col].dropna().unique().tolist()
+            if 1 < len(unique_vals) <= 120:
+                cleaned = [_clean_val(v) for v in unique_vals]
+                try:
+                    cleaned = sorted(cleaned)
+                except TypeError:
+                    pass
+                options[col] = cleaned
+    return options
+
+
+class GenerateWorkbookRequest(BaseModel):
+    seed: int = Field(42, ge=0, description="Deterministic random seed")
+    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread parameter written to Config")
+    initial_sheet: str = Field("Criteria", description="Initial sheet to include rows for")
+    page_size: int = Field(100, ge=10, le=5000, description="Initial page size")
+
+
+class LoadIntoPipelineRequest(BaseModel):
+    seed: int = Field(42, ge=0, description="Deterministic random seed")
+    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread parameter")
+    entity_type: Literal["supplier", "buyer"] = Field("supplier", description="Target entity pool")
+    year: int = Field(2023, ge=2018, le=2023, description="Evaluation year (2018-2023)")
+    count: int = Field(15, ge=2, le=100, description="Maximum number of entities to load into the decision matrix")
+    qualified_only: bool = Field(True, description="Filter out entities that failed a mandatory qualification gate in the selected year")
+    persist_companies: bool = Field(False, description="Persist loaded entities to the disk repository")
+
+
+@router.get("/workbook")
+def get_generated_workbook_overview(
+    seed: int = Query(42, ge=0, description="Random seed"),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread delta"),
+    initial_sheet: str = Query("Criteria", description="Initial sheet to preview"),
+    page_size: int = Query(100, ge=10, le=5000, description="Rows per page"),
+) -> dict[str, Any]:
+    """Generate (or fetch from cache) the full 19-sheet workbook and return metadata + initial sheet preview."""
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
+
+    sheet_summaries: list[dict[str, Any]] = []
+    total_rows = 0
+    for name in SHEET_ORDER:
+        df = sheets[name]
+        rows_cnt = len(df)
+        total_rows += rows_cnt
+        meta = SHEET_METADATA.get(name, {"category": "Data", "description": name})
+        sheet_summaries.append(
+            {
+                "name": name,
+                "category": meta["category"],
+                "description": meta["description"],
+                "row_count": rows_cnt,
+                "col_count": len(df.columns),
+                "columns": list(df.columns),
+            }
+        )
+
+    qual = sheets["Qualification"]
+    qual_2023 = qual[qual["year"] == 2023]
+    sup_qual_2023 = qual_2023[qual_2023["entity_id"].str.startswith("SUP")]
+    buy_qual_2023 = qual_2023[qual_2023["entity_id"].str.startswith("BUY")]
+    consistency = sheets["AHP_Consistency"]
+
+    overview = {
+        "seed": int(seed),
+        "tfn_delta": int(tfn_delta) if float(tfn_delta).is_integer() else float(tfn_delta),
+        "total_sheets": len(SHEET_ORDER),
+        "total_rows": total_rows,
+        "years": YEARS,
+        "supplier_count": len(sheets["Suppliers"]),
+        "buyer_count": len(sheets["Buyers"]),
+        "expert_count": len(sheets["Experts"]),
+        "relationship_count": len(sheets["Relationships"]),
+        "event_count": len(sheets["Events_Log"]),
+        "mean_expert_cr": round(float(consistency["CR"].mean()), 4),
+        "max_expert_cr": round(float(consistency["CR"].max()), 4),
+        "qualified_suppliers_2023": int(sup_qual_2023["is_qualified"].sum()),
+        "total_active_suppliers_2023": len(sup_qual_2023),
+        "qualified_buyers_2023": int(buy_qual_2023["is_qualified"].sum()),
+        "total_active_buyers_2023": len(buy_qual_2023),
+    }
+
+    target_sheet = initial_sheet if initial_sheet in sheets else SHEET_ORDER[0]
+    initial_preview = get_sheet_preview(
+        sheet_name=target_sheet,
+        seed=seed,
+        tfn_delta=tfn_delta,
+        page=1,
+        page_size=page_size,
+        search="",
+        sort_by=None,
+        sort_dir="asc",
+        year=None,
+        entity_type=None,
+        expert_id=None,
+        entity_id=None,
+        criterion=None,
+    )
+
+    return {
+        "overview": overview,
+        "sheets": sheet_summaries,
+        "initial_preview": initial_preview,
+    }
+
+
+@router.post("/generate")
+def generate_workbook_endpoint(payload: GenerateWorkbookRequest) -> dict[str, Any]:
+    """Generate the full 19-sheet workbook for a given seed and tfn_delta."""
+    return get_generated_workbook_overview(
+        seed=payload.seed,
+        tfn_delta=payload.tfn_delta,
+        initial_sheet=payload.initial_sheet,
+        page_size=payload.page_size,
+    )
+
+
+@router.get("/sheet/{sheet_name}")
+def get_sheet_preview(
+    sheet_name: str,
+    seed: int = Query(42, ge=0),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, ge=10, le=5000),
+    search: str = Query("", description="Case-insensitive substring search across all columns"),
+    sort_by: str | None = Query(None, description="Column name to sort by"),
+    sort_dir: Literal["asc", "desc"] = Query("asc", description="Sort direction"),
+    year: int | None = Query(None, description="Optional filter on year column"),
+    entity_type: str | None = Query(None, description="Optional filter on entity_type column"),
+    expert_id: str | None = Query(None, description="Optional filter on expert_id column"),
+    entity_id: str | None = Query(None, description="Optional filter on entity_id column"),
+    criterion: str | None = Query(None, description="Optional filter on criterion or criterion_i column"),
+) -> dict[str, Any]:
+    """Return paginated, filtered, and sorted rows + column statistics for any of the 19 sheets."""
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
+    if sheet_name not in sheets:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Unknown sheet '{sheet_name}'. Valid sheets: {', '.join(SHEET_ORDER)}",
+        )
+
+    full_df = sheets[sheet_name]
+    total_rows = len(full_df)
+    filter_options = _extract_filter_options(full_df)
+
+    df = full_df
+
+    # Apply exact column filters when present
+    if year is not None and "year" in df.columns:
+        df = df[df["year"] == year]
+    if entity_type and "entity_type" in df.columns:
+        df = df[df["entity_type"].astype(str).str.lower() == entity_type.lower()]
+    if expert_id and "expert_id" in df.columns:
+        df = df[df["expert_id"] == expert_id]
+    if entity_id and "entity_id" in df.columns:
+        df = df[df["entity_id"] == entity_id]
+    if criterion:
+        if "criterion" in df.columns:
+            df = df[df["criterion"] == criterion]
+        elif "criterion_i" in df.columns:
+            df = df[(df["criterion_i"] == criterion) | (df["criterion_j"] == criterion)]
+
+    # Apply free-text substring search across all columns
+    q = search.strip() if isinstance(search, str) else ""
+    if q:
+        mask = pd.Series(False, index=df.index)
+        for col in df.columns:
+            mask = mask | df[col].astype(str).str.contains(q, case=False, na=False, regex=False)
+        df = df[mask]
+
+    filtered_rows = len(df)
+    column_stats = _compute_column_stats(df)
+
+    # Apply sorting
+    if sort_by and sort_by in df.columns:
+        df = df.sort_values(by=sort_by, ascending=(sort_dir == "asc"), kind="mergesort", na_position="last")
+
+    # Pagination
+    total_pages = max(1, (filtered_rows + page_size - 1) // page_size)
+    safe_page = min(max(1, page), total_pages)
+    start_idx = (safe_page - 1) * page_size
+    end_idx = start_idx + page_size
+    page_df = df.iloc[start_idx:end_idx]
+
+    meta = SHEET_METADATA.get(sheet_name, {"category": "Data", "description": sheet_name})
+
+    return {
+        "sheet_name": sheet_name,
+        "category": meta["category"],
+        "description": meta["description"],
+        "seed": int(seed),
+        "tfn_delta": int(tfn_delta) if float(tfn_delta).is_integer() else float(tfn_delta),
+        "total_rows": total_rows,
+        "filtered_rows": filtered_rows,
+        "page": safe_page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "columns": list(full_df.columns),
+        "column_stats": column_stats,
+        "filter_options": filter_options,
+        "rows": _df_to_records(page_df),
+    }
+
+
+@router.get("/export-xlsx")
+def export_generated_workbook_xlsx(
+    seed: int = Query(42, ge=0),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+) -> Response:
+    """Download the complete 19-sheet generated workbook as a byte-identical .xlsx file."""
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        out_path = Path(tmp_dir) / f"syn_data_seed{seed}.xlsx"
+        write_workbook(sheets, out_path)
+        content = out_path.read_bytes()
+
+    filename = f"syn_data_seed{seed}.xlsx"
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/export-csv/{sheet_name}")
+def export_sheet_csv(
+    sheet_name: str,
+    seed: int = Query(42, ge=0),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+) -> Response:
+    """Download a single sheet from the generated workbook as a CSV file."""
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
+    if sheet_name not in sheets:
+        raise HTTPException(status_code=404, detail=f"Sheet '{sheet_name}' not found.")
+
+    buf = io.StringIO()
+    sheets[sheet_name].to_csv(buf, index=False)
+    filename = f"{sheet_name}_seed{seed}.csv"
+    return Response(
+        content=buf.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/load-into-pipeline")
+def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> dict[str, Any]:
+    """Extract a complete MCDM scenario for (entity_type, year) from the generated workbook.
+
+    Combines:
+    - Canonical criteria and benefit/cost directions from Criteria sheet
+    - Decision matrix (raw_value) from Supplier_Ratings / Buyer_Ratings and Qualification sheet
+    - Group AHP crisp pairwise matrix (geometric mean of experts in AHP_Pairwise)
+    - Group Fuzzy AHP TFN pairwise matrix (geometric mean of experts' TFNs)
+    - Principal eigenvector AHP weights & Fuzzy AHP weights
+    - Group DEMATEL direct-influence matrix (arithmetic mean of experts in DEMATEL_Direct)
+    """
+    sheets = _get_cached_sheets(seed=payload.seed, tfn_delta=payload.tfn_delta)
+    entity = payload.entity_type
+    year = payload.year
+    crits_order = AHP_ORDER[entity]
+
+    # 1. Criteria definitions in AHP_ORDER
+    crit_sheet = sheets["Criteria"]
+    crit_sub = crit_sheet[crit_sheet["entity_type"] == entity].set_index("criterion")
+    criteria_defs: list[dict[str, str]] = []
+    for c_name in crits_order:
+        direction_raw = str(crit_sub.loc[c_name, "direction"]).lower()
+        c_type = "cost" if "cost" in direction_raw else "benefit"
+        criteria_defs.append({"name": c_name, "type": c_type})
+
+    # 2. Qualification & Ratings -> Alternatives Decision Matrix
+    prefix = "SUP" if entity == "supplier" else "BUY"
+    qual_df = sheets["Qualification"]
+    qual_year = qual_df[(qual_df["year"] == year) & (qual_df["entity_id"].str.startswith(prefix))]
+    qualified_ids = set(qual_year.loc[qual_year["is_qualified"], "entity_id"])
+    unqualified_ids = sorted(qual_year.loc[~qual_year["is_qualified"], "entity_id"])
+
+    ratings_df = sheets["Supplier_Ratings" if entity == "supplier" else "Buyer_Ratings"]
+    ratings_year = ratings_df[ratings_df["year"] == year]
+    if payload.qualified_only:
+        ratings_year = ratings_year[ratings_year["entity_id"].isin(qualified_ids)]
+
+    pivoted = (
+        ratings_year.pivot(index="entity_id", columns="criterion", values="raw_value")
+        .reindex(columns=crits_order)
+        .reset_index()
+    )
+    pivoted_sliced = pivoted.head(payload.count)
+
+    alternatives: list[dict[str, Any]] = []
+    manager = CompanyManager()
+    for _, row in pivoted_sliced.iterrows():
+        comp_id = str(row["entity_id"])
+        scores = {c: round(float(row[c]), 2) for c in crits_order if pd.notna(row[c])}
+        alternatives.append({"id": comp_id, "scores": scores})
+        if payload.persist_companies:
+            try:
+                manager.add_company(entity, comp_id, scores)
+            except Exception:
+                pass
+
+    # 3. Group AHP & Fuzzy AHP Matrices from Experts
+    experts_df = sheets["Experts"]
+    expert_ids = set(experts_df[experts_df["entity_type"] == entity]["expert_id"])
+    pw_df = sheets["AHP_Pairwise"]
+    pw_year = pw_df[(pw_df["year"] == year) & (pw_df["expert_id"].isin(expert_ids))]
+
+    idx_map = {c: i for i, c in enumerate(crits_order)}
+    n_crits = len(crits_order)
+    expert_matrices: list[np.ndarray] = []
+    for _, grp in pw_year.groupby("expert_id", sort=False):
+        mat = np.ones((n_crits, n_crits), dtype=float)
+        for r in grp.itertuples(index=False):
+            i, j = idx_map[r.criterion_i], idx_map[r.criterion_j]
+            mat[i, j] = float(r.comparison_value)
+            mat[j, i] = 1.0 / float(r.comparison_value)
+        expert_matrices.append(mat)
+
+    combined_crisp = AHPSolver.aggregate_expert_matrices(expert_matrices)
+    ahp_solver = AHPSolver()
+    ahp_res = ahp_solver.analyze(combined_crisp, crits_order)
+
+    fuzzy_solver = FuzzyAHPSolver()
+    fuzzy_res = fuzzy_solver.analyze(ahp_res, payload.tfn_delta, expert_matrices)
+
+    combined_tfn_df = aggregate_expert_tfns(expert_matrices, crits_order, payload.tfn_delta)
+    A_l, A_m, A_u, _ = _tfn_matrices(combined_tfn_df)
+    fuzzy_matrix_3d = [
+        [
+            [round(float(A_l[i, j]), 6), round(float(A_m[i, j]), 6), round(float(A_u[i, j]), 6)]
+            for j in range(n_crits)
+        ]
+        for i in range(n_crits)
+    ]
+
+    # 4. Group DEMATEL Direct Matrix from Experts
+    dem_df = sheets["DEMATEL_Direct"]
+    dem_year = dem_df[(dem_df["year"] == year) & (dem_df["expert_id"].isin(expert_ids))]
+    dem_matrices: list[np.ndarray] = []
+    for _, grp in dem_year.groupby("expert_id", sort=False):
+        dmat = np.zeros((n_crits, n_crits), dtype=float)
+        for r in grp.itertuples(index=False):
+            i, j = idx_map[r.criterion_i], idx_map[r.criterion_j]
+            dmat[i, j] = float(r.influence_value)
+        dem_matrices.append(dmat)
+
+    combined_dematel = np.mean(np.stack(dem_matrices, axis=0), axis=0) if dem_matrices else np.zeros((n_crits, n_crits))
+
+    consistency_df = sheets["AHP_Consistency"]
+    crs_year = consistency_df[(consistency_df["year"] == year) & (consistency_df["expert_id"].isin(expert_ids))]["CR"]
+
+    return {
+        "seed": payload.seed,
+        "tfn_delta": payload.tfn_delta,
+        "entity_type": entity,
+        "year": year,
+        "criteria": criteria_defs,
+        "alternatives": alternatives,
+        "weights": {k: round(float(v), 6) for k, v in fuzzy_res.weights.items()},
+        "crisp_weights": {k: round(float(v), 6) for k, v in ahp_res.weights.items()},
+        "pairwise_matrix": [[round(float(combined_crisp[i, j]), 6) for j in range(n_crits)] for i in range(n_crits)],
+        "fuzzy_pairwise_matrix": fuzzy_matrix_3d,
+        "dematel_direct_matrix": [[round(float(combined_dematel[i, j]), 4) for j in range(n_crits)] for i in range(n_crits)],
+        "summary": {
+            "experts_aggregated": len(expert_matrices),
+            "individual_cr_mean": round(float(crs_year.mean()), 4) if len(crs_year) > 0 else 0.0,
+            "individual_cr_max": round(float(crs_year.max()), 4) if len(crs_year) > 0 else 0.0,
+            "group_cr": round(float(ahp_res.cr), 4),
+            "group_lambda_max": round(float(ahp_res.lambda_max), 4),
+            "loaded_alternatives": len(alternatives),
+            "total_qualified_in_year": len(qualified_ids),
+            "excluded_unqualified_ids": unqualified_ids,
+        },
+    }

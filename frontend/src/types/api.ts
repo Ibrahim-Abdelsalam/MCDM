@@ -174,3 +174,100 @@ export interface WeightSchemeListResponse {
   schemes: WeightSchemeRecord[];
 }
 
+export interface WorkbookOverview {
+  seed: number;
+  tfn_delta: number;
+  total_sheets: number;
+  total_rows: number;
+  years: number[];
+  supplier_count: number;
+  buyer_count: number;
+  expert_count: number;
+  relationship_count: number;
+  event_count: number;
+  mean_expert_cr: number;
+  max_expert_cr: number;
+  qualified_suppliers_2023: number;
+  total_active_suppliers_2023: number;
+  qualified_buyers_2023: number;
+  total_active_buyers_2023: number;
+}
+
+export interface SheetSummary {
+  name: string;
+  category: string;
+  description: string;
+  row_count: number;
+  col_count: number;
+  columns: string[];
+}
+
+export interface ColumnStat {
+  type: "numeric" | "categorical" | "boolean";
+  non_null: number;
+  min?: number | null;
+  max?: number | null;
+  mean?: number | null;
+  distinct?: number;
+  true_count?: number;
+  false_count?: number;
+}
+
+export interface SheetPreviewResponse {
+  sheet_name: string;
+  category: string;
+  description: string;
+  seed: number;
+  tfn_delta: number;
+  total_rows: number;
+  filtered_rows: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  columns: string[];
+  column_stats: Record<string, ColumnStat>;
+  filter_options: Record<string, any[]>;
+  rows: Array<Record<string, any>>;
+}
+
+export interface WorkbookOverviewResponse {
+  overview: WorkbookOverview;
+  sheets: SheetSummary[];
+  initial_preview: SheetPreviewResponse;
+}
+
+export interface LoadIntoPipelineRequest {
+  seed: number;
+  tfn_delta: number;
+  entity_type: EntityRole;
+  year: number;
+  count: number;
+  qualified_only: boolean;
+  persist_companies?: boolean;
+}
+
+export interface LoadIntoPipelineResponse {
+  seed: number;
+  tfn_delta: number;
+  entity_type: EntityRole;
+  year: number;
+  criteria: CriterionDef[];
+  alternatives: AlternativeDef[];
+  weights: Record<string, number>;
+  crisp_weights: Record<string, number>;
+  pairwise_matrix: number[][];
+  fuzzy_pairwise_matrix: number[][][];
+  dematel_direct_matrix: number[][];
+  summary: {
+    experts_aggregated: number;
+    individual_cr_mean: number;
+    individual_cr_max: number;
+    group_cr: number;
+    group_lambda_max: number;
+    loaded_alternatives: number;
+    total_qualified_in_year: number;
+    excluded_unqualified_ids: string[];
+  };
+}
+
+

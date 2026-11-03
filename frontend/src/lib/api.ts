@@ -10,12 +10,16 @@ import {
   EntityRole,
   ExpertAveragesResponse,
   GenerateCompaniesRequest,
+  LoadIntoPipelineRequest,
+  LoadIntoPipelineResponse,
+  SheetPreviewResponse,
   SolveRequest,
   SolveResponse,
   WeightSchemeListResponse,
   WeightSchemeRecord,
   WeightsRequest,
   WeightsResponse,
+  WorkbookOverviewResponse,
 } from "../types/api";
 
 const API_BASE = "/api";
@@ -167,5 +171,66 @@ export const api = {
       method: "DELETE",
     });
     return handleResponse<{ status: string; message: string }>(res);
+  },
+
+  getGeneratedWorkbook: async (
+    seed: number = 42,
+    tfnDelta: number = 1,
+    initialSheet: string = "Criteria",
+    pageSize: number = 100
+  ): Promise<WorkbookOverviewResponse> => {
+    const params = new URLSearchParams({
+      seed: String(seed),
+      tfn_delta: String(tfnDelta),
+      initial_sheet: initialSheet,
+      page_size: String(pageSize),
+    });
+    const res = await fetch(`${API_BASE}/generator/workbook?${params.toString()}`);
+    return handleResponse<WorkbookOverviewResponse>(res);
+  },
+
+  getGeneratorSheetPreview: async (
+    sheetName: string,
+    paramsObj: {
+      seed: number;
+      tfn_delta: number;
+      page?: number;
+      page_size?: number;
+      search?: string;
+      sort_by?: string | null;
+      sort_dir?: "asc" | "desc";
+      year?: number | null;
+      entity_type?: string | null;
+      expert_id?: string | null;
+      entity_id?: string | null;
+      criterion?: string | null;
+    }
+  ): Promise<SheetPreviewResponse> => {
+    const params = new URLSearchParams({
+      seed: String(paramsObj.seed),
+      tfn_delta: String(paramsObj.tfn_delta),
+      page: String(paramsObj.page ?? 1),
+      page_size: String(paramsObj.page_size ?? 100),
+    });
+    if (paramsObj.search) params.set("search", paramsObj.search);
+    if (paramsObj.sort_by) params.set("sort_by", paramsObj.sort_by);
+    if (paramsObj.sort_dir) params.set("sort_dir", paramsObj.sort_dir);
+    if (paramsObj.year !== undefined && paramsObj.year !== null) params.set("year", String(paramsObj.year));
+    if (paramsObj.entity_type) params.set("entity_type", paramsObj.entity_type);
+    if (paramsObj.expert_id) params.set("expert_id", paramsObj.expert_id);
+    if (paramsObj.entity_id) params.set("entity_id", paramsObj.entity_id);
+    if (paramsObj.criterion) params.set("criterion", paramsObj.criterion);
+
+    const res = await fetch(`${API_BASE}/generator/sheet/${encodeURIComponent(sheetName)}?${params.toString()}`);
+    return handleResponse<SheetPreviewResponse>(res);
+  },
+
+  loadGeneratedIntoPipeline: async (data: LoadIntoPipelineRequest): Promise<LoadIntoPipelineResponse> => {
+    const res = await fetch(`${API_BASE}/generator/load-into-pipeline`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<LoadIntoPipelineResponse>(res);
   },
 };

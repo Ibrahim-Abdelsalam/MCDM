@@ -355,3 +355,48 @@ def test_api_companies_seed_reproducibility():
     # Different seed -> distinct scores
     assert data1["companies"] != data3["companies"]
 
+
+def test_api_generator_workbook_and_sheets_preview():
+    """Verify /api/generator/workbook and /api/generator/sheet/{name} return all 20 sheets."""
+    res = client.get("/api/generator/workbook?seed=42&tfn_delta=1&initial_sheet=Criteria")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["overview"]["total_sheets"] == 20
+    assert data["overview"]["supplier_count"] == 100
+    assert data["overview"]["buyer_count"] == 25
+    assert len(data["sheets"]) == 20
+    assert data["initial_preview"]["sheet_name"] == "Criteria"
+    assert len(data["initial_preview"]["rows"]) == 18
+
+    # Preview another sheet with filters
+    res_sheet = client.get("/api/generator/sheet/Supplier_Ratings?seed=42&year=2023&page=1&page_size=25")
+    assert res_sheet.status_code == 200
+    sheet_data = res_sheet.json()
+    assert sheet_data["sheet_name"] == "Supplier_Ratings"
+    assert len(sheet_data["rows"]) == 25
+    assert all(r["year"] == 2023 for r in sheet_data["rows"])
+
+    # Load generated scenario into pipeline
+    res_load = client.post(
+        "/api/generator/load-into-pipeline",
+        json={
+            "seed": 42,
+            "tfn_delta": 1.0,
+            "entity_type": "supplier",
+            "year": 2023,
+            "count": 10,
+            "qualified_only": True,
+            "persist_companies": False,
+        },
+    )
+    assert res_load.status_code == 200
+    loaded = res_load.json()
+    assert loaded["entity_type"] == "supplier"
+    assert len(loaded["criteria"]) == 9
+    assert len(loaded["alternatives"]) == 10
+    assert len(loaded["pairwise_matrix"]) == 9
+    assert len(loaded["fuzzy_pairwise_matrix"]) == 9
+    assert len(loaded["dematel_direct_matrix"]) == 9
+    assert sum(loaded["weights"].values()) == pytest.approx(1.0, abs=1e-4)
+
+

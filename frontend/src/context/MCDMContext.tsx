@@ -4,6 +4,8 @@ import {
   CompanyRecord,
   CriterionDef,
   EntityRole,
+  LoadIntoPipelineRequest,
+  LoadIntoPipelineResponse,
   WeightSchemeRecord,
 } from "../types/api";
 import { api } from "../lib/api";
@@ -48,6 +50,7 @@ interface MCDMContextType {
   deleteCompanyRecord: (companyName: string) => Promise<void>;
   loadCompaniesIntoMatrix: (companiesToLoad?: CompanyRecord[]) => void;
   generateSyntheticAndLoad: (count: number, seed?: number, persist?: boolean) => Promise<void>;
+  loadGeneratedWorkbookScenario: (params: LoadIntoPipelineRequest) => Promise<LoadIntoPipelineResponse>;
 
   savedSchemes: WeightSchemeRecord[];
   refreshSchemes: () => Promise<void>;
@@ -227,6 +230,25 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (persist) {
       await refreshCompanies(role);
     }
+  };
+
+  const loadGeneratedWorkbookScenario = async (
+    params: LoadIntoPipelineRequest
+  ): Promise<LoadIntoPipelineResponse> => {
+    const res = await api.loadGeneratedIntoPipeline(params);
+    setRole(res.entity_type);
+    setCriteria(res.criteria);
+    setAlternatives(res.alternatives);
+    setWeights(res.weights);
+    setPairwiseMatrix(res.pairwise_matrix);
+    setFuzzyPairwiseMatrix(res.fuzzy_pairwise_matrix);
+    setDematelMatrix(res.dematel_direct_matrix);
+    setTfnDelta(res.tfn_delta);
+    setActiveSeed(res.seed);
+    if (params.persist_companies) {
+      await refreshCompanies(res.entity_type);
+    }
+    return res;
   };
 
   const saveCurrentScheme = async (schemeName: string, schemeWeights: Record<string, number> = weights) => {
@@ -447,6 +469,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         deleteCompanyRecord,
         loadCompaniesIntoMatrix,
         generateSyntheticAndLoad,
+        loadGeneratedWorkbookScenario,
         savedSchemes,
         refreshSchemes,
         saveCurrentScheme,

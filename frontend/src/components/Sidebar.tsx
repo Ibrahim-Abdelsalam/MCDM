@@ -14,7 +14,7 @@ import {
 import { useMCDM } from "../context/MCDMContext";
 import { cn } from "../lib/utils";
 
-export type NavTab = "setup" | "weights" | "ranking" | "dematel" | "compare";
+export type NavTab = "generator" | "setup" | "weights" | "ranking" | "dematel" | "compare";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -32,6 +32,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { role, switchRole, loadDemoData } = useMCDM();
 
   const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
+    { id: "generator", label: "Data Generation", icon: <Sparkles className="w-5 h-5" /> },
     { id: "setup", label: "Setup Matrix", icon: <Sliders className="w-5 h-5" /> },
     { id: "weights", label: "Criteria Weights", icon: <Scale className="w-5 h-5" /> },
     { id: "ranking", label: "MCDM Ranking", icon: <Award className="w-5 h-5" /> },
