@@ -14,6 +14,9 @@ import { MathSym } from "../components/MathSym";
 
 type SolverMethod = "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
 
+// The score chart stays readable up to this many bars; the table lists every alternative
+const BAR_CHART_LIMIT = 15;
+
 export const RankingPage: React.FC = () => {
   const { role, criteria, weights, alternatives } = useMCDM();
 
@@ -84,15 +87,15 @@ export const RankingPage: React.FC = () => {
   };
 
   // ECharts: Horizontal Score Bar Chart
-  const sortedForBar = [...results].reverse();
+  const sortedForBar = results.slice(0, BAR_CHART_LIMIT).reverse();
   const barChartOption = {
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-    grid: { left: "3%", right: "8%", bottom: "3%", top: "4%", containLabel: true },
+    grid: { left: "3%", right: "16%", bottom: "3%", top: "4%", containLabel: true },
     xAxis: { type: "value" },
     yAxis: {
       type: "category",
       data: sortedForBar.map((r) => r.id),
-      axisLabel: { width: 140, overflow: "truncate" },
+      axisLabel: { width: 140, overflow: "truncate", interval: 0 },
     },
     series: [
       {
@@ -279,9 +282,9 @@ export const RankingPage: React.FC = () => {
                 <span className="text-xs text-slate-500">{results.length} total</span>
               </div>
 
-              <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-[512px] overflow-y-auto dark:border-slate-800">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800">
                     <tr className="bg-slate-100/80 border-b border-slate-200 dark:bg-slate-800/60 dark:border-slate-700">
                       <th className="p-3 w-16 text-center font-bold text-slate-700 dark:text-slate-300">Rank</th>
                       <th className="p-3 font-bold text-slate-700 dark:text-slate-300">Alternative</th>
@@ -327,7 +330,10 @@ export const RankingPage: React.FC = () => {
 
             {/* Score Bar Chart */}
             <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Score Hierarchy</h3>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Score Hierarchy
+                {results.length > BAR_CHART_LIMIT && ` (Top ${BAR_CHART_LIMIT} of ${results.length})`}
+              </h3>
               <div className="h-80">
                 <ReactECharts
                   option={barChartOption}

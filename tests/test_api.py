@@ -414,14 +414,19 @@ def test_api_generator_load_leaves_out_companies_that_failed_a_gate(entity):
     passed = {r["entity_id"] for r in rows if r["is_qualified"]}
     assert failed and passed
 
-    loaded = client.post(
-        "/api/generator/load-into-pipeline",
-        json={"seed": 42, "tfn_delta": 1, "entity_type": entity, "year": 2023, "count": 100, "qualified_only": True},
-    ).json()
+    scenario = {"seed": 42, "tfn_delta": 1, "entity_type": entity, "year": 2023}
+    loaded = client.post("/api/generator/load-into-pipeline", json=scenario).json()
     assert {a["id"] for a in loaded["alternatives"]} == passed
     assert set(loaded["summary"]["excluded_unqualified_ids"]) == failed
     assert loaded["summary"]["total_qualified_in_year"] == len(passed)
     assert loaded["summary"]["experts_aggregated"] == 35
+
+    limited = client.post("/api/generator/load-into-pipeline", json={**scenario, "count": 5}).json()
+    assert [a["id"] for a in limited["alternatives"]] == sorted(passed)[:5]
+    assert limited["summary"]["total_qualified_in_year"] == len(passed)
+    assert limited["weights"] == loaded["weights"]
+    for count in (1, 101):
+        assert client.post("/api/generator/load-into-pipeline", json={**scenario, "count": count}).status_code == 422
 
 
 @pytest.mark.parametrize("entity", ["supplier", "buyer"])
@@ -446,6 +451,23 @@ def test_api_weights_match_a_loaded_scenario_when_given_its_fuzzy_matrix(entity,
     # Fuzzifying the combined crisp matrix is a different calculation, which is why the page needs the fuzzy matrix
     from_crisp = client.post("/api/weights", json=body).json()
     assert max(abs(from_crisp["weights"][n] - loaded["weights"][n]) for n in names) > 1e-4
+
+
+@pytest.mark.parametrize("method", ["TOPSIS", "FUZZY_TOPSIS", "VIKOR"])
+def test_api_solve_returns_rankings_best_first(method):
+    """The Ranking page's top 3 cards and top 15 chart take the first rows as the best ranked."""
+    loaded = client.post(
+        "/api/generator/load-into-pipeline",
+        json={"seed": 42, "tfn_delta": 1, "entity_type": "supplier", "year": 2023},
+    ).json()
+    res = client.post(
+        "/api/solve",
+        json={"method": method, "criteria": loaded["criteria"], "weights": loaded["weights"], "alternatives": loaded["alternatives"]},
+    )
+    assert res.status_code == 200
+    ranks = [r["rank"] for r in res.json()["rankings"]]
+    assert len(ranks) == len(loaded["alternatives"])
+    assert ranks == sorted(ranks) and ranks[0] == 1
 
 
 def test_api_fuzzy_matrix_alone_reports_no_crisp_weights():

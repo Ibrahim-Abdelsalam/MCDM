@@ -91,7 +91,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
 
   // Load a generated scenario into the pipeline
   const [loadYear, setLoadYear] = useState<number>(2023);
-  const [loadCount, setLoadCount] = useState<string>("15");
+  const [loadCount, setLoadCount] = useState<string>("");
   const [loadingScenario, setLoadingScenario] = useState<boolean>(false);
   const [loadedScenario, setLoadedScenario] = useState<LoadIntoPipelineResponse | null>(null);
 
@@ -231,9 +231,10 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
 
   const handleLoadScenario = async () => {
     if (!overview) return;
+    const loadsAll = loadCount.trim() === "";
     const count = Number(loadCount);
-    if (!Number.isInteger(count) || count < 2 || count > 100) {
-      setError("Max companies must be a whole number from 2 to 100.");
+    if (!loadsAll && (!Number.isInteger(count) || count < 2 || count > 100)) {
+      setError("Max companies must be blank to load all, or a whole number from 2 to 100.");
       return;
     }
     setLoadingScenario(true);
@@ -245,7 +246,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
         tfn_delta: overview.tfn_delta,
         entity_type: role,
         year: loadYear,
-        count,
+        count: loadsAll ? undefined : count,
         qualified_only: true,
         persist_companies: false,
       });
@@ -563,7 +564,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 <span>Load Scenario into Pipeline</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Replaces the current decision matrix, pairwise matrix, weights and DEMATEL matrix with one year of {role}s from workbook seed #{overview.seed}, in ID order. Companies that failed a qualification gate that year are never loaded.
+                Replaces the current decision matrix, pairwise matrix, weights and DEMATEL matrix with every qualified {role} for one year from workbook seed #{overview.seed}. Enter a max number to load only the first ones by ID. Companies that failed a qualification gate that year are never loaded.
               </p>
             </div>
 
@@ -588,6 +589,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                   type="number"
                   min={2}
                   max={100}
+                  placeholder="All"
                   value={loadCount}
                   onChange={(e) => setLoadCount(e.target.value)}
                   className="w-16 px-2 py-1.5 text-center font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg dark:text-white"
@@ -600,7 +602,13 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 className="flex items-center gap-2 px-4 py-2 font-bold bg-brand-600 hover:bg-brand-700 text-white rounded-xl transition-all shadow-sm disabled:opacity-50"
               >
                 <Upload className="w-4 h-4" />
-                <span>{loadingScenario ? "Loading..." : "Load Scenario"}</span>
+                <span>
+                  {loadingScenario
+                    ? "Loading..."
+                    : loadCount.trim() === ""
+                    ? "Load All Qualified"
+                    : `Load First ${loadCount.trim()}`}
+                </span>
               </button>
             </div>
           </div>

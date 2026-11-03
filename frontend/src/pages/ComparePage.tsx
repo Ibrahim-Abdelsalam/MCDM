@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useRef, useState, useEffect } from "react";
 import ReactECharts from "echarts-for-react";
 import {
   BarChart3,
@@ -13,6 +13,7 @@ import {
   Activity,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
+import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
 import { CompareResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
@@ -54,8 +55,18 @@ const SortableHeader: React.FC<SortableHeaderProps> = ({ label, sortKey, sort, o
   );
 };
 
+// One line per alternative stays readable, each with its own color, up to this many
+const TRAJECTORY_LIMIT = 8;
+// Checked for colorblind separation against the card surface of each theme
+const TRAJECTORY_COLORS = {
+  light: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"],
+  dark: ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008300", "#9085e9", "#e66767"],
+};
+
 export const ComparePage: React.FC = () => {
   const { role, criteria, weights, alternatives } = useMCDM();
+  const { theme } = useTheme();
+  const trajectoryColorSlots = useRef(new Map<string, number>());
 
   const [selectedMethods, setSelectedMethods] = useState<MethodOption[]>([
     "TOPSIS",
@@ -159,6 +170,35 @@ export const ComparePage: React.FC = () => {
     ? `Sorted by ${activeSort.key.replace(/_(Rank|Score)$/, " $1").replace(/_/g, " ")}, ${DIRECTION_LABELS[activeSort.direction]}`
     : null;
 
+  // One rank per selected method for each alternative
+  const trajectories = (compareResult?.alternatives ?? []).map((altId) => {
+    const ranks = selectedMethods.map((m) => {
+      const found = (compareResult?.method_results[m] || []).find((r) => r.id === altId);
+      return found ? found.rank : null;
+    });
+    const known = ranks.filter((rank): rank is number => rank !== null);
+    const averageRank = known.length > 0 ? known.reduce((sum, rank) => sum + rank, 0) / known.length : Infinity;
+    return { altId, ranks, averageRank, lowestPosition: Math.max(1, ...known) };
+  });
+  const isTrajectoryLimited = trajectories.length > TRAJECTORY_LIMIT;
+  const shownTrajectories = isTrajectoryLimited
+    ? [...trajectories].sort((a, b) => a.averageRank - b.averageRank).slice(0, TRAJECTORY_LIMIT)
+    : trajectories;
+  const lowestShownPosition = Math.max(1, ...shownTrajectories.map((t) => t.lowestPosition));
+
+  // An alternative that stays in the chart keeps its color when the selected methods change the group
+  const colorSlots = new Map<string, number>();
+  shownTrajectories.forEach(({ altId }) => {
+    const slot = trajectoryColorSlots.current.get(altId);
+    if (slot !== undefined) colorSlots.set(altId, slot);
+  });
+  const usedSlots = Array.from(colorSlots.values());
+  const freeSlots = TRAJECTORY_COLORS[theme].map((_, slot) => slot).filter((slot) => !usedSlots.includes(slot));
+  shownTrajectories.forEach(({ altId }) => {
+    if (!colorSlots.has(altId)) colorSlots.set(altId, freeSlots.shift() as number);
+  });
+  trajectoryColorSlots.current = colorSlots;
+
   // ECharts Bump / Slope Rank Trajectory Chart
   const bumpChartOption = compareResult
     ? {
@@ -168,12 +208,26 @@ export const ComparePage: React.FC = () => {
             return `<b>${params.seriesName}</b><br/>${params.name}: Rank #${params.value}`;
           },
         },
-        legend: {
-          data: compareResult.alternatives,
-          bottom: 0,
-          textStyle: { color: "#64748b" },
+        legend: isTrajectoryLimited
+          ? {
+              data: shownTrajectories.map((t) => t.altId),
+              orient: "vertical",
+              right: 0,
+              top: "middle",
+              textStyle: { color: "#64748b", width: 110, overflow: "truncate" },
+            }
+          : {
+              data: compareResult.alternatives,
+              bottom: 0,
+              textStyle: { color: "#64748b" },
+            },
+        grid: {
+          left: "5%",
+          right: isTrajectoryLimited ? 150 : "6%",
+          bottom: isTrajectoryLimited ? "3%" : "14%",
+          top: "12%",
+          containLabel: true,
         },
-        grid: { left: "5%", right: "6%", bottom: "14%", top: "12%", containLabel: true },
         xAxis: {
           type: "category",
           data: selectedMethods.map((m) => m.replace("_", " ")),
@@ -190,8 +244,9 @@ export const ComparePage: React.FC = () => {
           type: "value",
           inverse: true, // Rank 1 at top
           min: 1,
-          max: compareResult.alternatives.length,
-          interval: 1,
+          max: isTrajectoryLimited ? lowestShownPosition : compareResult.alternatives.length,
+          interval: isTrajectoryLimited && lowestShownPosition > 20 ? undefined : 1,
+          minInterval: 1,
           name: "Rank",
           nameLocation: "start", // Position at top above Rank #1 (prevents collision with x-axis tick label at bottom)
           nameGap: 16,
@@ -205,22 +260,19 @@ export const ComparePage: React.FC = () => {
             color: "#64748b",
             fontSize: 11,
           },
-          splitLine: { lineStyle: { type: "dashed", color: "#f1f5f9" } },
+          splitLine: { lineStyle: { color: theme === "dark" ? "#1e293b" : "#f1f5f9" } },
         },
-        series: compareResult.alternatives.map((altId) => {
-          const ranks = selectedMethods.map((m) => {
-            const list = compareResult.method_results[m] || [];
-            const found = list.find((r) => r.id === altId);
-            return found ? found.rank : null;
-          });
-
+        series: shownTrajectories.map(({ altId, ranks }) => {
+          const color = TRAJECTORY_COLORS[theme][colorSlots.get(altId) as number];
           return {
             name: altId,
             type: "line",
             data: ranks,
             smooth: true,
             symbolSize: 10,
-            lineStyle: { width: 3 },
+            itemStyle: { color },
+            lineStyle: { width: 2, color },
+            emphasis: { focus: "series" },
           };
         }),
       }
@@ -438,14 +490,18 @@ export const ComparePage: React.FC = () => {
 
           {/* Bump / Rank Trajectory Chart */}
           <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div className="flex items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-5 h-5 text-brand-600" />
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Rank Trajectory (Bump Chart)
+                  Rank Trajectory (Bump Chart{isTrajectoryLimited && `, Top ${TRAJECTORY_LIMIT} of ${trajectories.length}`})
                 </h3>
               </div>
-              <span className="text-xs text-slate-500">Lines show rank transitions across solvers</span>
+              <span className="text-xs text-slate-500">
+                {isTrajectoryLimited
+                  ? "Best average rank across the selected methods. The table lists everyone."
+                  : "Lines show rank transitions across solvers"}
+              </span>
             </div>
             <div className="h-96">
               <ReactECharts

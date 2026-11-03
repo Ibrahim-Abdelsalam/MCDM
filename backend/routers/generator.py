@@ -241,7 +241,7 @@ class LoadIntoPipelineRequest(BaseModel):
     tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread parameter")
     entity_type: Literal["supplier", "buyer"] = Field("supplier", description="Target entity pool")
     year: int = Field(2023, ge=2018, le=2023, description="Evaluation year (2018-2023)")
-    count: int = Field(15, ge=2, le=100, description="Maximum number of entities to load into the decision matrix")
+    count: int | None = Field(None, ge=2, le=100, description="Load only the first entities by ID; all of them when omitted")
     qualified_only: bool = Field(True, description="Filter out entities that failed a mandatory qualification gate in the selected year")
     persist_companies: bool = Field(False, description="Persist loaded entities to the disk repository")
 
@@ -505,7 +505,7 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         .reindex(columns=crits_order)
         .reset_index()
     )
-    pivoted_sliced = pivoted.head(payload.count)
+    pivoted_sliced = pivoted if payload.count is None else pivoted.head(payload.count)
 
     alternatives: list[dict[str, Any]] = []
     manager = CompanyManager()

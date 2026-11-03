@@ -241,7 +241,7 @@ export interface LoadIntoPipelineRequest {
   tfn_delta: number;
   entity_type: EntityRole;
   year: number;
-  count: number;
+  count?: number;
   qualified_only: boolean;
   persist_companies?: boolean;
 }
