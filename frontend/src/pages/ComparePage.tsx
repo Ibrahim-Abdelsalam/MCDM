@@ -15,7 +15,8 @@ import {
 import { useMCDM } from "../context/MCDMContext";
 import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
-import { chartAxisColor, chartGridColor } from "../lib/utils";
+import { chartAxisColor, chartGridColor, escapeHtml } from "../lib/utils";
+import { MatrixStatusBar } from "../components/MatrixManager";
 import { CompareResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
@@ -80,13 +81,17 @@ export const ComparePage: React.FC = () => {
   const [activeMetricTab, setActiveMetricTab] = useState<"all" | "spearman" | "kendall" | "shifts">("all");
   const [tableSort, setTableSort] = useState<SortState | null>(null);
 
+  // Only the latest run may show its result, since edits can start a new run while one is in progress
+  const latestRun = useRef(0);
+
   useEffect(() => {
     setErrorMsg(null);
     if (alternatives.length > 0 && criteria.length >= 2 && selectedMethods.length >= 2) {
-      handleRunCompare();
-    } else {
-      setCompareResult(null);
+      const timer = setTimeout(handleRunCompare, 250);
+      return () => clearTimeout(timer);
     }
+    latestRun.current += 1;
+    setCompareResult(null);
   }, [role, criteria, alternatives]);
 
   const isSupplier = role === "supplier";
@@ -101,11 +106,13 @@ export const ComparePage: React.FC = () => {
   };
 
   const handleRunCompare = async () => {
+    const run = ++latestRun.current;
     if (selectedMethods.length < 2) {
       setErrorMsg("Please select at least 2 methods for comparative analysis.");
       return;
     }
     if (alternatives.length < 2) {
+      setCompareResult(null);
       setErrorMsg("Comparative ranking requires at least 2 alternatives to evaluate.");
       return;
     }
@@ -129,12 +136,13 @@ export const ComparePage: React.FC = () => {
         alternatives,
         vikor_v: 0.5,
       });
+      if (run !== latestRun.current) return;
 
       setCompareResult(res);
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to execute multi-method comparison.");
+      if (run === latestRun.current) setErrorMsg(err.message || "Failed to execute multi-method comparison.");
     } finally {
-      setLoading(false);
+      if (run === latestRun.current) setLoading(false);
     }
   };
 
@@ -207,7 +215,7 @@ export const ComparePage: React.FC = () => {
         tooltip: {
           trigger: "item",
           formatter: (params: any) => {
-            return `<b>${params.seriesName}</b><br/>${params.name}: Rank #${params.value}`;
+            return `<b>${escapeHtml(params.seriesName)}</b><br/>${escapeHtml(params.name)}: Rank #${params.value}`;
           },
         },
         legend: isTrajectoryLimited
@@ -301,6 +309,8 @@ export const ComparePage: React.FC = () => {
           </button>
         }
       />
+
+      <MatrixStatusBar />
 
       {errorMsg && (
         <div className="p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900">

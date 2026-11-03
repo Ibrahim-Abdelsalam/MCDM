@@ -53,7 +53,7 @@ def save_company(payload: CompanyRecord) -> CompanyRecord:
         raise HTTPException(status_code=500, detail=f"Failed to save company: {exc}")
 
 
-@router.delete("/{company_name}", status_code=status.HTTP_200_OK)
+@router.delete("/{company_name:path}", status_code=status.HTTP_200_OK)
 def delete_company(
     company_name: str,
     entity_type: Literal["supplier", "buyer"] = Query("supplier", description="Entity type: 'supplier' or 'buyer'"),

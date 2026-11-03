@@ -10,8 +10,11 @@ import {
 } from "../types/api";
 import { api } from "../lib/api";
 
+export type DataSource = "demo" | "generated" | "custom";
+
 interface MCDMContextType {
   role: EntityRole;
+  dataSource: DataSource;
   switchRole: (newRole: EntityRole) => Promise<void>;
 
   criteria: CriterionDef[];
@@ -26,6 +29,9 @@ interface MCDMContextType {
   addAlternative: (alt: AlternativeDef) => void;
   removeAlternative: (id: string) => void;
   updateScore: (altId: string, critName: string, value: number) => void;
+  clearAlternatives: () => void;
+  importAlternatives: (rows: AlternativeDef[], mode: "replace" | "append") => void;
+  replaceMatrixFromFile: (fileCriteria: CriterionDef[], rows: AlternativeDef[]) => void;
 
   weights: Record<string, number>;
   setWeights: React.Dispatch<React.SetStateAction<Record<string, number>>>;
@@ -45,15 +51,16 @@ interface MCDMContextType {
   activeSeed: number | null;
   setActiveSeed: React.Dispatch<React.SetStateAction<number | null>>;
   savedCompanies: CompanyRecord[];
-  refreshCompanies: () => Promise<void>;
+  refreshCompanies: (entityRole?: EntityRole) => Promise<void>;
   saveCurrentCompany: (companyName: string, scores: Record<string, number>) => Promise<void>;
   deleteCompanyRecord: (companyName: string) => Promise<void>;
-  loadCompaniesIntoMatrix: (companiesToLoad?: CompanyRecord[]) => void;
+  loadCompaniesIntoMatrix: (companiesToLoad?: CompanyRecord[]) => { loaded: number; skipped: string[] };
+  saveAlternativesToRepo: () => Promise<{ saved: number; failed: Array<{ id: string; reason: string }> }>;
   generateSyntheticAndLoad: (count: number, seed?: number, persist?: boolean) => Promise<void>;
   loadGeneratedWorkbookScenario: (params: LoadIntoPipelineRequest) => Promise<LoadIntoPipelineResponse>;
 
   savedSchemes: WeightSchemeRecord[];
-  refreshSchemes: () => Promise<void>;
+  refreshSchemes: (entityRole?: EntityRole) => Promise<void>;
   saveCurrentScheme: (schemeName: string, schemeWeights?: Record<string, number>) => Promise<void>;
   deleteSchemeRecord: (schemeName: string) => Promise<void>;
   applyWeightScheme: (scheme: WeightSchemeRecord) => void;
@@ -78,6 +85,26 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [savedCompanies, setSavedCompanies] = useState<CompanyRecord[]>([]);
   const [savedSchemes, setSavedSchemes] = useState<WeightSchemeRecord[]>([]);
   const [activeSeed, setActiveSeed] = useState<number | null>(42);
+  const [dataSource, setDataSource] = useState<DataSource>("demo");
+
+  // Any hand-made change means the table is no longer the demo or generated data it started as
+  const markCustomMatrix = () => {
+    setDataSource("custom");
+    setActiveSeed(null);
+  };
+
+  // Same ID (ignoring case) replaces the existing row, a new ID is added at the end
+  const upsertAlternatives = (rows: AlternativeDef[]) => {
+    setAlternatives((prev) => {
+      const next = [...prev];
+      rows.forEach((row) => {
+        const index = next.findIndex((a) => a.id.toLowerCase() === row.id.toLowerCase());
+        if (index >= 0) next[index] = row;
+        else next.push(row);
+      });
+      return next;
+    });
+  };
 
   // Load default supplier data on first start
   useEffect(() => {
@@ -119,6 +146,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const data = await api.getDemoData();
       setFuzzyPairwiseMatrix([]);
+      setDataSource("demo");
       if (scenario === "supplier") {
         setRole("supplier");
         const sc = data.supplier_scenario;
@@ -202,16 +230,42 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await refreshCompanies(role);
   };
 
+  // Adds saved companies to the table. A company without a score for every criterion is skipped, not filled in
   const loadCompaniesIntoMatrix = (companiesToLoad?: CompanyRecord[]) => {
     const target = companiesToLoad ?? savedCompanies;
-    if (target.length === 0) return;
+    const skipped: string[] = [];
+    const rows: AlternativeDef[] = [];
+    target.forEach((company) => {
+      if (criteria.some((c) => typeof company.scores[c.name] !== "number")) {
+        skipped.push(company.company_name);
+        return;
+      }
+      const scores: Record<string, number> = {};
+      criteria.forEach((c) => (scores[c.name] = company.scores[c.name]));
+      rows.push({ id: company.company_name, scores });
+    });
+    if (rows.length > 0) {
+      upsertAlternatives(rows);
+      markCustomMatrix();
+    }
+    return { loaded: rows.length, skipped };
+  };
 
-    const newAlts: AlternativeDef[] = target.map((c) => ({
-      id: c.company_name,
-      scores: c.scores,
-    }));
-    setAlternatives(newAlts);
-    setActiveSeed(null);
+  const saveAlternativesToRepo = async () => {
+    const failed: Array<{ id: string; reason: string }> = [];
+    let saved = 0;
+    for (const alt of alternatives) {
+      const scores: Record<string, number> = {};
+      criteria.forEach((c) => (scores[c.name] = Number(alt.scores[c.name])));
+      try {
+        await api.saveCompany({ company_name: alt.id, entity_type: role, scores });
+        saved += 1;
+      } catch (err: any) {
+        failed.push({ id: alt.id, reason: err.message || "Could not be saved." });
+      }
+    }
+    await refreshCompanies(role);
+    return { saved, failed };
   };
 
   const generateSyntheticAndLoad = async (count: number, seed: number = 42, persist: boolean = false) => {
@@ -227,6 +281,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }));
     setAlternatives(newAlts);
     setActiveSeed(res.seed_used !== undefined && res.seed_used !== null ? res.seed_used : seed);
+    setDataSource("generated");
     if (persist) {
       await refreshCompanies(role);
     }
@@ -245,6 +300,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDematelMatrix(res.dematel_direct_matrix);
     setTfnDelta(res.tfn_delta);
     setActiveSeed(res.seed);
+    setDataSource("generated");
     if (params.persist_companies) {
       await refreshCompanies(res.entity_type);
     }
@@ -274,6 +330,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (criteria.some((c) => c.name.toLowerCase() === crit.name.toLowerCase())) return;
     const newCrits = [...criteria, crit];
     setCriteria(newCrits);
+    markCustomMatrix();
 
     // Persist to backend dynamically
     api.addCriterion(role, crit).catch((err) => console.warn("Failed to persist criterion to backend:", err));
@@ -318,6 +375,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const idx = criteria.findIndex((c) => c.name === name);
     const newCrits = criteria.filter((c) => c.name !== name);
     setCriteria(newCrits);
+    markCustomMatrix();
 
     // Delete from backend dynamically
     api.deleteCriterion(role, name).catch((err) => console.warn("Failed to delete criterion from backend:", err));
@@ -397,13 +455,42 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addAlternative = (alt: AlternativeDef) => {
     if (alternatives.some((a) => a.id.toLowerCase() === alt.id.toLowerCase())) return;
     setAlternatives((prev) => [...prev, alt]);
+    markCustomMatrix();
   };
 
   const removeAlternative = (id: string) => {
     setAlternatives((prev) => prev.filter((a) => a.id !== id));
+    markCustomMatrix();
+  };
+
+  const clearAlternatives = () => {
+    setAlternatives([]);
+    markCustomMatrix();
+  };
+
+  const importAlternatives = (rows: AlternativeDef[], mode: "replace" | "append") => {
+    if (mode === "replace") setAlternatives(rows);
+    else upsertAlternatives(rows);
+    markCustomMatrix();
+  };
+
+  // The file brings its own criteria for this session only, so weights and judgments start again from equal
+  const replaceMatrixFromFile = (fileCriteria: CriterionDef[], rows: AlternativeDef[]) => {
+    const n = fileCriteria.length;
+    const equalWeights: Record<string, number> = {};
+    fileCriteria.forEach((c) => (equalWeights[c.name] = 1.0 / n));
+    setCriteria(fileCriteria);
+    setWeights(equalWeights);
+    setPairwiseMatrix(Array.from({ length: n }, () => Array.from({ length: n }, () => 1.0)));
+    setFuzzyPairwiseMatrix([]);
+    // No influence values are invented for criteria nobody has judged yet
+    setDematelMatrix(Array.from({ length: n }, () => Array.from({ length: n }, () => 0.0)));
+    setAlternatives(rows);
+    markCustomMatrix();
   };
 
   const updateScore = (altId: string, critName: string, value: number) => {
+    markCustomMatrix();
     setAlternatives((prev) =>
       prev.map((alt) => {
         if (alt.id === altId) {
@@ -441,6 +528,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <MCDMContext.Provider
       value={{
         role,
+        dataSource,
         switchRole,
         criteria,
         setCriteria,
@@ -453,6 +541,9 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addAlternative,
         removeAlternative,
         updateScore,
+        clearAlternatives,
+        importAlternatives,
+        replaceMatrixFromFile,
         weights,
         setWeights,
         pairwiseMatrix,
@@ -470,6 +561,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveCurrentCompany,
         deleteCompanyRecord,
         loadCompaniesIntoMatrix,
+        saveAlternativesToRepo,
         generateSyntheticAndLoad,
         loadGeneratedWorkbookScenario,
         savedSchemes,

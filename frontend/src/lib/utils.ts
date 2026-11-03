@@ -10,6 +10,16 @@ export function formatNumber(val: number | undefined | null, decimals = 4): stri
   return Number(val).toFixed(decimals);
 }
 
+// Chart tooltips render HTML, and names can now come from an imported file
+export function escapeHtml(text: unknown): string {
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 // Labels on the card surface. Setting the color and border width stops ECharts drawing its default outline around them
 export function chartLabelStyle(theme: "light" | "dark") {
   return { color: theme === "dark" ? "#e2e8f0" : "#1e293b", textBorderWidth: 0 };

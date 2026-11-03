@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Plus, Trash2, Check, Edit2, X } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { PageHeader } from "../components/PageHeader";
+import { DataSourceBadge, MatrixManagerButton } from "../components/MatrixManager";
 
 export const CriteriaPage: React.FC = () => {
   const { role, criteria, addCriterion, removeCriterion, updateCriterion, updateCriterionType } = useMCDM();
@@ -28,6 +29,12 @@ export const CriteriaPage: React.FC = () => {
           isSupplier
             ? "The criteria suppliers are evaluated on, such as Quality, Cost, Delivery and Technical Capability. Mark each as benefit (higher is better) or cost (lower is better)."
             : "The criteria buyers are evaluated on, such as Demand Stability, Creditworthiness and Payment Behavior. Mark each as benefit (higher is better) or cost (lower is better)."
+        }
+        actions={
+          <div className="flex flex-col items-end gap-2">
+            <MatrixManagerButton variant="header" />
+            <DataSourceBadge />
+          </div>
         }
       />
 

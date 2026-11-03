@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -322,6 +324,119 @@ def test_api_weight_schemes_and_companies_generate():
     assert len(gen_data["companies"]) == 5
     assert gen_data["seed_used"] == 42
     assert "Quality Performance" in gen_data["companies"][0]["scores"]
+
+
+@pytest.fixture
+def temporary_repository(tmp_path, monkeypatch):
+    """Company and weight scheme routes write to a temporary folder, never to app/data."""
+    from app.core.company_manager import CompanyManager
+    from app.core.weight_manager import WeightSchemeManager
+    from backend.routers import companies, schemes
+
+    monkeypatch.setattr(companies, "CompanyManager", lambda: CompanyManager(data_dir=tmp_path))
+    monkeypatch.setattr(schemes, "WeightSchemeManager", lambda: WeightSchemeManager(data_dir=tmp_path))
+    return tmp_path
+
+
+def _supplier_scores(value=5.0):
+    from app.core.criteria import CriteriaConfig
+
+    return {name: value for name in CriteriaConfig.get_criteria_names("supplier")}
+
+
+@pytest.mark.parametrize("name", ["Acme Ltd", "A/B Trading", "شركة النيل"])
+def test_api_company_repository_round_trip(temporary_repository, name):
+    url = "/api/companies"
+    body = {"company_name": name, "entity_type": "supplier", "scores": _supplier_scores(7.5)}
+    assert client.post(url, json=body).status_code == 201
+
+    listed = client.get(url, params={"entity_type": "supplier"}).json()["companies"]
+    assert [c["company_name"] for c in listed] == [name]
+    assert listed[0]["scores"] == _supplier_scores(7.5)
+    assert len(list((temporary_repository / "supplier" / "companies").glob("*.json"))) == 1
+
+    deleted = client.delete(f"{url}/{quote(name, safe='')}", params={"entity_type": "supplier"})
+    assert deleted.status_code == 200
+    assert client.get(url, params={"entity_type": "supplier"}).json()["companies"] == []
+    assert client.delete(f"{url}/{quote(name, safe='')}", params={"entity_type": "supplier"}).status_code == 404
+
+
+@pytest.mark.parametrize(
+    "scores",
+    [{"Price": 5.0, "Storage": 5.0}, {**_supplier_scores(), "Quality Performance": 250.0}],
+    ids=["other criteria", "outside 1-10"],
+)
+def test_api_company_repository_rejects_what_it_cannot_store(temporary_repository, scores):
+    res = client.post("/api/companies", json={"company_name": "Acme", "entity_type": "supplier", "scores": scores})
+    assert res.status_code == 400
+    assert client.get("/api/companies", params={"entity_type": "supplier"}).json()["companies"] == []
+
+
+def test_api_weight_profile_can_be_deleted_but_defaults_are_protected(temporary_repository):
+    url = "/api/weight-schemes"
+    assert client.get(url, params={"entity_type": "supplier"}).status_code == 200  # creates Equal Weights
+    body = {"scheme_name": "test", "entity_type": "supplier", "weights": _supplier_scores(1.0)}
+    assert client.post(url, json=body).status_code == 201
+
+    def names():
+        return [s["scheme_name"] for s in client.get(url, params={"entity_type": "supplier"}).json()["schemes"]]
+
+    assert sorted(names()) == ["Equal Weights", "test"]
+    assert client.delete(f"{url}/test", params={"entity_type": "supplier"}).status_code == 200
+    assert names() == ["Equal Weights"]
+    assert client.delete(f"{url}/test", params={"entity_type": "supplier"}).status_code == 404
+
+    for protected in ("Equal Weights", "equal weights"):
+        res = client.delete(f"{url}/{quote(protected)}", params={"entity_type": "supplier"})
+        assert res.status_code == 400 and "protected" in res.json()["detail"]
+    assert names() == ["Equal Weights"]
+
+
+def test_api_weight_profile_can_be_edited_but_defaults_cannot(temporary_repository):
+    url = "/api/weight-schemes"
+    assert client.get(url, params={"entity_type": "supplier"}).status_code == 200  # creates Equal Weights
+    first = {"scheme_name": "Focus", "entity_type": "supplier", "weights": {**_supplier_scores(1.0), "Quality Performance": 9.0}}
+    assert client.post(url, json=first).status_code == 201
+    second = {**first, "weights": {**_supplier_scores(1.0), "Quality Performance": 2.0}}
+    assert client.post(url, json=second).status_code == 201
+
+    schemes = {s["scheme_name"]: s for s in client.get(url, params={"entity_type": "supplier"}).json()["schemes"]}
+    assert schemes["Focus"]["weights"]["Quality Performance"] == 2.0
+    assert schemes["Focus"]["normalized_weights"]["Quality Performance"] == pytest.approx(0.2)
+
+    equal_before = schemes["Equal Weights"]
+    for protected in ("Equal Weights", " equal weights "):
+        res = client.post(url, json={**first, "scheme_name": protected})
+        assert res.status_code == 400 and "protected" in res.json()["detail"]
+    schemes = {s["scheme_name"]: s for s in client.get(url, params={"entity_type": "supplier"}).json()["schemes"]}
+    assert schemes["Equal Weights"] == equal_before
+
+
+def test_api_weight_profile_with_other_criteria_does_not_change_the_criteria(temporary_repository):
+    from app.core.criteria import CriteriaConfig
+
+    before = CriteriaConfig.get_criteria_names("supplier")
+    body = {"scheme_name": "Phones", "entity_type": "supplier", "weights": {"Price": 3.0, "Storage": 1.0}}
+    assert client.post("/api/weight-schemes", json=body).status_code == 201
+
+    listed = client.get("/api/weight-schemes", params={"entity_type": "supplier"}).json()["schemes"]
+    phones = next(s for s in listed if s["scheme_name"] == "Phones")
+    assert phones["normalized_weights"] == {"Price": 0.75, "Storage": 0.25}
+    assert CriteriaConfig.get_criteria_names("supplier") == before
+
+
+@pytest.mark.parametrize("url, extra", [("/api/compare", {"methods": ["TOPSIS", "VIKOR"]}), ("/api/solve", {"method": "TOPSIS"})])
+def test_api_rejects_a_company_missing_a_criterion(url, extra):
+    """A company without a score for a criterion used to crash /api/compare with a KeyError."""
+    body = {
+        **extra,
+        "criteria": [{"name": "Price", "type": "cost"}, {"name": "Storage", "type": "benefit"}],
+        "weights": {"Price": 0.5, "Storage": 0.5},
+        "alternatives": [{"id": "A", "scores": {"Price": 1, "Storage": 2}}, {"id": "B", "scores": {"Storage": 3}}],
+    }
+    res = client.post(url, json=body)
+    assert res.status_code == 422
+    assert "missing score" in str(res.json()["detail"])
 
 
 def test_api_companies_seed_reproducibility():

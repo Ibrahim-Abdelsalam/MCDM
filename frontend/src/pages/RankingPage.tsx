@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useRef, useState, useEffect } from "react";
 import ReactECharts from "echarts-for-react";
 import {
   Award,
@@ -13,6 +13,7 @@ import { chartAxisColor, chartGridColor, chartLabelStyle, wrapChartLabel } from 
 import { RankedAlternative } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
+import { MatrixStatusBar } from "../components/MatrixManager";
 
 type SolverMethod = "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
 
@@ -37,28 +38,36 @@ export const RankingPage: React.FC = () => {
     alternatives.slice(0, 3).map((a) => a.id)
   );
 
+  // Only the latest run may show its result, since edits can start a new run while one is in progress
+  const latestRun = useRef(0);
+
   useEffect(() => {
     setErrorMsg(null);
     setSelectedRadarAlts(alternatives.slice(0, 3).map((a) => a.id));
     if (alternatives.length > 0 && criteria.length > 0) {
-      handleRunSolve();
-    } else {
-      setResults([]);
+      const timer = setTimeout(handleRunSolve, 250);
+      return () => clearTimeout(timer);
     }
+    latestRun.current += 1;
+    setResults([]);
   }, [role, criteria, alternatives]);
 
   const isSupplier = role === "supplier";
 
   const handleRunSolve = async () => {
+    const run = ++latestRun.current;
     if (alternatives.length === 0 || criteria.length === 0) {
-      setErrorMsg("No companies to rank. Load a scenario from Data Generation or a quick scenario, and check Criteria Definitions.");
+      setResults([]);
+      setErrorMsg("No companies to rank. Add or import some with Manage Decision Matrix & Entities, or load a scenario from Data Generation.");
       return;
     }
     if (alternatives.length < 2) {
+      setResults([]);
       setErrorMsg("MCDM ranking requires at least 2 alternatives to evaluate.");
       return;
     }
     if (criteria.length < 2) {
+      setResults([]);
       setErrorMsg("MCDM ranking requires at least 2 criteria.");
       return;
     }
@@ -77,6 +86,7 @@ export const RankingPage: React.FC = () => {
         alternatives,
         vikor_v: vikorV,
       });
+      if (run !== latestRun.current) return;
 
       setResults(res.rankings);
 
@@ -85,9 +95,9 @@ export const RankingPage: React.FC = () => {
         setSelectedRadarAlts(res.rankings.slice(0, 3).map((r) => r.id));
       }
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to execute solver.");
+      if (run === latestRun.current) setErrorMsg(err.message || "Failed to execute solver.");
     } finally {
-      setLoading(false);
+      if (run === latestRun.current) setLoading(false);
     }
   };
 
@@ -194,6 +204,8 @@ export const RankingPage: React.FC = () => {
           </button>
         }
       />
+
+      <MatrixStatusBar />
 
       {errorMsg && (
         <div className="p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900">

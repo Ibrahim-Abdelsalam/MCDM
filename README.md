@@ -54,7 +54,12 @@ docker run -p 8000:8000 mcdm-platform
 
 1. **Criteria Definitions Page**:
    - Dynamic criteria configuration (add, rename or remove criteria, toggle Benefit vs. Cost).
-   - Companies come from **Load Scenario** on the Data Generation page, or from the **Quick Scenarios** demos in the sidebar, which open the Ranking page.
+   - **Manage Decision Matrix & Entities** opens the Company & Decision Matrix Manager, also reachable from the Ranking and Method Compare pages:
+     - **Decision Matrix**: type new companies, edit scores cell by cell, delete rows, import a CSV (`Alternative_ID, Criterion_1, Criterion_2, ...`) and export the table.
+     - **Company Repository**: list, load and delete saved records in `app/data/{role}/companies/`, and save the table there. The repository only stores the canonical criteria with scores from 1 to 10.
+     - **Weight Profiles**: create, edit, rename, apply or delete saved profiles. `Equal Weights` is protected.
+   - A badge shows what is being ranked: `Custom User Matrix`, `Benchmark Demo` or `Generated Synthetic`.
+   - Companies can also come from **Load Scenario** on the Data Generation page, or the **Quick Scenarios** demos in the sidebar, which open the Ranking page.
 
 2. **Weights Page**:
    - Saaty 1–9 pairwise comparison matrix editor with automatic reciprocal filling ($a_{ji} = 1 / a_{ij}$).

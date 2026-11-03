@@ -11,7 +11,7 @@ import {
 import { useMCDM } from "../context/MCDMContext";
 import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
-import { chartAxisColor, chartGridColor, chartLabelStyle, wrapChartLabel } from "../lib/utils";
+import { chartAxisColor, chartGridColor, chartLabelStyle, escapeHtml, wrapChartLabel } from "../lib/utils";
 import { DEMATELResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
@@ -68,6 +68,12 @@ export const DematelPage: React.FC = () => {
               Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i + j) % 3))
             );
 
+      if (matrixToUse.every((row) => row.every((value) => value === 0))) {
+        setDematelResult(null);
+        setErrorMsg("No influence values yet for these criteria. Enter them in the matrix below and the diagrams will appear.");
+        return;
+      }
+
       const res = await api.runDematel({
         criteria: critNames,
         direct_matrix: matrixToUse,
@@ -77,6 +83,7 @@ export const DematelPage: React.FC = () => {
       setDematelResult(res);
       setThresholdAlpha(alphaToUse !== null && alphaToUse !== undefined ? alphaToUse : res.threshold);
     } catch (err: any) {
+      setDematelResult(null);
       setErrorMsg(err.message || "Failed to execute DEMATEL analysis.");
     } finally {
       setLoading(false);
@@ -92,7 +99,7 @@ export const DematelPage: React.FC = () => {
 
   // Auto-update model when user edits the direct relation matrix cells
   useEffect(() => {
-    if (criteria.length >= 2 && dematelResult) {
+    if (criteria.length >= 2 && (dematelResult || errorMsg)) {
       const timer = setTimeout(() => {
         handleRunAnalysis();
       }, 350);
@@ -148,12 +155,12 @@ export const DematelPage: React.FC = () => {
             const [prom, rel, name, type] = params.data;
             return `
               <div class="space-y-1">
-                <b>${name}</b><br/>
+                <b>${escapeHtml(name)}</b><br/>
                 Prominence (D+R): <b>${Number(prom).toFixed(4)}</b><br/>
                 Relation (D-R): <b>${Number(rel).toFixed(4)}</b><br/>
                 Classification: <span class="font-bold ${
                   rel >= 0 ? "text-emerald-600" : "text-blue-600"
-                }">${type}</span>
+                }">${escapeHtml(type)}</span>
               </div>
             `;
           },
@@ -220,9 +227,9 @@ export const DematelPage: React.FC = () => {
         tooltip: {
           formatter: (params: any) => {
             if (params.dataType === "edge") {
-              return `Influence: <b>${params.data.source} → ${params.data.target}</b><br/>Weight: ${params.data.value}`;
+              return `Influence: <b>${escapeHtml(params.data.source)} → ${escapeHtml(params.data.target)}</b><br/>Weight: ${params.data.value}`;
             }
-            return `Criterion: <b>${params.name}</b>`;
+            return `Criterion: <b>${escapeHtml(params.name)}</b>`;
           },
         },
         series: [

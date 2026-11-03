@@ -138,6 +138,19 @@ class ExpertAveragesResponse(BaseModel):
 # 2. Solve Endpoint Schemas (TOPSIS, Fuzzy TOPSIS, VIKOR)
 # --------------------------------------------------------------------------- #
 
+def _check_scores_cover_criteria(
+    criteria: list[CriterionDef], weights: dict[str, Any], alternatives: list[AlternativeDef]
+) -> None:
+    crit_names = {c.name for c in criteria}
+    for w_k in weights:
+        if w_k not in crit_names:
+            raise ValueError(f"Weight specified for unknown criterion '{w_k}'.")
+    for alt in alternatives:
+        for c_name in crit_names:
+            if c_name not in alt.scores:
+                raise ValueError(f"Alternative '{alt.id}' is missing score for criterion '{c_name}'.")
+
+
 class SolveRequest(BaseModel):
     method: Literal["TOPSIS", "FUZZY_TOPSIS", "VIKOR"]
     criteria: list[CriterionDef] = Field(..., min_length=1)
@@ -149,14 +162,7 @@ class SolveRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_criteria_and_weights(self) -> SolveRequest:
-        crit_names = {c.name for c in self.criteria}
-        for w_k in self.weights:
-            if w_k not in crit_names:
-                raise ValueError(f"Weight specified for unknown criterion '{w_k}'.")
-        for alt in self.alternatives:
-            for c_name in crit_names:
-                if c_name not in alt.scores:
-                    raise ValueError(f"Alternative '{alt.id}' is missing score for criterion '{c_name}'.")
+        _check_scores_cover_criteria(self.criteria, self.weights, self.alternatives)
         return self
 
 
@@ -241,6 +247,11 @@ class CompareRequest(BaseModel):
     weights: dict[str, float | list[float]] = Field(...)
     alternatives: list[AlternativeDef] = Field(..., min_length=1)
     vikor_v: float = Field(0.5, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_criteria_and_weights(self) -> CompareRequest:
+        _check_scores_cover_criteria(self.criteria, self.weights, self.alternatives)
+        return self
 
 
 class MethodRankingSummary(BaseModel):

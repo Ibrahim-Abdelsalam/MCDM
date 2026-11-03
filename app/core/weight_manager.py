@@ -36,7 +36,7 @@ class WeightSchemeManager:
 
     def _safe_filename(self, scheme_name: str) -> str:
         """Create a stable filename fragment for a scheme name."""
-        cleaned_name = re.sub(r"[^A-Za-z0-9]+", "_", scheme_name.strip()).strip("_")
+        cleaned_name = re.sub(r"\W+", "_", scheme_name.strip()).strip("_")
         if not cleaned_name:
             raise ValueError("scheme_name cannot be empty.")
         return cleaned_name.lower()
@@ -89,15 +89,6 @@ class WeightSchemeManager:
                 raise ValueError(f"Weight for '{criterion_name}' must be numeric.")
             if weight_value < 0:
                 raise ValueError(f"Weight for '{criterion_name}' must be non-negative.")
-
-        # Ensure any newly introduced criteria are registered in CriteriaConfig
-        criteria_names = self._criteria_names(entity_type)
-        for criterion_name in weights_dict:
-            if criterion_name not in criteria_names:
-                try:
-                    CriteriaConfig.add_criterion(entity_type, criterion_name, "benefit")
-                except Exception:
-                    pass
 
     def save_scheme(self, entity_type: str, scheme_name: str, weights_dict: dict[str, Any]) -> Path:
         """Save a raw weight scheme as JSON for the requested entity type."""

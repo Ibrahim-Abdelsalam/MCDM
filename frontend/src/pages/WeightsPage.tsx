@@ -17,11 +17,12 @@ import {
 import { useMCDM } from "../context/MCDMContext";
 import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
-import { chartAxisColor, chartGridColor, chartLabelStyle, wrapChartLabel } from "../lib/utils";
+import { chartAxisColor, chartGridColor, chartLabelStyle, escapeHtml, wrapChartLabel } from "../lib/utils";
 import { ConsistencyMetrics, WeightSchemeRecord, WeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 import { ExpertAverageWeights } from "../components/ExpertAverageWeights";
+import { MatrixManagerButton } from "../components/MatrixManager";
 
 export const WeightsPage: React.FC = () => {
   const {
@@ -155,6 +156,11 @@ export const WeightsPage: React.FC = () => {
       setErrorMsg(`Cannot apply profile '${scheme.scheme_name}': it has no weight for ${missing.join(", ")}.`);
       return;
     }
+    const extra = Object.keys(target).filter((name) => !criteria.some((c) => c.name === name));
+    if (extra.length > 0) {
+      setErrorMsg(`Cannot apply profile '${scheme.scheme_name}': it also has weights for ${extra.join(", ")}, which are not current criteria.`);
+      return;
+    }
 
     applyWeightScheme(scheme);
     setCalculatedWeights(target);
@@ -281,7 +287,7 @@ export const WeightsPage: React.FC = () => {
       axisPointer: { type: "shadow" },
       formatter: (params: any) => {
         const item = params[0];
-        return `<b>${item.name}</b><br/>Weight: ${(item.value * 100).toFixed(2)}% (${item.value.toFixed(4)})`;
+        return `<b>${escapeHtml(item.name)}</b><br/>Weight: ${(item.value * 100).toFixed(2)}% (${item.value.toFixed(4)})`;
       },
     },
     grid: { left: "3%", right: "8%", bottom: "3%", top: "4%", containLabel: true },
@@ -397,6 +403,7 @@ export const WeightsPage: React.FC = () => {
                 {sch.scheme_name}
               </button>
             ))}
+            <MatrixManagerButton label="Manage Profiles" initialTab="profiles" />
           </div>
         </div>
 

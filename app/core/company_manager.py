@@ -38,7 +38,7 @@ class CompanyManager:
 
     def _safe_filename(self, company_name: str) -> str:
         """Create a stable filename fragment for a company name."""
-        cleaned_name = re.sub(r"[^A-Za-z0-9]+", "_", company_name.strip()).strip("_")
+        cleaned_name = re.sub(r"\W+", "_", company_name.strip()).strip("_")
         if not cleaned_name:
             raise ValueError("company_name cannot be empty.")
         return cleaned_name.lower()
