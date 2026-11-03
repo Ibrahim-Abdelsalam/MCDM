@@ -23,10 +23,13 @@ import {
   X,
   Table2,
   Eye,
+  Upload,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
+import { NavTab } from "../components/Sidebar";
 import {
+  LoadIntoPipelineResponse,
   SheetPreviewResponse,
   SheetSummary,
   WorkbookOverview,
@@ -48,8 +51,12 @@ const CATEGORY_COLORS: Record<string, string> = {
     "bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
 };
 
-export const GeneratorPage: React.FC = () => {
-  const { activeSeed, tfnDelta } = useMCDM();
+interface GeneratorPageProps {
+  onNavigateTab?: (tab: NavTab) => void;
+}
+
+export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) => {
+  const { activeSeed, tfnDelta, role, loadGeneratedWorkbookScenario } = useMCDM();
 
   // Generator parameters
   const [seed, setSeed] = useState<number>(activeSeed ?? 42);
@@ -81,6 +88,12 @@ export const GeneratorPage: React.FC = () => {
   const [loadingWorkbook, setLoadingWorkbook] = useState<boolean>(false);
   const [loadingSheet, setLoadingSheet] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Load a generated scenario into the pipeline
+  const [loadYear, setLoadYear] = useState<number>(2023);
+  const [loadCount, setLoadCount] = useState<string>("15");
+  const [loadingScenario, setLoadingScenario] = useState<boolean>(false);
+  const [loadedScenario, setLoadedScenario] = useState<LoadIntoPipelineResponse | null>(null);
 
   // Debounce search input
   useEffect(() => {
@@ -216,6 +229,34 @@ export const GeneratorPage: React.FC = () => {
     fetchWorkbookOverview(42, 1);
   };
 
+  const handleLoadScenario = async () => {
+    if (!overview) return;
+    const count = Number(loadCount);
+    if (!Number.isInteger(count) || count < 2 || count > 100) {
+      setError("Max companies must be a whole number from 2 to 100.");
+      return;
+    }
+    setLoadingScenario(true);
+    setError(null);
+    setLoadedScenario(null);
+    try {
+      const res = await loadGeneratedWorkbookScenario({
+        seed: overview.seed,
+        tfn_delta: overview.tfn_delta,
+        entity_type: role,
+        year: loadYear,
+        count,
+        qualified_only: true,
+        persist_companies: false,
+      });
+      setLoadedScenario(res);
+    } catch (err: any) {
+      setError(err.message || "Failed to load the scenario.");
+    } finally {
+      setLoadingScenario(false);
+    }
+  };
+
   const handleDownloadXlsx = () => {
     const activeS = overview?.seed ?? seed;
     const activeD = overview?.tfn_delta ?? delta;
@@ -299,13 +340,13 @@ export const GeneratorPage: React.FC = () => {
       {/* Page Banner */}
       <PageHeader
         title="Synthetic Data Generation & Full Workbook Explorer"
-        description="Deterministic 19-sheet MCDM platform generator. Configure seed and fuzzy spread, inspect every sheet and row in the generated workbook, and export as Excel (.xlsx) or CSV."
+        description="Deterministic MCDM platform workbook generator. Configure seed and fuzzy spread, inspect every sheet and row in the generated workbook, and export as Excel (.xlsx) or CSV."
         actions={
           <>
             <button
               onClick={handleDownloadXlsx}
               className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-white text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shadow-sm"
-              title="Download byte-identical 19-sheet Excel workbook (.xlsx)"
+              title="Download byte-identical Excel workbook (.xlsx)"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
               <span>Export Full Workbook (.xlsx)</span>
@@ -347,7 +388,7 @@ export const GeneratorPage: React.FC = () => {
                 Workbook Generator Parameters
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                10 independent RNG streams guarantee 100% byte-identical, reproducible 19-sheet output for any given seed
+                10 independent RNG streams guarantee 100% byte-identical, reproducible workbook output for any given seed
               </p>
             </div>
           </div>
@@ -360,7 +401,7 @@ export const GeneratorPage: React.FC = () => {
               className="flex items-center gap-2 px-4 py-2 text-xs font-bold bg-brand-600 hover:bg-brand-700 text-white rounded-xl transition-all shadow-sm disabled:opacity-50"
             >
               <Wand2 className={`w-4 h-4 ${loadingWorkbook ? "animate-spin" : ""}`} />
-              <span>{loadingWorkbook ? "Generating 19 Sheets..." : "Generate Workbook"}</span>
+              <span>{loadingWorkbook ? "Generating Workbook..." : "Generate Workbook"}</span>
             </button>
           </div>
         </div>
@@ -512,7 +553,83 @@ export const GeneratorPage: React.FC = () => {
         </div>
       )}
 
-      {/* All 19 Sheets Selector & Directory */}
+      {/* Load a Generated Scenario into the Pipeline */}
+      {overview && (
+        <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Upload className="w-4 h-4 text-brand-600 dark:text-brand-400" />
+                <span>Load Scenario into Pipeline</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Replaces the current decision matrix, pairwise matrix, weights and DEMATEL matrix with one year of {role}s from workbook seed #{overview.seed}, in ID order. Companies that failed a qualification gate that year are never loaded.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
+              <label className="flex items-center gap-1.5">
+                <span>Year</span>
+                <select
+                  value={loadYear}
+                  onChange={(e) => setLoadYear(Number(e.target.value))}
+                  className="px-2 py-1.5 font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg dark:text-white"
+                >
+                  {overview.years.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span>Max companies</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={100}
+                  value={loadCount}
+                  onChange={(e) => setLoadCount(e.target.value)}
+                  className="w-16 px-2 py-1.5 text-center font-mono bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg dark:text-white"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleLoadScenario}
+                disabled={loadingScenario || loadingWorkbook}
+                className="flex items-center gap-2 px-4 py-2 font-bold bg-brand-600 hover:bg-brand-700 text-white rounded-xl transition-all shadow-sm disabled:opacity-50"
+              >
+                <Upload className="w-4 h-4" />
+                <span>{loadingScenario ? "Loading..." : "Load Scenario"}</span>
+              </button>
+            </div>
+          </div>
+
+          {loadedScenario && loadedScenario.entity_type === role && (
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900">
+              <div className="space-y-1">
+                <p className="font-bold">
+                  Loaded {loadedScenario.summary.loaded_alternatives} of {loadedScenario.summary.total_qualified_in_year} qualified {role}s for {loadedScenario.year} (seed #{loadedScenario.seed}). {loadedScenario.summary.excluded_unqualified_ids.length} failed a gate and were excluded.
+                </p>
+                <p>
+                  Weights combine all {loadedScenario.summary.experts_aggregated} {role} experts for that year across every industry (group CR {loadedScenario.summary.group_cr.toFixed(4)}). AHP_Weights_Avg averages per scenario instead, so its values differ.
+                </p>
+              </div>
+              {onNavigateTab && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("setup")}
+                  className="px-3 py-1.5 font-bold bg-white text-emerald-800 border border-emerald-300 hover:bg-emerald-100 rounded-lg transition-colors dark:bg-slate-800 dark:text-emerald-300 dark:border-emerald-800 shrink-0"
+                >
+                  Open Setup Matrix →
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* All Sheets Selector & Directory */}
       <div className="p-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -548,12 +665,12 @@ export const GeneratorPage: React.FC = () => {
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition-colors"
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>{showAllSheetsDirectory ? "Hide Directory Table" : "Show All 19 Sheets Table"}</span>
+              <span>{showAllSheetsDirectory ? "Hide Directory Table" : `Show All ${sheets.length} Sheets Table`}</span>
             </button>
           </div>
         </div>
 
-        {/* Collapsible Full 19-Sheet Directory Overview Table */}
+        {/* Collapsible Full Sheet Directory Overview Table */}
         {showAllSheetsDirectory && (
           <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
             <table className="w-full text-left border-collapse text-xs">

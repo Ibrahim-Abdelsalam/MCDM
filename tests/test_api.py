@@ -400,3 +400,27 @@ def test_api_generator_workbook_and_sheets_preview():
     assert sum(loaded["weights"].values()) == pytest.approx(1.0, abs=1e-4)
 
 
+@pytest.mark.parametrize("entity", ["supplier", "buyer"])
+def test_api_generator_load_leaves_out_companies_that_failed_a_gate(entity):
+    workbook = client.get("/api/generator/workbook", params={"seed": 42, "tfn_delta": 1}).json()
+    assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 20
+
+    qualification = client.get(
+        "/api/generator/sheet/Qualification", params={"seed": 42, "year": 2023, "page_size": 1000}
+    ).json()["rows"]
+    prefix = "SUP" if entity == "supplier" else "BUY"
+    rows = [r for r in qualification if r["entity_id"].startswith(prefix)]
+    failed = {r["entity_id"] for r in rows if not r["is_qualified"]}
+    passed = {r["entity_id"] for r in rows if r["is_qualified"]}
+    assert failed and passed
+
+    loaded = client.post(
+        "/api/generator/load-into-pipeline",
+        json={"seed": 42, "tfn_delta": 1, "entity_type": entity, "year": 2023, "count": 100, "qualified_only": True},
+    ).json()
+    assert {a["id"] for a in loaded["alternatives"]} == passed
+    assert set(loaded["summary"]["excluded_unqualified_ids"]) == failed
+    assert loaded["summary"]["total_qualified_in_year"] == len(passed)
+    assert loaded["summary"]["experts_aggregated"] == 35
+
+

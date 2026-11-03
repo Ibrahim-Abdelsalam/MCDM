@@ -1,6 +1,6 @@
 """Synthetic Data Generator & Full Workbook Preview router.
 
-Exposes endpoints to generate the deterministic 19-sheet MCDM platform workbook,
+Exposes endpoints to generate the deterministic MCDM platform workbook,
 preview and filter every sheet, export the workbook as Excel (.xlsx) or CSV,
 and load a generated year/entity scenario into the active MCDM pipeline.
 """
@@ -253,7 +253,7 @@ def get_generated_workbook_overview(
     initial_sheet: str = Query("Criteria", description="Initial sheet to preview"),
     page_size: int = Query(100, ge=10, le=5000, description="Rows per page"),
 ) -> dict[str, Any]:
-    """Generate (or fetch from cache) the full 19-sheet workbook and return metadata + initial sheet preview."""
+    """Generate (or fetch from cache) the full workbook and return metadata + initial sheet preview."""
     sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
 
     sheet_summaries: list[dict[str, Any]] = []
@@ -325,7 +325,7 @@ def get_generated_workbook_overview(
 
 @router.post("/generate")
 def generate_workbook_endpoint(payload: GenerateWorkbookRequest) -> dict[str, Any]:
-    """Generate the full 19-sheet workbook for a given seed and tfn_delta."""
+    """Generate the full workbook for a given seed and tfn_delta."""
     return get_generated_workbook_overview(
         seed=payload.seed,
         tfn_delta=payload.tfn_delta,
@@ -350,7 +350,7 @@ def get_sheet_preview(
     entity_id: str | None = Query(None, description="Optional filter on entity_id column"),
     criterion: str | None = Query(None, description="Optional filter on criterion or criterion_i column"),
 ) -> dict[str, Any]:
-    """Return paginated, filtered, and sorted rows + column statistics for any of the 19 sheets."""
+    """Return paginated, filtered, and sorted rows + column statistics for any sheet."""
     sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
     if sheet_name not in sheets:
         raise HTTPException(
@@ -426,7 +426,7 @@ def export_generated_workbook_xlsx(
     seed: int = Query(42, ge=0),
     tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
 ) -> Response:
-    """Download the complete 19-sheet generated workbook as a byte-identical .xlsx file."""
+    """Download the complete generated workbook as a byte-identical .xlsx file."""
     sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
     with tempfile.TemporaryDirectory() as tmp_dir:
         out_path = Path(tmp_dir) / f"syn_data_seed{seed}.xlsx"

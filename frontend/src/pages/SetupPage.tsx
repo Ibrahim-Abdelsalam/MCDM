@@ -322,7 +322,7 @@ export const SetupPage: React.FC<SetupPageProps> = ({ onNavigateTab }) => {
             </button>
           </div>
 
-          {/* Link to Dedicated Synthetic Data Generation & 19-Sheet Preview Page */}
+          {/* Link to Dedicated Synthetic Data Generation & Workbook Preview Page */}
           <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 flex items-center justify-between gap-3">
             <div className="space-y-0.5">
               <div className="flex items-center gap-1.5">
@@ -332,7 +332,7 @@ export const SetupPage: React.FC<SetupPageProps> = ({ onNavigateTab }) => {
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Generate the 19-sheet platform workbook, preview every sheet, and load scenarios.
+                Generate the platform workbook, preview every sheet, and load scenarios.
               </p>
             </div>
             {onNavigateTab && (

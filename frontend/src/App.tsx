@@ -29,7 +29,7 @@ export const AppContent: React.FC = () => {
       <div className="flex flex-col flex-1 min-w-0">
         <Navbar onToggleSidebar={() => setSidebarOpen((prev) => !prev)} />
         <main className="flex-1 p-4 md:p-8 overflow-y-auto">
-          {activeTab === "generator" && <GeneratorPage />}
+          {activeTab === "generator" && <GeneratorPage onNavigateTab={setActiveTab} />}
           {activeTab === "setup" && <SetupPage onNavigateTab={setActiveTab} />}
           {activeTab === "weights" && <WeightsPage />}
           {activeTab === "ranking" && <RankingPage />}
