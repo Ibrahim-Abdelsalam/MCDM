@@ -379,7 +379,7 @@ def test_unregistered_criterion_emits_warning_when_criteria_types_omitted(mod):
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.parametrize("seed", range(25))
+@pytest.mark.parametrize("seed", range(50))
 def test_random_matrices_match_reference(solve, seed):
     rng = np.random.default_rng(seed)
     m, n = int(rng.integers(2, 9)), int(rng.integers(2, 6))
@@ -460,3 +460,242 @@ def test_random_compromise_matches_reference(mod, solve, seed):
     assert out["condition_1"] == exp["c1"]
     assert out["condition_2"] == exp["c2"]
     assert out["group"] == exp["group"]
+
+
+# --------------------------------------------------------------------------- #
+# 7. Pure vikor(), Multi-Year Contexts & AHP vs Fuzzy AHP Comparison
+# --------------------------------------------------------------------------- #
+
+
+def _build_synthetic_multiyear_data():
+    """Construct a small deterministic multi-year ratings, qualification, and entities dataset."""
+    entities = pd.DataFrame(
+        [
+            {"entity_id": "SUP-01", "industry": "FMCG"},
+            {"entity_id": "SUP-02", "industry": "FMCG"},
+            {"entity_id": "SUP-03", "industry": "FMCG"},
+            {"entity_id": "SUP-04", "industry": "FMCG"},
+            {"entity_id": "SUP-05", "industry": "Tech"},
+            {"entity_id": "SUP-06", "industry": "Tech"},
+            {"entity_id": "SUP-07", "industry": "Tech"},
+            {"entity_id": "SUP-08", "industry": "SoloInd"},  # single-entity industry -> skipped
+        ]
+    )
+    criteria_df = pd.DataFrame(
+        [
+            {"entity_type": "supplier", "criterion": "Quality", "direction": "benefit"},
+            {"entity_type": "supplier", "criterion": "Delivery", "direction": "benefit"},
+            {"entity_type": "supplier", "criterion": "Cost", "direction": "cost"},
+        ]
+    )
+    # Scores across 2020, 2021, 2022 (SUP-04 missing in 2020; SUP-03 disqualified in 2021)
+    raw_records = [
+        # 2020
+        ("SUP-01", 2020, 8.5, 7.5, 3.0, True),
+        ("SUP-02", 2020, 6.5, 8.0, 5.0, True),
+        ("SUP-03", 2020, 7.0, 6.0, 4.0, True),
+        ("SUP-05", 2020, 9.0, 8.0, 3.5, True),
+        ("SUP-06", 2020, 5.5, 6.5, 7.0, True),
+        ("SUP-07", 2020, 7.5, 7.0, 5.5, True),
+        ("SUP-08", 2020, 8.0, 8.0, 4.0, True),
+        # 2021
+        ("SUP-01", 2021, 9.0, 8.0, 2.5, True),
+        ("SUP-02", 2021, 6.0, 8.5, 5.5, True),
+        ("SUP-03", 2021, 9.5, 9.5, 1.5, False),  # disqualified in 2021
+        ("SUP-04", 2021, 7.0, 7.0, 4.5, True),
+        ("SUP-05", 2021, 8.5, 8.5, 3.0, True),
+        ("SUP-06", 2021, 6.0, 6.0, 6.5, True),
+        ("SUP-07", 2021, 7.0, 7.5, 5.0, True),
+        ("SUP-08", 2021, 8.0, 8.0, 4.0, True),
+        # 2022
+        ("SUP-01", 2022, 8.0, 8.5, 3.5, True),
+        ("SUP-02", 2022, 7.0, 7.5, 4.5, True),
+        ("SUP-03", 2022, 6.5, 6.5, 6.0, True),
+        ("SUP-04", 2022, 7.5, 8.0, 4.0, True),
+        ("SUP-05", 2022, 9.2, 8.8, 2.8, True),
+        ("SUP-06", 2022, 5.8, 6.2, 7.2, True),
+        ("SUP-07", 2022, 7.8, 7.2, 4.8, True),
+    ]
+    rating_rows = []
+    qual_rows = []
+    for eid, yr, q_val, d_val, c_val, is_qual in raw_records:
+        qual_rows.append({"entity_id": eid, "year": yr, "is_qualified": is_qual})
+        for crit, val in (("Quality", q_val), ("Delivery", d_val), ("Cost", c_val)):
+            rating_rows.append(
+                {"entity_id": eid, "year": yr, "criterion": crit, "raw_value": val}
+            )
+    return pd.DataFrame(rating_rows), pd.DataFrame(qual_rows), entities, criteria_df
+
+
+def test_pure_vikor_missing_criterion_type_raises(mod):
+    df = pd.DataFrame({"UnknownCrit": [5.0, 8.0]}, index=["A1", "A2"])
+    with pytest.raises(ValueError, match="no type"):
+        mod.vikor(df, {"UnknownCrit": 1.0}, criterion_types={})
+
+
+@pytest.mark.parametrize("bad_val", [0.5, -2.0, 10.5, 25.0])
+def test_pure_vikor_out_of_range_scores_rejected(mod, bad_val):
+    df = pd.DataFrame({"c1": [5.0, bad_val], "c2": [4.0, 7.0]}, index=["A1", "A2"])
+    with pytest.raises(ValueError, match="within \\[1.0, 10.0\\]"):
+        mod.vikor(df, {"c1": 0.5, "c2": 0.5}, {"c1": "benefit", "c2": "cost"})
+
+
+def test_pure_vikor_constant_column_reported_and_neutral(mod):
+    df = pd.DataFrame(
+        {"c1": [2.0, 6.0, 9.0], "c2": [8.0, 4.0, 2.0], "const_col": [5.0, 5.0, 5.0]},
+        index=["A1", "A2", "A3"],
+    )
+    res, det = mod.vikor(
+        df,
+        {"c1": 0.4, "c2": 0.4, "const_col": 0.2},
+        {"c1": "benefit", "c2": "cost", "const_col": "benefit"},
+        return_details=True,
+    )
+    assert det["constant_columns"] == ["const_col"]
+    assert np.allclose(det["d_matrix"]["const_col"].to_numpy(), 0.0)
+
+
+def test_pure_vikor_all_identical_sets_half_with_context_warning(mod):
+    df = pd.DataFrame({"c1": [6.0, 6.0, 6.0], "c2": [4.0, 4.0, 4.0]}, index=["A1", "A2", "A3"])
+    with pytest.warns(UserWarning, match="ctx_test_ident"):
+        res = mod.vikor(
+            df,
+            {"c1": 0.5, "c2": 0.5},
+            {"c1": "benefit", "c2": "cost"},
+            context_name="ctx_test_ident",
+        )
+    assert np.allclose(res["VIKOR_Score"].to_numpy(), 0.5)
+    assert set(res["VIKOR_Rank"]) == {1}
+
+
+def test_multiyear_isolation_and_qualification_and_skip(mod):
+    ratings, qual, entities, criteria_df = _build_synthetic_multiyear_data()
+    w = {"Quality": 0.4, "Delivery": 0.3, "Cost": 0.3}
+
+    res_2021, info_2021 = mod.run_vikor_contexts(
+        ratings,
+        w,
+        qualification_df=qual,
+        entities_df=entities,
+        criteria_df=criteria_df,
+        mode="year",
+        year=2021,
+        group_by="industry",
+        return_details=True,
+        verbose=False,
+    )
+    # SUP-03 was disqualified in 2021 FMCG -> excluded
+    assert "SUP-03" not in set(res_2021["entity_id"])
+    assert info_2021["excluded_unqualified"]["2021_FMCG"] == 1
+    # SoloInd has only 1 entity (SUP-08) -> skipped before VIKOR
+    skipped_names = [s["context"] for s in info_2021["skipped_contexts"]]
+    assert "2021_SoloInd" in skipped_names
+
+    # Year isolation: mutating 2022 ratings must not change 2021 results
+    ratings_mut = ratings.copy()
+    ratings_mut.loc[ratings_mut["year"] == 2022, "raw_value"] = 9.9
+    res_2021_after = mod.run_vikor_contexts(
+        ratings_mut,
+        w,
+        qualification_df=qual,
+        entities_df=entities,
+        criteria_df=criteria_df,
+        mode="year",
+        year=2021,
+        group_by="industry",
+        verbose=False,
+    )
+    pd.testing.assert_frame_equal(res_2021, res_2021_after)
+
+
+def test_window_mode_equals_manual_mean_and_reports_drops(mod):
+    ratings, qual, entities, criteria_df = _build_synthetic_multiyear_data()
+    w = {"Quality": 0.5, "Delivery": 0.3, "Cost": 0.2}
+
+    # Window [2020, 2022], group_by="industry":
+    # In FMCG: SUP-01 and SUP-02 are qualified and present in all 3 years (2020, 2021, 2022).
+    # SUP-03 fails 2021 qualification; SUP-04 is missing 2020 -> dropped for missing years.
+    res_win, info_win = mod.run_vikor_contexts(
+        ratings,
+        w,
+        qualification_df=qual,
+        entities_df=entities,
+        criteria_df=criteria_df,
+        mode="window",
+        window=(2020, 2022),
+        group_by="industry",
+        return_details=True,
+        verbose=False,
+    )
+    assert set(res_win["year"].unique()) == {2022}
+    fmcg_stats = info_win["window_stats"]["2022_FMCG"]
+    assert fmcg_stats["before_window"] == 4  # SUP-01..SUP-04 qualified in 2022
+    assert fmcg_stats["dropped_missing_years"] == 2  # SUP-03 missing 2021, SUP-04 missing 2020
+    assert fmcg_stats["remaining"] == 2  # SUP-01, SUP-02
+
+    # Manual mean on Tech (SUP-05, SUP-06, SUP-07 all complete across 2020..2022)
+    tech_sub = ratings[
+        ratings["entity_id"].isin(["SUP-05", "SUP-06", "SUP-07"])
+        & ratings["year"].isin([2020, 2021, 2022])
+    ]
+    manual_piv = tech_sub.groupby(["entity_id", "criterion"])["raw_value"].mean().unstack("criterion")
+    manual_res = mod.vikor(
+        manual_piv,
+        w,
+        {"Quality": "benefit", "Delivery": "benefit", "Cost": "cost"},
+    )
+    win_tech = res_win[res_win["context"] == "2022_Tech"].set_index("entity_id")
+    np.testing.assert_allclose(
+        win_tech.loc[manual_res["entity_id"], "VIKOR_Score"].to_numpy(),
+        manual_res["VIKOR_Score"].to_numpy(),
+        atol=1e-12,
+    )
+
+
+def test_group_by_industry_vs_none(mod):
+    ratings, qual, entities, criteria_df = _build_synthetic_multiyear_data()
+    w = {"Quality": 0.4, "Delivery": 0.3, "Cost": 0.3}
+
+    res_ind = mod.run_vikor_contexts(
+        ratings, w, qualification_df=qual, entities_df=entities, criteria_df=criteria_df,
+        mode="year", year=2022, group_by="industry", verbose=False
+    )
+    res_all = mod.run_vikor_contexts(
+        ratings, w, qualification_df=qual, entities_df=entities, criteria_df=criteria_df,
+        mode="year", year=2022, group_by=None, verbose=False
+    )
+    assert set(res_ind["context"].unique()) == {"2022_FMCG", "2022_Tech"}
+    assert set(res_all["context"].unique()) == {"2022"}
+    assert len(res_all) == 7
+
+
+def test_compare_weighting_properties(mod):
+    ratings, qual, entities, criteria_df = _build_synthetic_multiyear_data()
+    loader_args = {
+        "ratings_df": ratings,
+        "qualification_df": qual,
+        "entities_df": entities,
+        "criteria_df": criteria_df,
+        "mode": "per_year",
+        "group_by": "industry",
+        "verbose": False,
+    }
+    w1 = {"Quality": 0.5, "Delivery": 0.3, "Cost": 0.2}
+    w1_perm = {"Cost": 0.2, "Quality": 0.5, "Delivery": 0.3}
+
+    # Identical / permuted weights -> Spearman = 1, Kendall = 1, rank_diff = 0, same top-1
+    cmp_same = mod.compare_weighting(loader_args, w1, w1_perm)
+    assert (cmp_same["rankings"]["rank_diff"] == 0).all()
+    assert cmp_same["summary"]["mean_spearman_rho"] == pytest.approx(1.0)
+    assert cmp_same["summary"]["mean_kendall_tau"] == pytest.approx(1.0)
+    assert cmp_same["summary"]["same_top1_rate"] == pytest.approx(1.0)
+
+    # Distinct weights -> matches independent runs
+    w2 = {"Quality": 0.2, "Delivery": 0.2, "Cost": 0.6}
+    cmp_diff = mod.compare_weighting(loader_args, w1, w2)
+    assert not np.allclose(cmp_diff["rankings"]["score_AHP"], cmp_diff["rankings"]["score_FAHP"])
+
+    # Differing criterion sets -> ValueError
+    with pytest.raises(ValueError, match="same criterion set"):
+        mod.compare_weighting(loader_args, w1, {"Quality": 0.5, "Delivery": 0.5})
+
