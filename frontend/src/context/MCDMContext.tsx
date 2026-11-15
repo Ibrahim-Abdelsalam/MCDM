@@ -6,7 +6,6 @@ import {
   EntityRole,
   LoadIntoPipelineRequest,
   LoadIntoPipelineResponse,
-  WeightSchemeRecord,
 } from "../types/api";
 import { api } from "../lib/api";
 
@@ -55,6 +54,8 @@ interface MCDMContextType {
 
   activeSeed: number | null;
   setActiveSeed: React.Dispatch<React.SetStateAction<number | null>>;
+  loadedYear: number | null;
+  setLoadedYear: React.Dispatch<React.SetStateAction<number | null>>;
   // Company numbers of the last generated workbook, kept so the Data Generation page reopens on the same one
   generatorSizes: GeneratorSizes;
   setGeneratorSizes: React.Dispatch<React.SetStateAction<GeneratorSizes>>;
@@ -66,12 +67,6 @@ interface MCDMContextType {
   saveAlternativesToRepo: () => Promise<{ saved: number; failed: Array<{ id: string; reason: string }> }>;
   generateSyntheticAndLoad: (count: number, seed?: number, persist?: boolean) => Promise<void>;
   loadGeneratedWorkbookScenario: (params: LoadIntoPipelineRequest) => Promise<LoadIntoPipelineResponse>;
-
-  savedSchemes: WeightSchemeRecord[];
-  refreshSchemes: (entityRole?: EntityRole) => Promise<void>;
-  saveCurrentScheme: (schemeName: string, schemeWeights?: Record<string, number>) => Promise<void>;
-  deleteSchemeRecord: (schemeName: string) => Promise<void>;
-  applyWeightScheme: (scheme: WeightSchemeRecord) => void;
 
   loadDemoData: (scenario?: "supplier" | "buyer" | "textbook") => Promise<void>;
   resetAll: () => void;
@@ -91,8 +86,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [dematelMatrix, setDematelMatrix] = useState<number[][]>([]);
 
   const [savedCompanies, setSavedCompanies] = useState<CompanyRecord[]>([]);
-  const [savedSchemes, setSavedSchemes] = useState<WeightSchemeRecord[]>([]);
   const [activeSeed, setActiveSeed] = useState<number | null>(42);
+  const [loadedYear, setLoadedYear] = useState<number | null>(null);
   const [generatorSizes, setGeneratorSizes] = useState<GeneratorSizes>({ suppliers: 100, buyers: 25 });
   const [dataSource, setDataSource] = useState<DataSource>("demo");
 
@@ -100,6 +95,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const markCustomMatrix = () => {
     setDataSource("custom");
     setActiveSeed(null);
+    setLoadedYear(null);
   };
 
   // Same ID (ignoring case) replaces the existing row, a new ID is added at the end
@@ -119,7 +115,6 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     loadDemoData("supplier");
     refreshCompanies();
-    refreshSchemes();
   }, []);
 
   const refreshCompanies = async (entityRole: EntityRole = role) => {
@@ -131,21 +126,11 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const refreshSchemes = async (entityRole: EntityRole = role) => {
-    try {
-      const res = await api.listWeightSchemes(entityRole);
-      setSavedSchemes(res.schemes);
-    } catch (err) {
-      console.warn("Could not load saved schemes:", err);
-    }
-  };
-
   const switchRole = async (newRole: EntityRole) => {
     setRole(newRole);
     try {
       await loadDemoData(newRole);
       await refreshCompanies(newRole);
-      await refreshSchemes(newRole);
     } catch (e) {
       console.error("Failed to switch role data", e);
     }
@@ -155,6 +140,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const data = await api.getDemoData();
       setFuzzyPairwiseMatrix([]);
+      setLoadedYear(null);
       setDataSource("demo");
       if (scenario === "supplier") {
         setRole("supplier");
@@ -309,30 +295,12 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDematelMatrix(res.dematel_direct_matrix);
     setTfnDelta(res.tfn_delta);
     setActiveSeed(res.seed);
+    setLoadedYear(res.year);
     setDataSource("generated");
     if (params.persist_companies) {
       await refreshCompanies(res.entity_type);
     }
     return res;
-  };
-
-  const saveCurrentScheme = async (schemeName: string, schemeWeights: Record<string, number> = weights) => {
-    await api.saveWeightScheme({
-      scheme_name: schemeName,
-      entity_type: role,
-      weights: schemeWeights,
-    });
-    await refreshSchemes(role);
-  };
-
-  const deleteSchemeRecord = async (schemeName: string) => {
-    await api.deleteWeightScheme(schemeName, role);
-    await refreshSchemes(role);
-  };
-
-  const applyWeightScheme = (scheme: WeightSchemeRecord) => {
-    const targetWeights = scheme.normalized_weights ?? scheme.weights;
-    setWeights(targetWeights);
   };
 
   const addCriterion = (crit: CriterionDef) => {
@@ -527,7 +495,6 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await loadDemoData(role);
       await refreshCompanies(role);
-      await refreshSchemes(role);
     } catch (err) {
       console.error("Global reset failed:", err);
     }
@@ -565,6 +532,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setDematelMatrix,
         activeSeed,
         setActiveSeed,
+        loadedYear,
+        setLoadedYear,
         generatorSizes,
         setGeneratorSizes,
         savedCompanies,
@@ -575,11 +544,6 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveAlternativesToRepo,
         generateSyntheticAndLoad,
         loadGeneratedWorkbookScenario,
-        savedSchemes,
-        refreshSchemes,
-        saveCurrentScheme,
-        deleteSchemeRecord,
-        applyWeightScheme,
         loadDemoData,
         resetAll,
         globalReset,

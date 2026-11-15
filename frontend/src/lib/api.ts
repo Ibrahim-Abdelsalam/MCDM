@@ -5,6 +5,8 @@ import {
   CompareResponse,
   CriteriaResponse,
   CriterionDef,
+  DatasetSolveRequest,
+  DatasetSolveResponse,
   DEMATELRequest,
   DEMATELResponse,
   EntityRole,
@@ -15,8 +17,6 @@ import {
   SheetPreviewResponse,
   SolveRequest,
   SolveResponse,
-  WeightSchemeListResponse,
-  WeightSchemeRecord,
   WeightsRequest,
   WeightsResponse,
   WorkbookOverviewResponse,
@@ -72,6 +72,15 @@ export const api = {
       body: JSON.stringify(data),
     });
     return handleResponse<SolveResponse>(res);
+  },
+
+  solveDataset: async (data: DatasetSolveRequest): Promise<DatasetSolveResponse> => {
+    const res = await fetch(`${API_BASE}/solve/dataset`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<DatasetSolveResponse>(res);
   },
 
   runDematel: async (data: DEMATELRequest): Promise<DEMATELResponse> => {
@@ -150,27 +159,6 @@ export const api = {
       body: JSON.stringify(data),
     });
     return handleResponse<CompanyListResponse>(res);
-  },
-
-  listWeightSchemes: async (entityType: EntityRole): Promise<WeightSchemeListResponse> => {
-    const res = await fetch(`${API_BASE}/weight-schemes?entity_type=${entityType}`);
-    return handleResponse<WeightSchemeListResponse>(res);
-  },
-
-  saveWeightScheme: async (data: WeightSchemeRecord): Promise<WeightSchemeRecord> => {
-    const res = await fetch(`${API_BASE}/weight-schemes`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-    });
-    return handleResponse<WeightSchemeRecord>(res);
-  },
-
-  deleteWeightScheme: async (name: string, entityType: EntityRole): Promise<{ status: string; message: string }> => {
-    const res = await fetch(`${API_BASE}/weight-schemes/${encodeURIComponent(name)}?entity_type=${entityType}`, {
-      method: "DELETE",
-    });
-    return handleResponse<{ status: string; message: string }>(res);
   },
 
   getGeneratedWorkbook: async (

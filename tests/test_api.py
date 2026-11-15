@@ -306,15 +306,8 @@ def test_api_criteria_and_demo():
     assert len(data["buyer_scenario"]["alternatives"]) == 5
 
 
-def test_api_weight_schemes_and_companies_generate():
-    """Verify weight scheme management and synthetic companies generation."""
-    # Weight schemes for supplier
-    res_schemes = client.get("/api/weight-schemes?entity_type=supplier")
-    assert res_schemes.status_code == 200
-    schemes = res_schemes.json()["schemes"]
-    assert any(s["scheme_name"] == "Equal Weights" for s in schemes)
-
-    # Generate synthetic companies
+def test_api_companies_generate():
+    """Verify synthetic companies generation."""
     res_gen = client.post(
         "/api/companies/generate",
         json={"entity_type": "supplier", "count": 5, "seed": 42, "persist": False},
@@ -328,13 +321,11 @@ def test_api_weight_schemes_and_companies_generate():
 
 @pytest.fixture
 def temporary_repository(tmp_path, monkeypatch):
-    """Company and weight scheme routes write to a temporary folder, never to app/data."""
+    """Company routes write to a temporary folder, never to app/data."""
     from app.core.company_manager import CompanyManager
-    from app.core.weight_manager import WeightSchemeManager
-    from backend.routers import companies, schemes
+    from backend.routers import companies
 
     monkeypatch.setattr(companies, "CompanyManager", lambda: CompanyManager(data_dir=tmp_path))
-    monkeypatch.setattr(schemes, "WeightSchemeManager", lambda: WeightSchemeManager(data_dir=tmp_path))
     return tmp_path
 
 
@@ -370,59 +361,6 @@ def test_api_company_repository_rejects_what_it_cannot_store(temporary_repositor
     res = client.post("/api/companies", json={"company_name": "Acme", "entity_type": "supplier", "scores": scores})
     assert res.status_code == 400
     assert client.get("/api/companies", params={"entity_type": "supplier"}).json()["companies"] == []
-
-
-def test_api_weight_profile_can_be_deleted_but_defaults_are_protected(temporary_repository):
-    url = "/api/weight-schemes"
-    assert client.get(url, params={"entity_type": "supplier"}).status_code == 200  # creates Equal Weights
-    body = {"scheme_name": "test", "entity_type": "supplier", "weights": _supplier_scores(1.0)}
-    assert client.post(url, json=body).status_code == 201
-
-    def names():
-        return [s["scheme_name"] for s in client.get(url, params={"entity_type": "supplier"}).json()["schemes"]]
-
-    assert sorted(names()) == ["Equal Weights", "test"]
-    assert client.delete(f"{url}/test", params={"entity_type": "supplier"}).status_code == 200
-    assert names() == ["Equal Weights"]
-    assert client.delete(f"{url}/test", params={"entity_type": "supplier"}).status_code == 404
-
-    for protected in ("Equal Weights", "equal weights"):
-        res = client.delete(f"{url}/{quote(protected)}", params={"entity_type": "supplier"})
-        assert res.status_code == 400 and "protected" in res.json()["detail"]
-    assert names() == ["Equal Weights"]
-
-
-def test_api_weight_profile_can_be_edited_but_defaults_cannot(temporary_repository):
-    url = "/api/weight-schemes"
-    assert client.get(url, params={"entity_type": "supplier"}).status_code == 200  # creates Equal Weights
-    first = {"scheme_name": "Focus", "entity_type": "supplier", "weights": {**_supplier_scores(1.0), "Quality Performance": 9.0}}
-    assert client.post(url, json=first).status_code == 201
-    second = {**first, "weights": {**_supplier_scores(1.0), "Quality Performance": 2.0}}
-    assert client.post(url, json=second).status_code == 201
-
-    schemes = {s["scheme_name"]: s for s in client.get(url, params={"entity_type": "supplier"}).json()["schemes"]}
-    assert schemes["Focus"]["weights"]["Quality Performance"] == 2.0
-    assert schemes["Focus"]["normalized_weights"]["Quality Performance"] == pytest.approx(0.2)
-
-    equal_before = schemes["Equal Weights"]
-    for protected in ("Equal Weights", " equal weights "):
-        res = client.post(url, json={**first, "scheme_name": protected})
-        assert res.status_code == 400 and "protected" in res.json()["detail"]
-    schemes = {s["scheme_name"]: s for s in client.get(url, params={"entity_type": "supplier"}).json()["schemes"]}
-    assert schemes["Equal Weights"] == equal_before
-
-
-def test_api_weight_profile_with_other_criteria_does_not_change_the_criteria(temporary_repository):
-    from app.core.criteria import CriteriaConfig
-
-    before = CriteriaConfig.get_criteria_names("supplier")
-    body = {"scheme_name": "Phones", "entity_type": "supplier", "weights": {"Price": 3.0, "Storage": 1.0}}
-    assert client.post("/api/weight-schemes", json=body).status_code == 201
-
-    listed = client.get("/api/weight-schemes", params={"entity_type": "supplier"}).json()["schemes"]
-    phones = next(s for s in listed if s["scheme_name"] == "Phones")
-    assert phones["normalized_weights"] == {"Price": 0.75, "Storage": 0.25}
-    assert CriteriaConfig.get_criteria_names("supplier") == before
 
 
 @pytest.mark.parametrize("url, extra", [("/api/compare", {"methods": ["TOPSIS", "VIKOR"]}), ("/api/solve", {"method": "TOPSIS"})])
@@ -632,5 +570,136 @@ def test_api_fuzzy_matrix_alone_reports_no_crisp_weights():
     fuzzy = [[[1, 1, 1], [2, 3, 4]], [[1 / 4, 1 / 3, 1 / 2], [1, 1, 1]]]
     res = client.post("/api/weights", json={"method": "FUZZY_AHP", "criteria": ["A", "B"], "fuzzy_matrix": fuzzy}).json()
     assert res["crisp_weights"] is None
+
+
+@pytest.mark.parametrize("method", ["TOPSIS", "FUZZY_TOPSIS", "VIKOR"])
+@pytest.mark.parametrize("entity_type", ["supplier", "buyer"])
+def test_api_solve_dataset_matches_single_year_pipeline_solve(method, entity_type):
+    """Dataset endpoint with single year and pool_wide matches load-into-pipeline + /api/solve."""
+    loaded = client.post(
+        "/api/generator/load-into-pipeline",
+        json={"seed": 42, "tfn_delta": 1.0, "entity_type": entity_type, "year": 2023},
+    ).json()
+    direct = client.post(
+        "/api/solve",
+        json={
+            "method": method,
+            "criteria": loaded["criteria"],
+            "weights": loaded["weights"],
+            "alternatives": loaded["alternatives"],
+        },
+    ).json()
+
+    ds_res = client.post(
+        "/api/solve/dataset",
+        json={
+            "method": method,
+            "entity_type": entity_type,
+            "seed": 42,
+            "tfn_delta": 1.0,
+            "n_suppliers": 100,
+            "n_buyers": 25,
+            "year": 2023,
+            "industry": None,
+            "scope": "pool_wide",
+            "weight_source": "fuzzy_ahp",
+        },
+    )
+    assert ds_res.status_code == 200
+    body = ds_res.json()
+
+    assert body["entity_type"] == entity_type
+    assert body["total_qualified_rows"] == len(loaded["alternatives"])
+    assert body["excluded_unqualified_count"] == len(loaded["summary"]["excluded_unqualified_ids"])
+    assert [r["id"] for r in body["rankings"]] == [r["id"] for r in direct["rankings"]]
+    for got, exp in zip(body["rankings"], direct["rankings"]):
+        assert got["rank"] == exp["rank"]
+        assert got["score"] == pytest.approx(exp["score"], abs=1e-4)
+        assert got["year"] == 2023
+        assert got["raw_scores"] is not None
+        assert len(got["raw_scores"]) == len(loaded["criteria"])
+
+
+def test_api_solve_dataset_all_years_maintains_temporal_isolation_and_industry_filters():
+    """All-years mode keeps each year in an isolated matrix; industry and scope filtering behave cleanly."""
+    all_years = client.post(
+        "/api/solve/dataset",
+        json={
+            "method": "VIKOR",
+            "entity_type": "supplier",
+            "seed": 42,
+            "year": None,
+            "industry": None,
+            "scope": "pool_wide",
+            "weight_source": "crisp_ahp",
+        },
+    )
+    assert all_years.status_code == 200
+    all_body = all_years.json()
+    years_present = {r["year"] for r in all_body["rankings"]}
+    assert years_present == {2018, 2019, 2020, 2021, 2022, 2023}
+
+    # Check single-year isolation matches 2021 slice identically
+    yr_2021 = client.post(
+        "/api/solve/dataset",
+        json={
+            "method": "VIKOR",
+            "entity_type": "supplier",
+            "seed": 42,
+            "year": 2021,
+            "industry": None,
+            "scope": "pool_wide",
+            "weight_source": "crisp_ahp",
+        },
+    ).json()
+    slice_2021 = [r for r in all_body["rankings"] if r["year"] == 2021]
+    assert [(r["id"], r["rank"], r["score"]) for r in slice_2021] == [
+        (r["id"], r["rank"], r["score"]) for r in yr_2021["rankings"]
+    ]
+
+    # Single industry filter returns only entities from that industry
+    auto_res = client.post(
+        "/api/solve/dataset",
+        json={
+            "method": "TOPSIS",
+            "entity_type": "supplier",
+            "seed": 42,
+            "year": 2023,
+            "industry": "Automotive",
+            "weight_source": "fuzzy_ahp",
+        },
+    ).json()
+    assert auto_res["total_qualified_rows"] > 0
+    assert {r["industry"] for r in auto_res["rankings"]} == {"Automotive"}
+
+    # Buyer per_industry skips contexts with <2 qualified alternatives cleanly instead of failing
+    buy_ind = client.post(
+        "/api/solve/dataset",
+        json={
+            "method": "TOPSIS",
+            "entity_type": "buyer",
+            "seed": 42,
+            "year": 2023,
+            "industry": None,
+            "scope": "per_industry",
+            "weight_source": "fuzzy_ahp",
+        },
+    )
+    assert buy_ind.status_code == 200
+    buy_body = buy_ind.json()
+    assert buy_body["total_qualified_rows"] > 0
+    assert len(buy_body["skipped_contexts"]) >= 1
+
+    # Validation errors return 422 cleanly
+    assert client.post("/api/solve/dataset", json={"method": "TOPSIS", "year": 1999}).status_code == 422
+    assert client.post("/api/solve/dataset", json={"method": "TOPSIS", "industry": "NonExistent"}).status_code == 422
+    assert (
+        client.post(
+            "/api/solve/dataset",
+            json={"method": "TOPSIS", "weight_source": "custom"},
+        ).status_code
+        == 422
+    )
+
 
 

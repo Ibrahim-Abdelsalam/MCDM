@@ -84,6 +84,65 @@ export interface SolveResponse {
   intermediates: Record<string, any>;
 }
 
+export type DatasetScope = "pool_wide" | "per_industry";
+export type DatasetWeightSource = "fuzzy_ahp" | "crisp_ahp";
+
+export interface DatasetSolveRequest {
+  method: "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
+  entity_type: "supplier" | "buyer";
+  seed: number;
+  tfn_delta: number;
+  n_suppliers: number;
+  n_buyers: number;
+  year: number | null;
+  industry: string | null;
+  scope: DatasetScope;
+  weight_source: DatasetWeightSource;
+  vikor_v?: number;
+}
+
+export interface DatasetRankedRow {
+  id: string;
+  year: number;
+  industry: string;
+  context: string;
+  country?: string | null;
+  company_size?: string | null;
+  score: number;
+  rank: number;
+  raw_scores?: Record<string, number> | null;
+  intermediates?: Record<string, any> | null;
+}
+
+export interface SkippedContextInfo {
+  year: number;
+  industry: string;
+  context: string;
+  qualified_count: number;
+  reason: string;
+}
+
+export interface DatasetSolveResponse {
+  method: string;
+  entity_type: "supplier" | "buyer";
+  seed: number;
+  year: number | null;
+  industry: string | null;
+  scope: string;
+  weight_source: string;
+  available_years: number[];
+  available_industries: string[];
+  criteria: CriterionDef[];
+  weights_used: Record<string, number>;
+  weights_by_context: Record<string, Record<string, number>>;
+  rankings: DatasetRankedRow[];
+  excluded_unqualified_count: number;
+  excluded_unqualified_by_year: Record<number, number>;
+  skipped_contexts: SkippedContextInfo[];
+  total_qualified_rows: number;
+  intermediates: Record<string, any>;
+}
+
 export interface InfluenceEdge {
   source: string;
   target: string;
@@ -164,18 +223,6 @@ export interface GenerateCompaniesRequest {
   count: number;
   seed?: number;
   persist?: boolean;
-}
-
-export interface WeightSchemeRecord {
-  scheme_name: string;
-  entity_type: EntityRole;
-  weights: Record<string, number>;
-  normalized_weights?: Record<string, number>;
-}
-
-export interface WeightSchemeListResponse {
-  entity_type: EntityRole;
-  schemes: WeightSchemeRecord[];
 }
 
 export interface WorkbookOverview {

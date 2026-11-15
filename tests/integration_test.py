@@ -16,7 +16,6 @@ try:
     from app.core.criteria import CriteriaConfig
     from app.core.dataset_generator import DatasetGenerator
     from app.core.solver_engine import MCDMSolverEngine
-    from app.core.weight_manager import WeightSchemeManager
     from app.export.chart_generator import ChartGenerator
     from app.export.excel_exporter import ExcelExporter
 except ImportError:
@@ -27,7 +26,6 @@ except ImportError:
     from app.core.criteria import CriteriaConfig
     from app.core.dataset_generator import DatasetGenerator
     from app.core.solver_engine import MCDMSolverEngine
-    from app.core.weight_manager import WeightSchemeManager
     from app.export.chart_generator import ChartGenerator
     from app.export.excel_exporter import ExcelExporter
 
@@ -40,7 +38,6 @@ def test_full_workflow() -> None:
     
     # Initialize managers
     company_manager = CompanyManager()
-    weight_manager = WeightSchemeManager()
     dataset_generator = DatasetGenerator()
     solver_engine = MCDMSolverEngine()
     excel_exporter = ExcelExporter()
@@ -56,20 +53,15 @@ def test_full_workflow() -> None:
     print(f"  First 3 rows:\n{dataset.head(3).to_string()}\n")
     
     # ─────────────────────────────────────────────────
-    # Step 2: Create one weight scheme
+    # Step 2: Build equal criteria weights
     # ─────────────────────────────────────────────────
-    print("[2] Creating one weight scheme...")
+    print("[2] Building equal criteria weights...")
     criteria_names = CriteriaConfig.get_criteria_names("supplier")
-    weights = {name: 1.0 for name in criteria_names}  # Equal weights
-    
-    weight_manager.save_scheme("supplier", "Equal Weights", weights)
-    print("✓ Saved weight scheme: 'Equal Weights'")
-    
-    loaded_weights = weight_manager.load_scheme("supplier", "Equal Weights")
+    weights = {name: 1.0 / len(criteria_names) for name in criteria_names}
     print(f"  Normalized weights (sample):")
-    for i, (name, w) in enumerate(list(loaded_weights.items())[:3]):
+    for i, (name, w) in enumerate(list(weights.items())[:3]):
         print(f"    {name}: {w:.4f}")
-    print(f"    ... (9 criteria total)\n")
+    print(f"    ... ({len(criteria_names)} criteria total)\n")
     
     # ─────────────────────────────────────────────────
     # Step 3: Run the ranking methods
@@ -81,6 +73,7 @@ def test_full_workflow() -> None:
         ["Equal Weights"],
         ["TOPSIS", "VIKOR"],
         v=0.5,
+        custom_weights={"Equal Weights": weights},
     )
     print("✓ Analysis complete")
     print(f"  Result DataFrame shape: {analysis_results.shape}")

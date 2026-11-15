@@ -10,12 +10,12 @@ import numpy as np
 import pandas as pd
 
 from .ahp import CR_THRESHOLD, AHPResult, AHPSolver
+from .criteria import CriteriaConfig
 from .dematel import DEMATELResult, DEMATELSolver
 from .fuzzy_ahp import DEFAULT_TFN_DELTA, FuzzyAHPResult, FuzzyAHPSolver
 from .fuzzy_topsis import FuzzyTOPSISSolver
 from .topsis import TOPSISSolver
 from .vikor import VIKORSolver
-from .weight_manager import WeightSchemeManager
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,6 @@ class MCDMSolverEngine:
 
     def __init__(self) -> None:
         """Initialize the solver engine."""
-        self.weight_manager = WeightSchemeManager()
         self.ahp_solver = AHPSolver()
         self.fuzzy_ahp_solver = FuzzyAHPSolver()
         self.dematel_solver = DEMATELSolver()
@@ -48,20 +47,17 @@ class MCDMSolverEngine:
         criteria_names: Sequence[str] | None = None,
         *,
         entity_type: str | None = None,
-        save_as_scheme: str | None = None,
         is_group: bool = False,
         norm_method: str = "max_row_or_col",
     ) -> DEMATELResult:
         """
-        Execute DEMATEL structural analysis and optionally persist derived prominence weights.
+        Execute DEMATEL structural analysis and derive criteria prominence weights.
 
         Args:
             direct_matrix: Direct relation matrix Z (or sequence of K expert matrices if is_group=True).
             criteria_names: Explicit criteria names; if omitted and entity_type is provided,
                 uses registered criteria for that entity_type.
-            entity_type: Optional "supplier" or "buyer" for criteria lookup and scheme saving.
-            save_as_scheme: Optional weight scheme name; if provided with entity_type, saves
-                the DEMATEL-derived prominence weights via WeightSchemeManager.
+            entity_type: Optional "supplier" or "buyer" for criteria lookup.
             is_group: Whether direct_matrix is a list of K expert matrices.
             norm_method: "max_row_or_col" (default) or "max_row".
 
@@ -70,7 +66,7 @@ class MCDMSolverEngine:
             and derived weights.
         """
         if criteria_names is None and entity_type is not None:
-            criteria_names = self.weight_manager._criteria_names(entity_type)
+            criteria_names = CriteriaConfig.get_criteria_names(entity_type)
 
         result = self.dematel_solver.analyze(
             direct_matrix,
@@ -78,11 +74,6 @@ class MCDMSolverEngine:
             is_group=is_group,
             norm_method=norm_method,
         )
-
-        if save_as_scheme is not None:
-            if entity_type is None:
-                raise ValueError("entity_type must be specified when save_as_scheme is provided.")
-            self.weight_manager.save_scheme(entity_type, save_as_scheme, result.weights)
 
         return result
 
@@ -212,11 +203,11 @@ class MCDMSolverEngine:
         merged_results = scores_df[["ID"]].copy()
         
         for scheme_name in weight_scheme_names:
-            # Load weight scheme from custom_weights (e.g., DEMATEL output) or WeightSchemeManager
-            if custom_weights is not None and scheme_name in custom_weights:
-                weight_vector = dict(custom_weights[scheme_name])
-            else:
-                weight_vector = self.weight_manager.load_scheme(entity_type, scheme_name)
+            if custom_weights is None or scheme_name not in custom_weights:
+                raise ValueError(
+                    f"Weights for '{scheme_name}' must be passed in custom_weights."
+                )
+            weight_vector = dict(custom_weights[scheme_name])
             
             # Sanitize scheme name for column naming
             safe_scheme_name = scheme_name.replace(" ", "_").replace("-", "_")[:20].lower()

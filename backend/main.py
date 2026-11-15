@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from backend.routers import companies, compare, criteria, dematel, demo, generator, schemes, solve, weights
+from backend.routers import companies, compare, criteria, dematel, demo, generator, solve, weights
 from backend.schemas import HealthResponse
 
 app = FastAPI(
@@ -48,7 +48,6 @@ app.include_router(compare.router)
 app.include_router(demo.router)
 app.include_router(criteria.router)
 app.include_router(companies.router)
-app.include_router(schemes.router)
 app.include_router(generator.router)
 
 

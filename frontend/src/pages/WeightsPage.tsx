@@ -6,9 +6,6 @@ import {
   AlertTriangle,
   RefreshCw,
   ArrowRight,
-  BookmarkCheck,
-  Save,
-  Check,
   ShieldAlert,
   ShieldCheck,
   Lock,
@@ -20,11 +17,10 @@ import { useMCDM } from "../context/MCDMContext";
 import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
 import { chartAxisColor, chartGridColor, chartLabelStyle, escapeHtml, wrapChartLabel } from "../lib/utils";
-import { ConsistencyMetrics, WeightSchemeRecord, WeightsResponse } from "../types/api";
+import { ConsistencyMetrics, WeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 import { ExpertAverageWeights } from "../components/ExpertAverageWeights";
-import { MatrixManagerButton } from "../components/MatrixManager";
 
 export const WeightsPage: React.FC = () => {
   const {
@@ -38,9 +34,6 @@ export const WeightsPage: React.FC = () => {
     setFuzzyPairwiseMatrix,
     tfnDelta,
     setTfnDelta,
-    savedSchemes,
-    applyWeightScheme,
-    saveCurrentScheme,
   } = useMCDM();
   const { theme } = useTheme();
   const axisColor = chartAxisColor(theme);
@@ -57,10 +50,7 @@ export const WeightsPage: React.FC = () => {
   const [fuzzyMatrixUsed, setFuzzyMatrixUsed] = useState<number[][][]>([]);
   const [criteriaRanks, setCriteriaRanks] = useState<Record<string, number>>({});
   const [appliedNotice, setAppliedNotice] = useState(false);
-  const [schemeNameInput, setSchemeNameInput] = useState("");
-  const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
   const [isDirty, setIsDirty] = useState(false);
-  const [viewedProfile, setViewedProfile] = useState<string | null>(null);
 
   // A loaded scenario keeps the experts' combined fuzzy judgments until its matrix or spread is changed
   const usesExpertJudgments = criteria.length > 0 && fuzzyPairwiseMatrix.length === criteria.length;
@@ -68,7 +58,6 @@ export const WeightsPage: React.FC = () => {
 
   // AHP (eigenvector weights + consistency check) -> Fuzzy AHP (final weights)
   const applyWeightsResponse = (res: WeightsResponse) => {
-    setViewedProfile(null);
     setCalculatedWeights(res.weights);
     setCrispWeights(res.crisp_weights ?? {});
     setCrispRanks(res.crisp_ranks ?? {});
@@ -135,7 +124,6 @@ export const WeightsPage: React.FC = () => {
     setFuzzyPairwiseMatrix([]);
     setIsDirty(true);
     setAppliedNotice(false);
-    setViewedProfile(null);
   };
 
   const handleTfnDeltaChange = (valStr: string) => {
@@ -145,43 +133,6 @@ export const WeightsPage: React.FC = () => {
     setFuzzyPairwiseMatrix([]);
     setIsDirty(true);
     setAppliedNotice(false);
-    setViewedProfile(null);
-  };
-
-  const profileWeights = (scheme: WeightSchemeRecord) => scheme.normalized_weights ?? scheme.weights;
-
-  // The profile the system is ranking with, if its weights match the applied ones
-  const isAppliedProfile = (scheme: WeightSchemeRecord) => {
-    const target = profileWeights(scheme);
-    return (
-      criteria.length > 0 &&
-      criteria.every((c) => Math.abs((target[c.name] ?? NaN) - (weights[c.name] ?? NaN)) < 1e-9)
-    );
-  };
-
-  const handleApplyProfile = (scheme: WeightSchemeRecord) => {
-    setErrorMsg(null);
-    const target = profileWeights(scheme);
-    const missing = criteria.filter((c) => !(c.name in target)).map((c) => c.name);
-    if (missing.length > 0) {
-      setErrorMsg(`Cannot apply profile '${scheme.scheme_name}': it has no weight for ${missing.join(", ")}.`);
-      return;
-    }
-    const extra = Object.keys(target).filter((name) => !criteria.some((c) => c.name === name));
-    if (extra.length > 0) {
-      setErrorMsg(
-        `Cannot apply profile '${scheme.scheme_name}': it also has weights for ${extra.join(", ")}, which are not current criteria.`
-      );
-      return;
-    }
-
-    applyWeightScheme(scheme);
-    setCalculatedWeights(target);
-    setViewedProfile(scheme.scheme_name);
-    setSavedSuccessMsg(
-      `Profile '${scheme.scheme_name}' applied. Rankings now use these weights; the pairwise matrix and its consistency check are unchanged.`
-    );
-    setTimeout(() => setSavedSuccessMsg(null), 5000);
   };
 
   const handleCompute = async () => {
@@ -240,8 +191,6 @@ export const WeightsPage: React.FC = () => {
         });
         applyWeightsResponse(res);
         setIsDirty(false);
-        setSavedSuccessMsg("Restored canonical consistent pairwise comparison matrix.");
-        setTimeout(() => setSavedSuccessMsg(null), 3000);
       }
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to restore baseline matrix.");
@@ -271,31 +220,6 @@ export const WeightsPage: React.FC = () => {
     setWeights(calculatedWeights);
     setAppliedNotice(true);
     setTimeout(() => setAppliedNotice(false), 3000);
-  };
-
-  const handleSaveScheme = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!schemeNameInput.trim()) return;
-    if (isDirty) {
-      setErrorMsg(
-        "Cannot save profile: Pairwise matrix has uncalculated edits. Please click 'Calculate AHP & Fuzzy AHP' first."
-      );
-      return;
-    }
-    if (consistency && !consistency.is_consistent) {
-      setErrorMsg(
-        `Cannot save scheme: The pairwise matrix is inconsistent (CR = ${consistency.cr.toFixed(4)} > 0.10). Inconsistent weight profiles cannot be saved to the repository.`
-      );
-      return;
-    }
-    try {
-      await saveCurrentScheme(schemeNameInput.trim(), calculatedWeights);
-      setSavedSuccessMsg(`Scheme '${schemeNameInput.trim()}' saved to repository!`);
-      setSchemeNameInput("");
-      setTimeout(() => setSavedSuccessMsg(null), 3000);
-    } catch (err: any) {
-      setErrorMsg(err.message || "Failed to save weight scheme.");
-    }
   };
 
   const critNamesList = criteria.map((c) => c.name);
@@ -458,58 +382,6 @@ export const WeightsPage: React.FC = () => {
           {errorMsg}
         </div>
       )}
-
-      {savedSuccessMsg && (
-        <div className="flex items-center gap-2 p-4 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900">
-          <Check className="w-4 h-4 flex-shrink-0 text-emerald-600" />
-          <span>{savedSuccessMsg}</span>
-        </div>
-      )}
-
-      {/* Quick Schemes Selector Bar */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          <BookmarkCheck className="w-4 h-4 text-emerald-600" />
-          <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-            Saved Weight Profiles:
-          </span>
-          <div className="flex flex-wrap gap-1.5 ml-1">
-            {savedSchemes.map((sch) => (
-              <button
-                key={sch.scheme_name}
-                onClick={() => handleApplyProfile(sch)}
-                aria-pressed={isAppliedProfile(sch)}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all ${
-                  isAppliedProfile(sch)
-                    ? "bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700"
-                    : "bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 text-slate-700 border-slate-200/70 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-700"
-                }`}
-              >
-                {sch.scheme_name}
-              </button>
-            ))}
-            <MatrixManagerButton label="Manage Profiles" initialTab="profiles" />
-          </div>
-        </div>
-
-        {/* Save Current Weights */}
-        <form onSubmit={handleSaveScheme} className="flex items-center gap-2">
-          <input
-            type="text"
-            placeholder="Scheme name..."
-            value={schemeNameInput}
-            onChange={(e) => setSchemeNameInput(e.target.value)}
-            className="px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg dark:bg-slate-800 dark:border-slate-700 dark:text-white"
-          />
-          <button
-            type="submit"
-            className="flex items-center gap-1 px-3 py-1 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition-colors shadow-sm"
-          >
-            <Save className="w-3 h-3" />
-            <span>Save Profile</span>
-          </button>
-        </form>
-      </div>
 
       {/* ===================================================================== */}
       {/* INDEPENDENT PANELS: PANEL A (CRISP AHP) & PANEL B (FUZZY AHP)         */}
@@ -927,11 +799,7 @@ export const WeightsPage: React.FC = () => {
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <Layers className="w-5 h-5 text-brand-600" />
-              <span>
-                {viewedProfile
-                  ? `Weights Distribution (Profile: ${viewedProfile})`
-                  : "Side-by-Side Comparison: Crisp AHP Outputs vs. Fuzzy AHP Outputs"}
-              </span>
+              <span>Side-by-Side Comparison: Crisp AHP Outputs vs. Fuzzy AHP Outputs</span>
             </h3>
             <p className="text-xs text-slate-500">
               Direct comparison of every output from Crisp AHP (eigenvector weights &amp; ranks) and Fuzzy AHP (Buckley

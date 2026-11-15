@@ -192,6 +192,74 @@ class SolveResponse(BaseModel):
     intermediates: dict[str, Any] = Field(default_factory=dict)
 
 
+class DatasetSolveRequest(BaseModel):
+    method: Literal["TOPSIS", "FUZZY_TOPSIS", "VIKOR"]
+    entity_type: Literal["supplier", "buyer"] = "supplier"
+    seed: int = Field(42, ge=0, le=999999)
+    tfn_delta: float = Field(1.0, ge=0.1, le=3.0)
+    n_suppliers: int = Field(100, ge=5, le=500)
+    n_buyers: int = Field(25, ge=5, le=200)
+    year: int | None = Field(
+        2023,
+        description="Single year to rank (2018-2023), or null to evaluate all years independently",
+    )
+    industry: str | None = Field(
+        None,
+        description="Single industry filter, or null for all industries",
+    )
+    scope: Literal["pool_wide", "per_industry"] = Field(
+        "pool_wide",
+        description="When industry is null: 'pool_wide' ranks all qualified entities of each year in one matrix; 'per_industry' ranks separately within each (year, industry) context.",
+    )
+    weight_source: Literal["fuzzy_ahp", "crisp_ahp"] = Field(
+        "fuzzy_ahp",
+        description="Weight source derived from the workbook's expert panel: Fuzzy AHP or Crisp AHP.",
+    )
+    vikor_v: float = Field(0.5, ge=0.0, le=1.0, description="VIKOR compromise parameter v in [0, 1]")
+
+
+class DatasetRankedRow(BaseModel):
+    id: str
+    year: int
+    industry: str
+    context: str
+    country: str | None = None
+    company_size: str | None = None
+    score: float
+    rank: int
+    raw_scores: dict[str, float] | None = None
+    intermediates: dict[str, Any] | None = None
+
+
+class SkippedContextInfo(BaseModel):
+    year: int
+    industry: str
+    context: str
+    qualified_count: int
+    reason: str
+
+
+class DatasetSolveResponse(BaseModel):
+    method: str
+    entity_type: str
+    seed: int
+    year: int | None
+    industry: str | None
+    scope: str
+    weight_source: str
+    available_years: list[int]
+    available_industries: list[str]
+    criteria: list[CriterionDef]
+    weights_used: dict[str, float]
+    weights_by_context: dict[str, dict[str, float]] = Field(default_factory=dict)
+    rankings: list[DatasetRankedRow]
+    excluded_unqualified_count: int
+    excluded_unqualified_by_year: dict[int, int] = Field(default_factory=dict)
+    skipped_contexts: list[SkippedContextInfo] = Field(default_factory=list)
+    total_qualified_rows: int
+    intermediates: dict[str, Any] = Field(default_factory=dict)
+
+
 # --------------------------------------------------------------------------- #
 # 3. DEMATEL Endpoint Schemas
 # --------------------------------------------------------------------------- #
@@ -312,16 +380,4 @@ class GenerateCompaniesRequest(BaseModel):
     count: int = Field(5, ge=2, le=500, description="Number of companies to generate")
     seed: int | None = Field(42, description="Random seed for reproducibility")
     persist: bool = Field(False, description="Whether to save the generated companies to disk")
-
-
-class WeightSchemeRecord(BaseModel):
-    scheme_name: str = Field(..., min_length=1, description="Unique name for the weight scheme")
-    entity_type: Literal["supplier", "buyer"] = "supplier"
-    weights: dict[str, float] = Field(..., description="Raw weights dictionary")
-    normalized_weights: dict[str, float] | None = None
-
-
-class WeightSchemeListResponse(BaseModel):
-    entity_type: Literal["supplier", "buyer"]
-    schemes: list[WeightSchemeRecord]
 

@@ -10,7 +10,6 @@ import {
   Pencil,
   Plus,
   Save,
-  Scale,
   Search,
   Table2,
   Trash2,
@@ -19,12 +18,11 @@ import {
 } from "lucide-react";
 import { DataSource, useMCDM } from "../context/MCDMContext";
 import { MatrixCsvResult, SCORE_SCALE_MAX, SCORE_SCALE_MIN, buildMatrixCsv, parseMatrixCsv, parseScore } from "../lib/matrixCsv";
-import { CompanyRecord, WeightSchemeRecord } from "../types/api";
+import { CompanyRecord } from "../types/api";
 
-type ManagerTab = "matrix" | "repository" | "profiles";
+type ManagerTab = "matrix" | "repository";
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
-const PROTECTED_PROFILES = ["equal weights"];
 
 const SOURCE_STYLES: Record<DataSource, { label: string; className: string; icon: React.ReactNode }> = {
   custom: {
@@ -598,243 +596,9 @@ const RepositoryTab: React.FC = () => {
   );
 };
 
-interface ProfileDraft {
-  original: string | null; // the profile being edited, or null for a new one
-  name: string;
-  values: Record<string, string>;
-}
-
-const ProfilesTab: React.FC = () => {
-  const { role, criteria, weights, savedSchemes, refreshSchemes, applyWeightScheme, deleteSchemeRecord, saveCurrentScheme } = useMCDM();
-  const [notice, setNotice] = useState<Notice>(null);
-  const [draft, setDraft] = useState<ProfileDraft | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    refreshSchemes(role);
-  }, [role]);
-
-  const startNew = () => {
-    setNotice(null);
-    const values: Record<string, string> = {};
-    criteria.forEach((c) => (values[c.name] = typeof weights[c.name] === "number" ? String(Number(weights[c.name].toFixed(4))) : "1"));
-    setDraft({ original: null, name: "", values });
-  };
-
-  const startEdit = (scheme: WeightSchemeRecord) => {
-    setNotice(null);
-    const values: Record<string, string> = {};
-    criteria.forEach((c) => (values[c.name] = c.name in scheme.weights ? String(scheme.weights[c.name]) : ""));
-    setDraft({ original: scheme.scheme_name, name: scheme.scheme_name, values });
-  };
-
-  const editedScheme = draft?.original ? savedSchemes.find((s) => s.scheme_name === draft.original) : undefined;
-  const droppedCriteria = editedScheme ? Object.keys(editedScheme.weights).filter((name) => !criteria.some((c) => c.name === name)) : [];
-
-  const parsedWeights = draft
-    ? criteria.map((c) => {
-        const value = parseScore(draft.values[c.name] ?? "");
-        return value !== null && value >= 0 ? value : null;
-      })
-    : [];
-  const weightTotal = parsedWeights.reduce<number>((sum, value) => sum + (value ?? 0), 0);
-
-  const trimmedName = draft?.name.trim() ?? "";
-  const nameProblem = !draft
-    ? null
-    : !trimmedName
-    ? "Enter a profile name."
-    : PROTECTED_PROFILES.includes(trimmedName.toLowerCase())
-    ? `"${trimmedName}" is a protected default name.`
-    : savedSchemes.some((s) => s.scheme_name !== draft.original && repositoryKey(s.scheme_name) === repositoryKey(trimmedName))
-    ? `A profile named "${trimmedName}" already exists.`
-    : null;
-  const weightProblem = !draft
-    ? null
-    : parsedWeights.some((value) => value === null)
-    ? "Every criterion needs a weight of 0 or more."
-    : weightTotal <= 0
-    ? "At least one weight must be above 0."
-    : null;
-
-  const handleSaveDraft = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!draft || nameProblem || weightProblem) return;
-    const original = draft.original;
-    const toSave: Record<string, number> = {};
-    criteria.forEach((c, i) => (toSave[c.name] = parsedWeights[i] as number));
-
-    setSaving(true);
-    try {
-      // The new file is written first. A rename that only changes case keeps the same file, so that file must stay
-      await saveCurrentScheme(trimmedName, toSave);
-      const renamed = original !== null && repositoryKey(original) !== repositoryKey(trimmedName);
-      if (renamed) await deleteSchemeRecord(original as string);
-      setDraft(null);
-      setNotice({
-        kind: "success",
-        text: `${original ? "Updated" : "Saved"} the profile "${trimmedName}"${renamed ? ` (was "${original}")` : ""}. Click Apply to rank with it.`,
-      });
-    } catch (err: any) {
-      setNotice({ kind: "error", text: err.message || `Could not save "${trimmedName}".` });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleApply = (scheme: WeightSchemeRecord) => {
-    const target = scheme.normalized_weights ?? scheme.weights;
-    const missing = criteria.filter((c) => !(c.name in target)).map((c) => c.name);
-    if (missing.length > 0) {
-      setNotice({ kind: "error", text: `"${scheme.scheme_name}" has no weight for ${missing.join(", ")}.` });
-      return;
-    }
-    const extra = Object.keys(target).filter((name) => !criteria.some((c) => c.name === name));
-    if (extra.length > 0) {
-      setNotice({ kind: "error", text: `"${scheme.scheme_name}" also has weights for ${extra.join(", ")}, which are not current criteria. Edit it to remove them.` });
-      return;
-    }
-    applyWeightScheme(scheme);
-    setNotice({ kind: "success", text: `"${scheme.scheme_name}" applied. Rankings now use these weights.` });
-  };
-
-  const handleDelete = async (name: string) => {
-    try {
-      await deleteSchemeRecord(name);
-      if (draft?.original === name) setDraft(null);
-      setNotice({ kind: "success", text: `Deleted the profile "${name}". Weights already applied were not changed.` });
-    } catch (err: any) {
-      setNotice({ kind: "error", text: err.message || `Could not delete "${name}".` });
-    }
-  };
-
-  return (
-    <div className="space-y-3">
-      <NoticeBanner notice={notice} />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          {savedSchemes.length} saved in <code className="font-mono">data/{role}/weights</code>
-        </p>
-        <button type="button" className={primaryButtonClass} disabled={criteria.length === 0 || saving} onClick={startNew}>
-          <Plus className="w-3.5 h-3.5" />
-          <span>New Profile</span>
-        </button>
-      </div>
-
-      {draft && (
-        <form
-          onSubmit={handleSaveDraft}
-          aria-label={draft.original ? `Edit profile ${draft.original}` : "New profile"}
-          className="p-3 space-y-3 text-xs border rounded-xl border-brand-200 bg-brand-50/60 dark:border-brand-800 dark:bg-brand-950/30 text-slate-700 dark:text-slate-200"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-bold">{draft.original ? `Edit "${draft.original}"` : "New weight profile"}</p>
-            <p className="text-slate-500 dark:text-slate-400">Use any scale: weights are converted to shares that total 100%.</p>
-          </div>
-          <label className="flex flex-col gap-1 font-medium">
-            <span>Profile name</span>
-            <input
-              type="text"
-              aria-label="Profile name"
-              placeholder="e.g. Quality Priority"
-              value={draft.name}
-              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              className={`w-full max-w-sm ${inputClass}`}
-            />
-          </label>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5">
-            {criteria.map((c, i) => {
-              const value = parsedWeights[i];
-              return (
-                <label key={c.name} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0">{c.name}</span>
-                  <span className="flex items-center flex-shrink-0 gap-2">
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      aria-label={`Weight for ${c.name}`}
-                      aria-invalid={value === null}
-                      value={draft.values[c.name] ?? ""}
-                      onChange={(e) => setDraft({ ...draft, values: { ...draft.values, [c.name]: e.target.value } })}
-                      className={`w-20 px-2 py-1 font-mono bg-white border rounded focus:outline-none focus:ring-1 focus:ring-brand-500 dark:bg-slate-800 dark:text-white ${
-                        value === null ? "border-rose-500 ring-1 ring-rose-500" : "border-slate-200 dark:border-slate-700"
-                      }`}
-                    />
-                    <span className="w-12 font-mono text-right text-slate-500 dark:text-slate-400">
-                      {value !== null && weightTotal > 0 ? `${((value / weightTotal) * 100).toFixed(1)}%` : "-"}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-          {droppedCriteria.length > 0 && (
-            <p className="text-amber-800 dark:text-amber-300">
-              Saving removes the weights for {droppedCriteria.join(", ")}, which are not current criteria.
-            </p>
-          )}
-          {(nameProblem || weightProblem) && <p className="font-medium text-rose-700 dark:text-rose-300">{nameProblem ?? weightProblem}</p>}
-          <div className="flex items-center gap-2">
-            <button type="submit" className={primaryButtonClass} disabled={Boolean(nameProblem || weightProblem) || saving}>
-              <Save className="w-3.5 h-3.5" />
-              <span>{saving ? "Saving..." : "Save Profile"}</span>
-            </button>
-            <button type="button" className={secondaryButtonClass} onClick={() => setDraft(null)}>
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
-
-      <div className="space-y-2 overflow-y-auto max-h-[56vh] pr-1">
-        {savedSchemes.map((scheme) => {
-          const isProtected = PROTECTED_PROFILES.includes(scheme.scheme_name.trim().toLowerCase());
-          const top = Object.entries(scheme.normalized_weights ?? scheme.weights)
-            .sort((a, b) => Number(b[1]) - Number(a[1]))
-            .slice(0, 3)
-            .map(([name, weight]) => `${name} ${(Number(weight) * 100).toFixed(0)}%`)
-            .join(", ");
-          return (
-            <div
-              key={scheme.scheme_name}
-              className="flex flex-wrap items-center justify-between gap-2 p-3 border rounded-xl border-slate-200 bg-slate-50 dark:bg-slate-800/50 dark:border-slate-700"
-            >
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-800 dark:text-white">{scheme.scheme_name}</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">{top}</p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button type="button" className={secondaryButtonClass} onClick={() => handleApply(scheme)}>
-                  Apply
-                </button>
-                {isProtected ? (
-                  <span className="px-2 text-xs font-medium text-slate-400">Protected default</span>
-                ) : (
-                  <>
-                    <button type="button" className={secondaryButtonClass} disabled={saving} onClick={() => startEdit(scheme)}>
-                      <Pencil className="w-3.5 h-3.5" />
-                      <span>Edit</span>
-                    </button>
-                    <ConfirmDeleteButton
-                      label={`Delete profile ${scheme.scheme_name}`}
-                      prompt="Delete this profile from disk?"
-                      onConfirm={() => handleDelete(scheme.scheme_name)}
-                    />
-                  </>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-};
-
 const TABS: Array<{ id: ManagerTab; label: string; icon: React.ReactNode }> = [
   { id: "matrix", label: "Decision Matrix", icon: <Table2 className="w-4 h-4" /> },
   { id: "repository", label: "Company Repository", icon: <Building2 className="w-4 h-4" /> },
-  { id: "profiles", label: "Weight Profiles", icon: <Scale className="w-4 h-4" /> },
 ];
 
 const MatrixManagerWindow: React.FC<{ initialTab: ManagerTab; onClose: () => void }> = ({ initialTab, onClose }) => {
@@ -902,7 +666,6 @@ const MatrixManagerWindow: React.FC<{ initialTab: ManagerTab; onClose: () => voi
         <div className="flex-1 min-h-0 overflow-y-auto">
           {tab === "matrix" && <MatrixTab />}
           {tab === "repository" && <RepositoryTab />}
-          {tab === "profiles" && <ProfilesTab />}
         </div>
       </div>
     </div>,
