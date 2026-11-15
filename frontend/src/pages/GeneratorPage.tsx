@@ -516,12 +516,12 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
               <input
                 type="number"
                 min={0}
-                max={4}
+                max={8}
                 step={0.5}
                 value={delta}
                 onChange={(e) => {
                   const val = parseFloat(e.target.value);
-                  setDelta(isNaN(val) ? 1 : Math.max(0, Math.min(4, val)));
+                  setDelta(isNaN(val) ? 1 : Math.max(0, Math.min(8, val)));
                 }}
                 className="w-full px-3 py-1.5 text-sm font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
               />

@@ -251,7 +251,7 @@ def _extract_filter_options(df: pd.DataFrame) -> dict[str, list[Any]]:
 
 class GenerateWorkbookRequest(BaseModel):
     seed: int = Field(42, ge=0, description="Deterministic random seed")
-    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread parameter written to Config")
+    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=8.0, description="TFN spread parameter written to Config")
     n_suppliers: int = Field(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers to generate")
     n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers to generate")
     initial_sheet: str = Field("Criteria", description="Initial sheet to include rows for")
@@ -260,7 +260,7 @@ class GenerateWorkbookRequest(BaseModel):
 
 class LoadIntoPipelineRequest(BaseModel):
     seed: int = Field(42, ge=0, description="Deterministic random seed")
-    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread parameter")
+    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=8.0, description="TFN spread parameter")
     n_suppliers: int = Field(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers in the workbook")
     n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers in the workbook")
     entity_type: Literal["supplier", "buyer"] = Field("supplier", description="Target entity pool")
@@ -273,7 +273,7 @@ class LoadIntoPipelineRequest(BaseModel):
 @router.get("/workbook")
 def get_generated_workbook_overview(
     seed: int = Query(42, ge=0, description="Random seed"),
-    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread delta"),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0, description="TFN spread delta"),
     initial_sheet: str = Query("Criteria", description="Initial sheet to preview"),
     page_size: int = Query(100, ge=10, le=5000, description="Rows per page"),
     n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
@@ -375,7 +375,7 @@ def generate_workbook_endpoint(payload: GenerateWorkbookRequest) -> dict[str, An
 def get_sheet_preview(
     sheet_name: str,
     seed: int = Query(42, ge=0),
-    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0),
     n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
     n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
     page: int = Query(1, ge=1),
@@ -463,7 +463,7 @@ def get_sheet_preview(
 @router.get("/export-xlsx")
 def export_generated_workbook_xlsx(
     seed: int = Query(42, ge=0),
-    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0),
     n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
     n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
 ) -> Response:
@@ -486,7 +486,7 @@ def export_generated_workbook_xlsx(
 def export_sheet_csv(
     sheet_name: str,
     seed: int = Query(42, ge=0),
-    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0),
     n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
     n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
 ) -> Response:

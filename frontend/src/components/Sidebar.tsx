@@ -14,7 +14,7 @@ import {
 import { useMCDM } from "../context/MCDMContext";
 import { cn } from "../lib/utils";
 
-export type NavTab = "criteria" | "generator" | "weights" | "ranking" | "dematel" | "compare";
+export type NavTab = "criteria" | "generator" | "weights" | "dematel" | "ranking" | "compare";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -35,8 +35,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: "criteria", label: "Criteria Definitions", icon: <Sliders className="w-5 h-5" /> },
     { id: "generator", label: "Data Generation", icon: <Sparkles className="w-5 h-5" /> },
     { id: "weights", label: "Criteria Weights", icon: <Scale className="w-5 h-5" /> },
-    { id: "ranking", label: "MCDM Ranking", icon: <Award className="w-5 h-5" /> },
     { id: "dematel", label: "DEMATEL Causal", icon: <GitBranch className="w-5 h-5" /> },
+    { id: "ranking", label: "MCDM Ranking", icon: <Award className="w-5 h-5" /> },
     { id: "compare", label: "Method Compare", icon: <BarChart3 className="w-5 h-5" /> },
   ];
 

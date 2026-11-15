@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Lock,
   RotateCcw,
+  Layers,
+  Sparkles,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { useTheme } from "../context/ThemeContext";
@@ -48,7 +50,11 @@ export const WeightsPage: React.FC = () => {
   const [consistency, setConsistency] = useState<ConsistencyMetrics | null>(null);
   const [calculatedWeights, setCalculatedWeights] = useState<Record<string, number>>(weights);
   const [crispWeights, setCrispWeights] = useState<Record<string, number>>({});
+  const [crispRanks, setCrispRanks] = useState<Record<string, number>>({});
   const [fuzzyWeights, setFuzzyWeights] = useState<Record<string, number[]>>({});
+  const [fuzzyGeometricMeans, setFuzzyGeometricMeans] = useState<Record<string, number[]>>({});
+  const [geometricMeanWeights, setGeometricMeanWeights] = useState<Record<string, number>>({});
+  const [fuzzyMatrixUsed, setFuzzyMatrixUsed] = useState<number[][][]>([]);
   const [criteriaRanks, setCriteriaRanks] = useState<Record<string, number>>({});
   const [appliedNotice, setAppliedNotice] = useState(false);
   const [schemeNameInput, setSchemeNameInput] = useState("");
@@ -65,7 +71,11 @@ export const WeightsPage: React.FC = () => {
     setViewedProfile(null);
     setCalculatedWeights(res.weights);
     setCrispWeights(res.crisp_weights ?? {});
+    setCrispRanks(res.crisp_ranks ?? {});
     setFuzzyWeights(res.fuzzy_weights ?? {});
+    setFuzzyGeometricMeans(res.fuzzy_geometric_means ?? {});
+    setGeometricMeanWeights(res.geometric_mean_weights ?? {});
+    setFuzzyMatrixUsed(res.fuzzy_matrix_used ?? []);
     setCriteriaRanks(res.criteria_ranks ?? {});
     if (res.consistency) {
       setConsistency(res.consistency);
@@ -88,13 +98,14 @@ export const WeightsPage: React.FC = () => {
               Array.from({ length: criteria.length }, (_, j) => (i === j ? 1.0 : 1.0))
             );
 
-      api.computeWeights({
-        method: "FUZZY_AHP",
-        criteria: critNames,
-        matrix: matrixToUse,
-        fuzzy_matrix: expertJudgments,
-        tfn_delta: tfnDelta,
-      })
+      api
+        .computeWeights({
+          method: "FUZZY_AHP",
+          criteria: critNames,
+          matrix: matrixToUse,
+          fuzzy_matrix: expertJudgments,
+          tfn_delta: tfnDelta,
+        })
         .then(applyWeightsResponse)
         .catch((err) => {
           console.warn("Initial consistency check:", err);
@@ -158,15 +169,14 @@ export const WeightsPage: React.FC = () => {
     }
     const extra = Object.keys(target).filter((name) => !criteria.some((c) => c.name === name));
     if (extra.length > 0) {
-      setErrorMsg(`Cannot apply profile '${scheme.scheme_name}': it also has weights for ${extra.join(", ")}, which are not current criteria.`);
+      setErrorMsg(
+        `Cannot apply profile '${scheme.scheme_name}': it also has weights for ${extra.join(", ")}, which are not current criteria.`
+      );
       return;
     }
 
     applyWeightScheme(scheme);
     setCalculatedWeights(target);
-    setCrispWeights({});
-    setFuzzyWeights({});
-    setCriteriaRanks({});
     setViewedProfile(scheme.scheme_name);
     setSavedSuccessMsg(
       `Profile '${scheme.scheme_name}' applied. Rankings now use these weights; the pairwise matrix and its consistency check are unchanged.`
@@ -242,7 +252,9 @@ export const WeightsPage: React.FC = () => {
 
   const handleApplyWeights = () => {
     if (isDirty) {
-      setErrorMsg("Matrix has uncalculated modifications. Please click 'Calculate Weights' to verify Saaty consistency before applying.");
+      setErrorMsg(
+        "Matrix has uncalculated modifications. Please click 'Calculate Weights' to verify Saaty consistency before applying."
+      );
       return;
     }
     if (!consistency) {
@@ -250,7 +262,9 @@ export const WeightsPage: React.FC = () => {
       return;
     }
     if (!consistency.is_consistent) {
-      setErrorMsg(`Cannot apply weights: Saaty consistency ratio (CR = ${consistency.cr.toFixed(4)}) exceeds the 0.10 threshold. In accordance with AHP axiomatic foundations, inconsistent matrices violate preference transitivity and cannot be applied to the system.`);
+      setErrorMsg(
+        `Cannot apply weights: Saaty consistency ratio (CR = ${consistency.cr.toFixed(4)}) exceeds the 0.10 threshold. In accordance with AHP axiomatic foundations, inconsistent matrices violate preference transitivity and cannot be applied to the system.`
+      );
       return;
     }
 
@@ -263,11 +277,15 @@ export const WeightsPage: React.FC = () => {
     e.preventDefault();
     if (!schemeNameInput.trim()) return;
     if (isDirty) {
-      setErrorMsg("Cannot save profile: Pairwise matrix has uncalculated edits. Please click 'Calculate Weights' first.");
+      setErrorMsg(
+        "Cannot save profile: Pairwise matrix has uncalculated edits. Please click 'Calculate AHP & Fuzzy AHP' first."
+      );
       return;
     }
     if (consistency && !consistency.is_consistent) {
-      setErrorMsg(`Cannot save scheme: The pairwise matrix is inconsistent (CR = ${consistency.cr.toFixed(4)} > 0.10). Inconsistent weight profiles cannot be saved to the repository.`);
+      setErrorMsg(
+        `Cannot save scheme: The pairwise matrix is inconsistent (CR = ${consistency.cr.toFixed(4)} > 0.10). Inconsistent weight profiles cannot be saved to the repository.`
+      );
       return;
     }
     try {
@@ -280,20 +298,46 @@ export const WeightsPage: React.FC = () => {
     }
   };
 
-  // ECharts Bar Chart Option
-  const chartOption = {
+  const critNamesList = criteria.map((c) => c.name);
+  const hasBothOutputs = Object.keys(crispWeights).length > 0 && Object.keys(calculatedWeights).length > 0;
+
+  // Side-by-Side Dual Series ECharts Bar Chart (Crisp AHP vs Fuzzy AHP)
+  const sideBySideChartOption = {
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "shadow" },
       formatter: (params: any) => {
-        const item = params[0];
-        return `<b>${escapeHtml(item.name)}</b><br/>Weight: ${(item.value * 100).toFixed(2)}% (${item.value.toFixed(4)})`;
+        if (!Array.isArray(params) || params.length === 0) return "";
+        const crit = params[0].name;
+        const lines = [`<b>${escapeHtml(crit)}</b>`];
+        params.forEach((p: any) => {
+          lines.push(
+            `${escapeHtml(p.seriesName)}: <b>${(Number(p.value) * 100).toFixed(2)}%</b> (${Number(p.value).toFixed(4)})`
+          );
+        });
+        const fTri = fuzzyWeights[crit];
+        if (fTri && fTri.length === 3) {
+          lines.push(
+            `<span style="opacity:0.8">Fuzzy TFN (l, m, u): (${fTri.map((x) => x.toFixed(4)).join(", ")})</span>`
+          );
+        }
+        return lines.join("<br/>");
       },
     },
-    grid: { left: "3%", right: "8%", bottom: "3%", top: "4%", containLabel: true },
+    legend: {
+      data: hasBothOutputs ? ["Crisp AHP (Eigenvector)", "Fuzzy AHP (Defuzzified Centroid)"] : ["Active Weights"],
+      bottom: 0,
+      textStyle: { color: axisColor, fontSize: 11, fontWeight: 600 },
+    },
+    grid: { left: "3%", right: "10%", bottom: "12%", top: "4%", containLabel: true },
     xAxis: {
       type: "value",
-      max: Math.max(...Object.values(calculatedWeights), 0.2) * 1.15,
+      max:
+        Math.max(
+          ...Object.values(calculatedWeights),
+          ...Object.values(crispWeights),
+          0.2
+        ) * 1.18,
       axisLabel: {
         formatter: (val: number) => `${(val * 100).toFixed(0)}%`,
         color: axisColor,
@@ -302,41 +346,82 @@ export const WeightsPage: React.FC = () => {
     },
     yAxis: {
       type: "category",
-      data: Object.keys(calculatedWeights),
+      data: critNamesList,
+      inverse: true,
       axisLabel: {
         formatter: (name: string) => wrapChartLabel(name),
         interval: 0,
         color: axisColor,
       },
     },
-    series: [
-      {
-        type: "bar",
-        data: Object.values(calculatedWeights),
-        itemStyle: {
-          color: isSupplier ? "#0f4662" : "#39466c",
-          borderRadius: [0, 4, 4, 0],
-        },
-        label: {
-          show: true,
-          position: "right",
-          formatter: (p: any) => `${(p.value * 100).toFixed(1)}%`,
-          fontSize: 11,
-          fontWeight: "bold",
-          ...chartLabelStyle(theme),
-        },
-      },
-    ],
+    series: hasBothOutputs
+      ? [
+          {
+            name: "Crisp AHP (Eigenvector)",
+            type: "bar",
+            data: critNamesList.map((c) => crispWeights[c] ?? 0),
+            itemStyle: {
+              color: "#3b82f6",
+              borderRadius: [0, 4, 4, 0],
+            },
+            label: {
+              show: true,
+              position: "right",
+              formatter: (p: any) => `${(p.value * 100).toFixed(2)}%`,
+              fontSize: 10,
+              fontWeight: "bold",
+              ...chartLabelStyle(theme),
+            },
+          },
+          {
+            name: "Fuzzy AHP (Defuzzified Centroid)",
+            type: "bar",
+            data: critNamesList.map((c) => calculatedWeights[c] ?? 0),
+            itemStyle: {
+              color: "#10b981",
+              borderRadius: [0, 4, 4, 0],
+            },
+            label: {
+              show: true,
+              position: "right",
+              formatter: (p: any) => `${(p.value * 100).toFixed(2)}%`,
+              fontSize: 10,
+              fontWeight: "bold",
+              ...chartLabelStyle(theme),
+            },
+          },
+        ]
+      : [
+          {
+            name: "Active Weights",
+            type: "bar",
+            data: critNamesList.map((c) => calculatedWeights[c] ?? 0),
+            itemStyle: {
+              color: isSupplier ? "#0f4662" : "#39466c",
+              borderRadius: [0, 4, 4, 0],
+            },
+            label: {
+              show: true,
+              position: "right",
+              formatter: (p: any) => `${(p.value * 100).toFixed(1)}%`,
+              fontSize: 11,
+              fontWeight: "bold",
+              ...chartLabelStyle(theme),
+            },
+          },
+        ],
   };
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
       {/* Page Header */}
       <PageHeader
-        title={`Criteria Weights & Expert Consensus (${isSupplier ? "Suppliers Evaluation" : "Buyers Evaluation"})`}
+        title={`Criteria Weights: Independent AHP & Fuzzy AHP (${isSupplier ? "Suppliers Evaluation" : "Buyers Evaluation"})`}
         description={
           <>
-            Derive criteria weights from Saaty's 1–9 pairwise comparisons with the principal eigenvector, verify consistency (CR ≤ 0.10), then adjust for judgment uncertainty with Fuzzy AHP.
+            Inspect and execute <strong>Crisp AHP</strong> (principal eigenvector &amp; consistency check{" "}
+            <MathSym>CR ≤ 0.10</MathSym>) and <strong>Fuzzy AHP</strong> (Buckley&apos;s TFN geometric mean &amp;
+            centroid defuzzification) in independent panels, then compare every output side-by-side.
           </>
         }
         actions={
@@ -383,7 +468,7 @@ export const WeightsPage: React.FC = () => {
 
       {/* Quick Schemes Selector Bar */}
       <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <BookmarkCheck className="w-4 h-4 text-emerald-600" />
           <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
             Saved Weight Profiles:
@@ -426,42 +511,44 @@ export const WeightsPage: React.FC = () => {
         </form>
       </div>
 
-      {/* Grid: Matrix & Consistency Badge */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Pairwise Matrix */}
-        <div className="lg:col-span-2 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
+      {/* ===================================================================== */}
+      {/* INDEPENDENT PANELS: PANEL A (CRISP AHP) & PANEL B (FUZZY AHP)         */}
+      {/* ===================================================================== */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+        {/* ----------------------------------------------------------------- */}
+        {/* PANEL A: INDEPENDENT CRISP AHP PANEL                              */}
+        {/* ----------------------------------------------------------------- */}
+        <div className="p-5 bg-white border-2 border-blue-200/80 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-blue-900/60 space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
             <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Saaty Pairwise Comparison Matrix (<MathSym>A</MathSym>)
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                  Method 1 · Crisp AHP
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1">
+                Crisp AHP Panel: Saaty Matrix (<MathSym>A</MathSym>) &amp; Eigenvector Outputs
               </h3>
               <p className="text-xs text-slate-500">
-                1 = Equal, 3 = Moderate, 5 = Strong, 7 = Very Strong, 9 = Extreme. Values from 1/9 to 9. Reciprocals update automatically.
+                1 = Equal, 3 = Moderate, 5 = Strong, 7 = Very Strong, 9 = Extreme (1/9 to 9). Reciprocals{" "}
+                <MathSym>
+                  a<sub>ji</sub> = 1/a<sub>ij</sub>
+                </MathSym>{" "}
+                update automatically.
               </p>
             </div>
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-              <span>Fuzzy spread (tfn_delta)</span>
-              <input
-                type="number"
-                min={0}
-                max={8}
-                step={0.5}
-                value={tfnDelta}
-                onChange={(e) => handleTfnDeltaChange(e.target.value)}
-                className="w-16 px-1.5 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-brand-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
-              />
-            </label>
           </div>
 
+          {/* Crisp Pairwise Matrix Input */}
           <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
             <table className="w-full text-center border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-100/80 border-b border-slate-200 dark:bg-slate-800/60 dark:border-slate-700">
-                  <th className="p-3 text-left font-bold text-slate-700 dark:text-slate-300 min-w-[130px]">
+                  <th className="p-2.5 text-left font-bold text-slate-700 dark:text-slate-300 min-w-[120px]">
                     Criteria
                   </th>
                   {criteria.map((c) => (
-                    <th key={c.name} className="p-3 font-semibold text-slate-700 dark:text-slate-300 min-w-[70px]">
+                    <th key={c.name} className="p-2 font-semibold text-slate-700 dark:text-slate-300 min-w-[64px]">
                       {c.name}
                     </th>
                   ))}
@@ -470,14 +557,14 @@ export const WeightsPage: React.FC = () => {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {criteria.map((ci, i) => (
                   <tr key={ci.name} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="p-3 text-left font-semibold text-slate-800 dark:text-slate-200">
+                    <td className="p-2.5 text-left font-semibold text-slate-800 dark:text-slate-200">
                       {ci.name}
                     </td>
                     {criteria.map((cj, j) => {
                       const val = pairwiseMatrix[i]?.[j] ?? 1.0;
                       const isDiagonal = i === j;
                       return (
-                        <td key={cj.name} className="p-2">
+                        <td key={cj.name} className="p-1.5">
                           {isDiagonal ? (
                             <span className="font-mono text-slate-400 font-bold">1</span>
                           ) : (
@@ -488,7 +575,7 @@ export const WeightsPage: React.FC = () => {
                               max={9}
                               value={val}
                               onChange={(e) => handleCellChange(i, j, e.target.value)}
-                              className="w-16 px-1.5 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-brand-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
+                              className="w-14 px-1 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
                             />
                           )}
                         </td>
@@ -499,230 +586,524 @@ export const WeightsPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-        </div>
 
-        {/* Consistency Analytics & Apply */}
-        <div className="space-y-6">
-          {/* Consistency Card */}
-          <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                Consistency Ratio (<MathSym>CR</MathSym>)
-              </h3>
+          {/* Crisp AHP Output 1: Consistency Metrics */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Crisp AHP Output 1 · Saaty Consistency Verification (<MathSym>CR ≤ 0.10</MathSym>)
+              </h4>
               {isDirty && (
                 <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800">
-                  Matrix Modified
+                  Recalculation Required
                 </span>
               )}
             </div>
 
             {isDirty ? (
-              <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 text-amber-900 dark:text-amber-300 space-y-2">
-                <div className="flex items-center gap-2 font-bold text-xs">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                  <span>Judgments Modified — Recalculation Required</span>
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 dark:bg-amber-950/40 dark:border-amber-800 text-amber-900 dark:text-amber-300 text-xs flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                  <span>
+                    Pairwise judgments modified. Click <strong>&ldquo;Calculate AHP &amp; Fuzzy AHP&rdquo;</strong> to
+                    recompute <MathSym>λ_max, CI, CR</MathSym> and weights.
+                  </span>
                 </div>
-                <p className="text-[11px] leading-relaxed">
-                  Pairwise comparisons were changed. Click <strong>"Calculate Weights"</strong> above to re-evaluate Saaty consistency metrics (<MathSym>CI, CR</MathSym>).
-                </p>
               </div>
             ) : consistency ? (
               <div
-                className={`p-4 rounded-xl border flex flex-col gap-2 ${
+                className={`p-3.5 rounded-xl border ${
                   consistency.is_consistent
-                    ? "bg-emerald-50 border-emerald-200 text-emerald-900 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300"
-                    : "bg-rose-50 border-rose-200 text-rose-900 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300"
+                    ? "bg-emerald-50/70 border-emerald-200 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300"
+                    : "bg-rose-50/70 border-rose-200 text-rose-900 dark:bg-rose-950/30 dark:border-rose-800 dark:text-rose-300"
                 }`}
               >
-                <div className="flex items-center gap-2 font-bold text-base">
-                  {consistency.is_consistent ? (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                  ) : (
-                    <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-                  )}
-                  <span>{consistency.is_consistent ? "Matrix is Consistent" : "Matrix is Inconsistent"}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-bold text-sm">
+                    {consistency.is_consistent ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                    )}
+                    <span>{consistency.is_consistent ? "Matrix is Consistent" : "Matrix is Inconsistent"}</span>
+                  </div>
+                  <div className="text-lg font-black font-mono">CR = {consistency.cr.toFixed(4)}</div>
                 </div>
-                <div className="text-2xl font-black font-mono mt-1">
-                  CR = {consistency.cr.toFixed(4)}
-                </div>
-                <div className="text-xs space-y-1 pt-2 border-t border-current/20 font-mono">
-                  <div className="flex justify-between">
-                    <span>λ_max:</span>
-                    <span>{consistency.lambda_max.toFixed(4)}</span>
+                <div className="grid grid-cols-4 gap-2 text-xs font-mono pt-2 mt-2 border-t border-current/15">
+                  <div>
+                    <span className="opacity-70 block text-[10px]">λ_max</span>
+                    <span className="font-bold">{consistency.lambda_max.toFixed(4)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span>CI:</span>
-                    <span>{consistency.ci.toFixed(4)}</span>
+                  <div>
+                    <span className="opacity-70 block text-[10px]">CI</span>
+                    <span className="font-bold">{consistency.ci.toFixed(4)}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span>RI (n={n}):</span>
-                    <span>{consistency.ri.toFixed(2)}</span>
+                  <div>
+                    <span className="opacity-70 block text-[10px]">RI (n={n})</span>
+                    <span className="font-bold">{consistency.ri.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between pt-1 font-sans text-[11px] font-semibold border-t border-current/10">
-                    <span>Saaty Threshold:</span>
-                    <span>CR ≤ 0.10</span>
+                  <div>
+                    <span className="opacity-70 block text-[10px]">Threshold</span>
+                    <span className="font-bold">≤ 0.1000</span>
                   </div>
                 </div>
               </div>
-            ) : (
-              <div className="p-8 text-center text-xs text-slate-400 border border-dashed rounded-xl">
-                Click "Calculate Weights" to evaluate Saaty consistency.
-              </div>
-            )}
+            ) : null}
 
-            {/* Inconsistency Warning & Recovery Banner */}
             {!isDirty && consistency && !consistency.is_consistent && (
-              <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-xl dark:bg-rose-950/50 dark:border-rose-800 text-rose-900 dark:text-rose-200 space-y-2.5">
-                <div className="flex items-center gap-2 font-bold text-xs text-rose-700 dark:text-rose-300">
-                  <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-                  <span>System Error Prevention: Inconsistent Matrix Blocked</span>
+              <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl dark:bg-rose-950/50 dark:border-rose-800 text-rose-900 dark:text-rose-200 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                  <span>Inconsistent matrix blocked from ranking pipeline (CR &gt; 0.10).</span>
                 </div>
-                <p className="text-[11px] leading-relaxed">
-                  Saaty's Consistency Ratio (<MathSym>CR</MathSym> = {consistency.cr.toFixed(4)}) exceeds the permissible threshold of <strong>0.10</strong>.
-                  In accordance with AHP axiomatic foundations, applying inconsistent weights violates preference transitivity and distorts downstream rankings.
-                </p>
-                <div className="pt-1">
-                  <button
-                    onClick={handleRestoreConsistentMatrix}
-                    disabled={loading}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-brand-700 bg-white hover:bg-brand-50 border border-brand-300 rounded-lg dark:bg-slate-800 dark:text-brand-300 dark:border-brand-700 transition-colors shadow-sm"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Restore Consistent Baseline Matrix</span>
-                  </button>
-                </div>
+                <button
+                  onClick={handleRestoreConsistentMatrix}
+                  disabled={loading}
+                  className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-brand-700 bg-white hover:bg-brand-50 border border-brand-300 rounded-lg dark:bg-slate-800 dark:text-brand-300 dark:border-brand-700 shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Restore Consistent</span>
+                </button>
               </div>
-            )}
-
-            {/* Apply Button Guard */}
-            {isDirty ? (
-              <button
-                disabled
-                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-amber-700 bg-amber-100 border border-amber-300 rounded-xl cursor-not-allowed dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
-              >
-                <AlertTriangle className="w-4 h-4" />
-                <span>Matrix Modified — Calculate Weights First</span>
-              </button>
-            ) : !consistency ? (
-              <button
-                disabled
-                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-slate-400 bg-slate-100 border border-slate-200 rounded-xl cursor-not-allowed dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700"
-              >
-                <span>Calculate Weights Before Applying</span>
-              </button>
-            ) : !consistency.is_consistent ? (
-              <button
-                disabled
-                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-rose-600 bg-rose-100 border border-rose-300 rounded-xl cursor-not-allowed dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900 shadow-sm"
-              >
-                <Lock className="w-4 h-4" />
-                <span>Cannot Apply: Inconsistent Matrix (CR &gt; 0.10)</span>
-              </button>
-            ) : (
-              <button
-                onClick={handleApplyWeights}
-                disabled={Object.keys(calculatedWeights).length === 0}
-                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-md shadow-brand-600/20 disabled:opacity-50"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Apply Consistent Weights to System</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            )}
-
-            {appliedNotice && (
-              <p className="text-xs text-center text-emerald-600 font-semibold animate-pulse">
-                ✓ Consistent system weights updated successfully!
-              </p>
             )}
           </div>
+
+          {/* Crisp AHP Output 2: Principal Eigenvector Weights Table */}
+          {Object.keys(crispWeights).length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Crisp AHP Output 2 · Principal Eigenvector Weights (<MathSym>w^AHP</MathSym>)
+                </h4>
+                <span className="text-[11px] font-mono text-slate-500">
+                  Sum = {Object.values(crispWeights).reduce((a, b) => a + b, 0).toFixed(4)}
+                </span>
+              </div>
+              <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-blue-50/60 border-b border-slate-200 dark:bg-blue-950/30 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                      <th className="p-2.5 text-center font-bold w-14">Rank</th>
+                      <th className="p-2.5 text-left font-bold">Criterion</th>
+                      <th className="p-2.5 text-right font-bold">Eigenvector Weight</th>
+                      <th className="p-2.5 text-right font-bold">Share (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {critNamesList
+                      .slice()
+                      .sort((a, b) => (crispRanks[a] ?? 99) - (crispRanks[b] ?? 99))
+                      .map((cName) => {
+                        const w = crispWeights[cName] ?? 0;
+                        const rk = crispRanks[cName] ?? "-";
+                        return (
+                          <tr key={cName} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td className="p-2.5 text-center font-mono font-bold text-blue-700 dark:text-blue-300">
+                              #{rk}
+                            </td>
+                            <td className="p-2.5 font-semibold text-slate-800 dark:text-slate-200">{cName}</td>
+                            <td className="p-2.5 text-right font-mono font-bold text-slate-900 dark:text-white">
+                              {w.toFixed(4)}
+                            </td>
+                            <td className="p-2.5 text-right font-mono text-blue-700 dark:text-blue-300">
+                              {(w * 100).toFixed(2)}%
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ----------------------------------------------------------------- */}
+        {/* PANEL B: INDEPENDENT FUZZY AHP PANEL                              */}
+        {/* ----------------------------------------------------------------- */}
+        <div className="p-5 bg-white border-2 border-emerald-200/80 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-emerald-900/60 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                  Method 2 · Fuzzy AHP
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1">
+                Fuzzy AHP Panel: TFN Matrix <MathSym>(l, m, u)</MathSym> &amp; Buckley Outputs
+              </h3>
+              <p className="text-xs text-slate-500">
+                Converts judgments into triangular fuzzy numbers{" "}
+                <MathSym>(k−Δ, k, k+Δ)</MathSym>, computes Buckley&apos;s fuzzy geometric mean{" "}
+                <MathSym>r̃_i</MathSym>, and defuzzifies via Center of Area.
+              </p>
+            </div>
+
+            <label className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50/70 border border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+              <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Fuzzy Spread (Δ):</span>
+              <input
+                type="number"
+                min={0}
+                max={8}
+                step={0.5}
+                value={tfnDelta}
+                onChange={(e) => handleTfnDeltaChange(e.target.value)}
+                className="w-14 px-1.5 py-0.5 text-center font-mono text-xs bg-white border border-emerald-300 rounded focus:ring-1 focus:ring-emerald-500 dark:bg-slate-800 dark:border-emerald-700 dark:text-white"
+              />
+            </label>
+          </div>
+
+          {usesExpertJudgments && (
+            <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
+              Using aggregated multi-expert TFN judgments from the loaded scenario. Editing a pairwise cell or changing Δ
+              switches to direct fuzzification of Matrix <MathSym>A</MathSym>.
+            </div>
+          )}
+
+          {/* Fuzzy Pairwise Matrix Preview (l, m, u) */}
+          <div className="space-y-1.5">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Fuzzy AHP Input Matrix · Triangular Fuzzy Judgments <MathSym>ã_ij = (l, m, u)</MathSym>
+            </h4>
+            <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
+              <table className="w-full text-center border-collapse text-[11px]">
+                <thead>
+                  <tr className="bg-emerald-50/50 border-b border-slate-200 dark:bg-emerald-950/20 dark:border-slate-700">
+                    <th className="p-2.5 text-left font-bold text-slate-700 dark:text-slate-300 min-w-[115px]">
+                      Criteria
+                    </th>
+                    {criteria.map((c) => (
+                      <th key={c.name} className="p-2 font-semibold text-slate-700 dark:text-slate-300 min-w-[95px]">
+                        {c.name}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {criteria.map((ci, i) => (
+                    <tr key={ci.name} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="p-2.5 text-left font-semibold text-slate-800 dark:text-slate-200">
+                        {ci.name}
+                      </td>
+                      {criteria.map((cj, j) => {
+                        const isDiag = i === j;
+                        const tfn = fuzzyMatrixUsed[i]?.[j];
+                        return (
+                          <td key={cj.name} className="p-2 font-mono whitespace-nowrap">
+                            {isDiag ? (
+                              <span className="text-slate-400 font-bold">(1, 1, 1)</span>
+                            ) : tfn && tfn.length === 3 ? (
+                              <span className="text-emerald-800 dark:text-emerald-300">
+                                ({tfn[0].toFixed(2)}, <b>{tfn[1].toFixed(2)}</b>, {tfn[2].toFixed(2)})
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Fuzzy AHP Output 1 & 2: Buckley Geometric Mean, TFN Weights, and Centroid Weights */}
+          {Object.keys(calculatedWeights).length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Fuzzy AHP Outputs · Buckley Geometric Mean (<MathSym>r̃_i</MathSym>), Fuzzy TFN Weights (
+                  <MathSym>w̃_i</MathSym>) &amp; Final Centroid (<MathSym>w^FAHP</MathSym>)
+                </h4>
+                <span className="text-[11px] font-mono text-slate-500">
+                  Sum = {Object.values(calculatedWeights).reduce((a, b) => a + b, 0).toFixed(4)}
+                </span>
+              </div>
+
+              <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-emerald-50/60 border-b border-slate-200 dark:bg-emerald-950/30 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                      <th className="p-2.5 text-center font-bold w-12">Rank</th>
+                      <th className="p-2.5 text-left font-bold">Criterion</th>
+                      <th className="p-2.5 text-right font-bold">Fuzzy GM r̃_i (l, m, u)</th>
+                      <th className="p-2.5 text-right font-bold">Fuzzy Weight w̃_i (l, m, u)</th>
+                      <th className="p-2.5 text-right font-bold">Centroid Weight</th>
+                      <th className="p-2.5 text-right font-bold">Share (%)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {critNamesList
+                      .slice()
+                      .sort((a, b) => (criteriaRanks[a] ?? 99) - (criteriaRanks[b] ?? 99))
+                      .map((cName) => {
+                        const fw = calculatedWeights[cName] ?? 0;
+                        const fTri = fuzzyWeights[cName];
+                        const rTri = fuzzyGeometricMeans[cName];
+                        const rk = criteriaRanks[cName] ?? "-";
+                        return (
+                          <tr key={cName} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                            <td className="p-2.5 text-center font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                              #{rk}
+                            </td>
+                            <td className="p-2.5 font-semibold text-slate-800 dark:text-slate-200">{cName}</td>
+                            <td className="p-2.5 text-right font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                              {rTri && rTri.length === 3
+                                ? `(${rTri.map((x) => x.toFixed(3)).join(", ")})`
+                                : "-"}
+                            </td>
+                            <td className="p-2.5 text-right font-mono text-[11px] text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                              {fTri && fTri.length === 3
+                                ? `(${fTri.map((x) => x.toFixed(4)).join(", ")})`
+                                : "-"}
+                            </td>
+                            <td className="p-2.5 text-right font-mono font-bold text-slate-900 dark:text-white">
+                              {fw.toFixed(4)}
+                            </td>
+                            <td className="p-2.5 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                              {(fw * 100).toFixed(2)}%
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Apply Button Guard */}
+          {isDirty ? (
+            <button
+              disabled
+              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-amber-700 bg-amber-100 border border-amber-300 rounded-xl cursor-not-allowed dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
+            >
+              <AlertTriangle className="w-4 h-4" />
+              <span>Matrix Modified — Calculate Weights First</span>
+            </button>
+          ) : !consistency ? (
+            <button
+              disabled
+              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-slate-400 bg-slate-100 border border-slate-200 rounded-xl cursor-not-allowed dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700"
+            >
+              <span>Calculate Weights Before Applying</span>
+            </button>
+          ) : !consistency.is_consistent ? (
+            <button
+              disabled
+              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-rose-600 bg-rose-100 border border-rose-300 rounded-xl cursor-not-allowed dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900 shadow-sm"
+            >
+              <Lock className="w-4 h-4" />
+              <span>Cannot Apply: Inconsistent Matrix (CR &gt; 0.10)</span>
+            </button>
+          ) : (
+            <button
+              onClick={handleApplyWeights}
+              disabled={Object.keys(calculatedWeights).length === 0}
+              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-md shadow-brand-600/20 disabled:opacity-50"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Apply Consistent Weights to System</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+
+          {appliedNotice && (
+            <p className="text-xs text-center text-emerald-600 font-semibold animate-pulse">
+              ✓ Consistent system weights updated successfully!
+            </p>
+          )}
         </div>
       </div>
 
-      {/* Weights Bar Chart */}
-      <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-white">
-            {viewedProfile ? `Weights Distribution (Profile: ${viewedProfile})` : "Final Weights Distribution (Fuzzy AHP)"}
-          </h3>
-          <span className="text-xs text-slate-500 font-mono">
-            Sum = {Object.values(calculatedWeights).reduce((a, b) => a + b, 0).toFixed(4)}
-          </span>
+      {/* ===================================================================== */}
+      {/* SIDE-BY-SIDE COMPARISON SPACE: EVERY OUTPUT OF AHP vs FUZZY AHP       */}
+      {/* ===================================================================== */}
+      <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Layers className="w-5 h-5 text-brand-600" />
+              <span>
+                {viewedProfile
+                  ? `Weights Distribution (Profile: ${viewedProfile})`
+                  : "Side-by-Side Comparison: Crisp AHP Outputs vs. Fuzzy AHP Outputs"}
+              </span>
+            </h3>
+            <p className="text-xs text-slate-500">
+              Direct comparison of every output from Crisp AHP (eigenvector weights &amp; ranks) and Fuzzy AHP (Buckley
+              geometric mean, TFN spread, defuzzified centroid weights &amp; ranks).
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs font-mono">
+            <span className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+              Crisp Sum = {Object.values(crispWeights).reduce((a, b) => a + b, 0).toFixed(4)}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+              Fuzzy Sum = {Object.values(calculatedWeights).reduce((a, b) => a + b, 0).toFixed(4)}
+            </span>
+          </div>
         </div>
-        <div className="h-72">
+
+        {/* Visual Side-by-Side Bar Chart */}
+        <div className="h-80">
           <ReactECharts
-            option={chartOption}
+            option={sideBySideChartOption}
             notMerge={true}
             lazyUpdate={true}
             style={{ height: "100%", width: "100%" }}
           />
         </div>
-      </div>
 
-      {/* Crisp AHP vs Fuzzy AHP Weights */}
-      {Object.keys(crispWeights).length > 0 && (
-        <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-3">
-          <h3 className="text-base font-bold text-slate-900 dark:text-white border-b border-slate-100 dark:border-slate-800 pb-3">
-            Crisp AHP vs Fuzzy AHP Weights
-          </h3>
-          <p className="text-xs text-slate-500">
-            Judgments become triangular fuzzy numbers: 1 → (1, 1, 1), 2–8 → (k−{tfnDelta}, k, k+{tfnDelta}) limited to 1–9, 9 → (9, 9, 9), with reciprocals (1/u, 1/m, 1/l). Fuzzy weights use Buckley's fuzzy geometric mean; the final weight is their centroid, normalized to sum to 1.
-          </p>
-          {usesExpertJudgments && (
-            <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
-              These weights use the loaded scenario's expert judgments: each expert's judgments are fuzzified, then combined with the geometric mean of their fuzzy numbers. Changing a matrix value or the fuzzy spread switches to fuzzifying the matrix shown above.
+        {/* Comprehensive Side-by-Side Output Table */}
+        {hasBothOutputs && (
+          <div className="space-y-2">
+            <p className="text-xs text-slate-500">
+              <strong>Shift Decomposition:</strong> <em>Method Shift</em> is the difference between the Crisp AHP
+              eigenvector weight and the plain geometric mean (<MathSym>w_m</MathSym>) before fuzziness.{" "}
+              <em>Fuzzy Shift</em> is the change from the geometric mean to the final defuzzified centroid weight caused
+              by judgment uncertainty (<MathSym>Δ = {tfnDelta}</MathSym>).
             </p>
-          )}
-          <p className="text-xs text-slate-500">
-            The total shift has two parts. Method Shift is the change from the eigenvector to the plain geometric mean of the same judgments, before any fuzziness. Fuzzy Shift is the change from the geometric mean to the final weight, which is the effect of the judgment uncertainty.
-          </p>
-          <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
-            <table className="w-full text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-100/80 border-b border-slate-200 dark:bg-slate-800/60 dark:border-slate-700 text-slate-700 dark:text-slate-300">
-                  <th className="p-3 text-left font-bold">Rank</th>
-                  <th className="p-3 text-left font-bold">Criterion</th>
-                  <th className="p-3 text-right font-bold">AHP Weight</th>
-                  <th className="p-3 text-right font-bold">Geometric Mean</th>
-                  <th className="p-3 text-right font-bold">Fuzzy Weight (l, m, u)</th>
-                  <th className="p-3 text-right font-bold">Final Weight</th>
-                  <th className="p-3 text-right font-bold">Method Shift</th>
-                  <th className="p-3 text-right font-bold">Fuzzy Shift</th>
-                  <th className="p-3 text-right font-bold">Total Shift</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
-                {Object.keys(calculatedWeights)
-                  .sort((a, b) => (criteriaRanks[a] ?? 0) - (criteriaRanks[b] ?? 0))
-                  .map((name) => {
-                    const crisp = crispWeights[name] ?? 0;
-                    // The middle fuzzy weight is the plain geometric mean of the judgments
-                    const geometricMean = fuzzyWeights[name]?.[1] ?? crisp;
-                    const shifts = [geometricMean - crisp, calculatedWeights[name] - geometricMean, calculatedWeights[name] - crisp];
-                    return (
-                      <tr key={name}>
-                        <td className="p-3 font-mono">{criteriaRanks[name]}</td>
-                        <td className="p-3 font-semibold">{name}</td>
-                        <td className="p-3 text-right font-mono">{crisp.toFixed(4)}</td>
-                        <td className="p-3 text-right font-mono">{geometricMean.toFixed(4)}</td>
-                        <td className="p-3 text-right font-mono whitespace-nowrap">
-                          ({(fuzzyWeights[name] ?? []).map((x) => x.toFixed(4)).join(", ")})
-                        </td>
-                        <td className="p-3 text-right font-mono">{calculatedWeights[name].toFixed(4)}</td>
-                        {shifts.map((shift, column) => (
-                          <td key={column} className="p-3 text-right font-mono">
-                            {shift >= 0 ? "+" : ""}
-                            {shift.toFixed(4)}
+            <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
+              <table className="w-full text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-200 dark:bg-slate-800 dark:border-slate-700 text-[11px] uppercase tracking-wider">
+                    <th rowSpan={2} className="p-3 text-left font-bold text-slate-700 dark:text-slate-300">
+                      Criterion
+                    </th>
+                    <th
+                      colSpan={3}
+                      className="p-2 text-center font-bold text-blue-800 bg-blue-50/70 border-l border-slate-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-slate-700"
+                    >
+                      Crisp AHP Outputs (Principal Eigenvector)
+                    </th>
+                    <th
+                      colSpan={5}
+                      className="p-2 text-center font-bold text-emerald-800 bg-emerald-50/70 border-l border-slate-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-slate-700"
+                    >
+                      Fuzzy AHP Outputs (Buckley TFN &amp; Centroid)
+                    </th>
+                    <th
+                      colSpan={4}
+                      className="p-2 text-center font-bold text-slate-700 bg-slate-100/90 border-l border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
+                    >
+                      Side-by-Side Shift Diagnostics
+                    </th>
+                  </tr>
+                  <tr className="bg-slate-50 border-b border-slate-200 dark:bg-slate-800/60 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300">
+                    {/* Crisp AHP Columns */}
+                    <th className="p-2.5 text-right font-bold border-l border-slate-200 dark:border-slate-700">
+                      AHP Weight
+                    </th>
+                    <th className="p-2.5 text-right font-bold">AHP %</th>
+                    <th className="p-2.5 text-center font-bold">AHP Rank</th>
+
+                    {/* Fuzzy AHP Columns */}
+                    <th className="p-2.5 text-right font-bold border-l border-slate-200 dark:border-slate-700">
+                      Geom. Mean (m)
+                    </th>
+                    <th className="p-2.5 text-right font-bold">Fuzzy Weight (l, m, u)</th>
+                    <th className="p-2.5 text-right font-bold">TFN Spread (u−l)</th>
+                    <th className="p-2.5 text-right font-bold">Fuzzy Weight</th>
+                    <th className="p-2.5 text-center font-bold">Fuzzy Rank</th>
+
+                    {/* Shifts */}
+                    <th className="p-2.5 text-right font-bold border-l border-slate-200 dark:border-slate-700">
+                      Method Shift
+                    </th>
+                    <th className="p-2.5 text-right font-bold">Fuzzy Shift</th>
+                    <th className="p-2.5 text-right font-bold">Total Δw</th>
+                    <th className="p-2.5 text-center font-bold">Rank Δ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
+                  {Object.keys(calculatedWeights)
+                    .sort((a, b) => (criteriaRanks[a] ?? 0) - (criteriaRanks[b] ?? 0))
+                    .map((name) => {
+                      const crisp = crispWeights[name] ?? 0;
+                      const fuzzyFinal = calculatedWeights[name] ?? 0;
+                      const fTri = fuzzyWeights[name] ?? [crisp, crisp, crisp];
+                      const geometricMean = geometricMeanWeights[name] ?? fTri[1] ?? crisp;
+                      const spread = (fTri[2] ?? 0) - (fTri[0] ?? 0);
+                      const cRank = crispRanks[name] ?? criteriaRanks[name] ?? 1;
+                      const fRank = criteriaRanks[name] ?? 1;
+                      const rankDiff = cRank - fRank;
+                      const methodShift = geometricMean - crisp;
+                      const fuzzyShift = fuzzyFinal - geometricMean;
+                      const totalShift = fuzzyFinal - crisp;
+
+                      return (
+                        <tr key={name} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <td className="p-2.5 font-semibold">{name}</td>
+
+                          {/* Crisp AHP */}
+                          <td className="p-2.5 text-right font-mono font-semibold text-blue-700 dark:text-blue-300 border-l border-slate-100 dark:border-slate-800">
+                            {crisp.toFixed(4)}
                           </td>
-                        ))}
-                      </tr>
-                    );
-                  })}
-              </tbody>
-            </table>
+                          <td className="p-2.5 text-right font-mono text-slate-600 dark:text-slate-400">
+                            {(crisp * 100).toFixed(2)}%
+                          </td>
+                          <td className="p-2.5 text-center font-mono font-bold text-blue-700 dark:text-blue-300">
+                            #{cRank}
+                          </td>
+
+                          {/* Fuzzy AHP */}
+                          <td className="p-2.5 text-right font-mono border-l border-slate-100 dark:border-slate-800">
+                            {geometricMean.toFixed(4)}
+                          </td>
+                          <td className="p-2.5 text-right font-mono whitespace-nowrap text-[11px]">
+                            ({fTri.map((x) => x.toFixed(4)).join(", ")})
+                          </td>
+                          <td className="p-2.5 text-right font-mono text-slate-500">
+                            {spread.toFixed(4)}
+                          </td>
+                          <td className="p-2.5 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                            {fuzzyFinal.toFixed(4)} ({(fuzzyFinal * 100).toFixed(2)}%)
+                          </td>
+                          <td className="p-2.5 text-center font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                            #{fRank}
+                          </td>
+
+                          {/* Shifts */}
+                          <td className="p-2.5 text-right font-mono border-l border-slate-100 dark:border-slate-800">
+                            {methodShift >= 0 ? "+" : ""}
+                            {methodShift.toFixed(4)}
+                          </td>
+                          <td className="p-2.5 text-right font-mono">
+                            {fuzzyShift >= 0 ? "+" : ""}
+                            {fuzzyShift.toFixed(4)}
+                          </td>
+                          <td
+                            className={`p-2.5 text-right font-mono font-bold ${
+                              Math.abs(totalShift) > 0.005
+                                ? "text-amber-700 dark:text-amber-400"
+                                : "text-slate-700 dark:text-slate-300"
+                            }`}
+                          >
+                            {totalShift >= 0 ? "+" : ""}
+                            {totalShift.toFixed(4)}
+                          </td>
+                          <td className="p-2.5 text-center font-mono font-bold">
+                            {rankDiff === 0 ? (
+                              <span className="text-slate-400">0</span>
+                            ) : rankDiff > 0 ? (
+                              <span className="text-emerald-600">+{rankDiff}</span>
+                            ) : (
+                              <span className="text-rose-600">{rankDiff}</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       <ExpertAverageWeights />
     </div>

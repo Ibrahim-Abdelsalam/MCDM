@@ -32,8 +32,8 @@ export const AppContent: React.FC = () => {
           {activeTab === "criteria" && <CriteriaPage />}
           {activeTab === "generator" && <GeneratorPage onNavigateTab={setActiveTab} />}
           {activeTab === "weights" && <WeightsPage />}
-          {activeTab === "ranking" && <RankingPage />}
           {activeTab === "dematel" && <DematelPage />}
+          {activeTab === "ranking" && <RankingPage />}
           {activeTab === "compare" && <ComparePage />}
         </main>
       </div>
