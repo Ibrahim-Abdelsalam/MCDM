@@ -4,9 +4,7 @@ import {
   GitBranch,
   Play,
   RefreshCw,
-  ArrowRight,
   Sliders,
-  CheckCircle2,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { useTheme } from "../context/ThemeContext";
@@ -17,7 +15,7 @@ import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 
 export const DematelPage: React.FC = () => {
-  const { role, criteria, dematelMatrix, setDematelMatrix, setWeights } = useMCDM();
+  const { role, criteria, dematelMatrix, setDematelMatrix } = useMCDM();
   const { theme } = useTheme();
   const axisColor = chartAxisColor(theme);
   const gridColor = chartGridColor(theme);
@@ -26,7 +24,6 @@ export const DematelPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [dematelResult, setDematelResult] = useState<DEMATELResponse | null>(null);
   const [thresholdAlpha, setThresholdAlpha] = useState<number | null>(null);
-  const [appliedNotice, setAppliedNotice] = useState(false);
 
   const n = criteria.length;
   const isSupplier = role === "supplier";
@@ -136,13 +133,6 @@ export const DematelPage: React.FC = () => {
     }
     return res;
   }, [dematelResult, currentThreshold]);
-
-  const handleApplyProminenceWeights = () => {
-    if (!dematelResult) return;
-    setWeights(dematelResult.prominence_weights);
-    setAppliedNotice(true);
-    setTimeout(() => setAppliedNotice(false), 3000);
-  };
 
   const causalColor = (relation: number) => (relation >= 0 ? "#2e7d5e" : isSupplier ? "#0f4662" : "#39466c");
 
@@ -479,30 +469,14 @@ export const DematelPage: React.FC = () => {
 
           {/* Prominence & Relation Summary Table */}
           <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  DEMATEL Structural Analytics & Prominence Weights
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Prominence (<MathSym>D + R</MathSym>) dictates overall criteria importance, while Relation (<MathSym>D − R</MathSym>) reveals net causal impact.
-                </p>
-              </div>
-
-              <button
-                onClick={handleApplyProminenceWeights}
-                className="flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-md shadow-brand-600/20"
-              >
-                <span>Apply Prominence Weights to System</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            {appliedNotice && (
-              <p className="text-xs text-center text-emerald-600 font-semibold animate-pulse">
-                ✓ DEMATEL prominence weights successfully applied to global weight vector!
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                DEMATEL Structural Analytics Summary
+              </h3>
+              <p className="text-xs text-slate-500">
+                Prominence (<MathSym>D + R</MathSym>) dictates overall criteria centrality, while Relation (<MathSym>D − R</MathSym>) reveals net causal impact.
               </p>
-            )}
+            </div>
 
             <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
               <table className="w-full text-left border-collapse text-xs">
@@ -514,7 +488,6 @@ export const DematelPage: React.FC = () => {
                     <th className="p-3 font-mono font-bold text-right text-brand-700 dark:text-brand-300">Prominence (D+R)</th>
                     <th className="p-3 font-mono font-bold text-right text-slate-700 dark:text-slate-300">Relation (D-R)</th>
                     <th className="p-3 font-bold text-center">Causal Classification</th>
-                    <th className="p-3 font-mono font-bold text-right text-emerald-700 dark:text-emerald-400">Prominence Weight</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -537,9 +510,6 @@ export const DematelPage: React.FC = () => {
                           >
                             {s.causal_type}
                           </span>
-                        </td>
-                        <td className="p-3 font-mono font-bold text-right text-emerald-700 dark:text-emerald-400">
-                          {(s.prominence_weight * 100).toFixed(2)}% ({s.prominence_weight.toFixed(4)})
                         </td>
                       </tr>
                     );

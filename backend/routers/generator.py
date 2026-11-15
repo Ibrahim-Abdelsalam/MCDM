@@ -231,14 +231,14 @@ def _extract_filter_options(df: pd.DataFrame) -> dict[str, list[Any]]:
 
 class GenerateWorkbookRequest(BaseModel):
     seed: int = Field(42, ge=0, description="Deterministic random seed")
-    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread parameter written to Config")
+    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=8.0, description="TFN spread parameter written to Config")
     initial_sheet: str = Field("Criteria", description="Initial sheet to include rows for")
     page_size: int = Field(100, ge=10, le=5000, description="Initial page size")
 
 
 class LoadIntoPipelineRequest(BaseModel):
     seed: int = Field(42, ge=0, description="Deterministic random seed")
-    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread parameter")
+    tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=8.0, description="TFN spread parameter")
     entity_type: Literal["supplier", "buyer"] = Field("supplier", description="Target entity pool")
     year: int = Field(2023, ge=2018, le=2023, description="Evaluation year (2018-2023)")
     count: int | None = Field(None, ge=2, le=100, description="Load only the first entities by ID; all of them when omitted")
@@ -249,7 +249,7 @@ class LoadIntoPipelineRequest(BaseModel):
 @router.get("/workbook")
 def get_generated_workbook_overview(
     seed: int = Query(42, ge=0, description="Random seed"),
-    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread delta"),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0, description="TFN spread delta"),
     initial_sheet: str = Query("Criteria", description="Initial sheet to preview"),
     page_size: int = Query(100, ge=10, le=5000, description="Rows per page"),
 ) -> dict[str, Any]:
@@ -338,7 +338,7 @@ def generate_workbook_endpoint(payload: GenerateWorkbookRequest) -> dict[str, An
 def get_sheet_preview(
     sheet_name: str,
     seed: int = Query(42, ge=0),
-    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0),
     page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=10, le=5000),
     search: str = Query("", description="Case-insensitive substring search across all columns"),
@@ -424,7 +424,7 @@ def get_sheet_preview(
 @router.get("/export-xlsx")
 def export_generated_workbook_xlsx(
     seed: int = Query(42, ge=0),
-    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0),
 ) -> Response:
     """Download the complete generated workbook as a byte-identical .xlsx file."""
     sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
@@ -445,7 +445,7 @@ def export_generated_workbook_xlsx(
 def export_sheet_csv(
     sheet_name: str,
     seed: int = Query(42, ge=0),
-    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0),
 ) -> Response:
     """Download a single sheet from the generated workbook as a CSV file."""
     sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)

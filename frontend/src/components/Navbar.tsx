@@ -102,11 +102,6 @@ export const Navbar: React.FC<NavbarProps> = ({ onToggleSidebar }) => {
           <span className="font-bold hidden sm:inline">Reset System</span>
         </button>
 
-        {/* 3rd-Party Clearinghouse Badge */}
-        <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700">
-          <span className="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></span>
-          <span>Independent 3rd-Party Platform</span>
-        </div>
         {/* Backend health status badge */}
         <div className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-full border border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60">
           {backendStatus === "online" ? (

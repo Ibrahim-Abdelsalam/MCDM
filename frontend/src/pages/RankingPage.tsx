@@ -5,6 +5,7 @@ import {
   Play,
   Trophy,
   SlidersHorizontal,
+  Info,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { useTheme } from "../context/ThemeContext";
@@ -37,6 +38,16 @@ export const RankingPage: React.FC = () => {
   const [selectedRadarAlts, setSelectedRadarAlts] = useState<string[]>(
     alternatives.slice(0, 3).map((a) => a.id)
   );
+
+  // Hovered supplier for comprehensive criteria & score inspection popup
+  const [hoveredAltData, setHoveredAltData] = useState<{
+    id: string;
+    rank: number;
+    score: number;
+    intermediates?: Record<string, any>;
+    x: number;
+    y: number;
+  } | null>(null);
 
   // Only the latest run may show its result, since edits can start a new run while one is in progress
   const latestRun = useRef(0);
@@ -214,18 +225,18 @@ export const RankingPage: React.FC = () => {
       )}
 
       {/* Method Selection Bar */}
-      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 flex flex-col items-center justify-center space-y-3">
+        <div className="inline-flex items-center justify-center p-1.5 bg-slate-100/90 dark:bg-slate-800/80 rounded-2xl gap-2 shadow-inner">
           {(["TOPSIS", "FUZZY_TOPSIS", "VIKOR"] as const).map((m) => (
             <button
               key={m}
               onClick={() => setSelectedMethod(m)}
-              className={`px-4 py-2 text-xs font-bold rounded-xl transition-all ${
+              className={`px-5 py-2 text-xs font-bold rounded-xl transition-all shadow-sm ${
                 selectedMethod === m
                   ? isSupplier
-                    ? "bg-[#0f4662] text-white shadow-md shadow-[#0f4662]/25"
-                    : "bg-[#39466c] text-white shadow-md shadow-[#39466c]/25"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                    ? "bg-[#0f4662] text-white shadow-md shadow-[#0f4662]/30 scale-[1.02]"
+                    : "bg-[#39466c] text-white shadow-md shadow-[#39466c]/30 scale-[1.02]"
+                  : "bg-transparent text-slate-600 hover:text-slate-900 hover:bg-white/70 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-700/60"
               }`}
             >
               {m.replace("_", " ")}
@@ -235,7 +246,7 @@ export const RankingPage: React.FC = () => {
 
         {/* Method-Specific Controls */}
         {selectedMethod === "VIKOR" && (
-          <div className="flex flex-wrap items-center gap-4 p-3 bg-slate-50 border border-slate-200 rounded-xl dark:bg-slate-800/40 dark:border-slate-800 text-xs">
+          <div className="flex flex-wrap items-center justify-center gap-4 px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl dark:bg-slate-800/40 dark:border-slate-800 text-xs">
             <span className="font-semibold text-slate-700 dark:text-slate-300">
               Compromise Parameter (<MathSym>v</MathSym>): {vikorV.toFixed(2)}
             </span>
@@ -246,7 +257,7 @@ export const RankingPage: React.FC = () => {
               step="0.05"
               value={vikorV}
               onChange={(e) => setVikorV(parseFloat(e.target.value))}
-              className="w-48 accent-brand-600"
+              className="w-44 accent-brand-600 cursor-pointer"
             />
             <span className="text-[11px] text-slate-500">
               <MathSym>v</MathSym> = 0.5 (Balanced Compromise), <MathSym>v</MathSym> &gt; 0.5 (Group Utility <MathSym>S</MathSym>), <MathSym>v</MathSym> &lt; 0.5 (Individual Regret <MathSym>R</MathSym>)
@@ -270,7 +281,21 @@ export const RankingPage: React.FC = () => {
               return (
                 <div
                   key={r.id}
-                  className={`p-5 rounded-2xl border flex items-center justify-between shadow-sm ${medals.bg}`}
+                  onMouseEnter={(e) =>
+                    setHoveredAltData({
+                      id: r.id,
+                      rank: r.rank,
+                      score: r.score,
+                      intermediates: r.intermediates,
+                      x: e.clientX,
+                      y: e.clientY,
+                    })
+                  }
+                  onMouseMove={(e) => {
+                    setHoveredAltData((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
+                  }}
+                  onMouseLeave={() => setHoveredAltData(null)}
+                  className={`p-5 rounded-2xl border flex items-center justify-between shadow-sm cursor-pointer transition-all duration-200 hover:shadow-lg hover:scale-[1.01] hover:ring-2 hover:ring-brand-500/40 ${medals.bg}`}
                 >
                   <div className="space-y-1">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -304,8 +329,15 @@ export const RankingPage: React.FC = () => {
             {/* Table */}
             <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Ranked Alternatives</h3>
-                <span className="text-xs text-slate-500">{results.length} total</span>
+                <div className="space-y-0.5">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Ranked Alternatives</h3>
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                    <Info className="w-3 h-3 text-brand-500 inline" /> Hover over any row to inspect full scores & metrics
+                  </p>
+                </div>
+                <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  {results.length} total
+                </span>
               </div>
 
               <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-[512px] overflow-y-auto dark:border-slate-800">
@@ -320,7 +352,24 @@ export const RankingPage: React.FC = () => {
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {results.map((r) => (
-                      <tr key={r.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <tr
+                        key={r.id}
+                        onMouseEnter={(e) =>
+                          setHoveredAltData({
+                            id: r.id,
+                            rank: r.rank,
+                            score: r.score,
+                            intermediates: r.intermediates,
+                            x: e.clientX,
+                            y: e.clientY,
+                          })
+                        }
+                        onMouseMove={(e) => {
+                          setHoveredAltData((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null));
+                        }}
+                        onMouseLeave={() => setHoveredAltData(null)}
+                        className="hover:bg-brand-50/50 dark:hover:bg-slate-800/70 cursor-pointer transition-colors"
+                      >
                         <td className="p-3 text-center">
                           <span
                             className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
@@ -343,7 +392,7 @@ export const RankingPage: React.FC = () => {
                         <td className="p-3 text-[11px] text-right font-mono text-slate-500">
                           {r.intermediates
                             ? Object.entries(r.intermediates)
-                                .map(([k, v]) => `${k}:${Number(v).toFixed(3)}`)
+                                .map(([k, v]) => `${k === "d_plus" ? "d⁺" : k === "d_minus" ? "d⁻" : k}: ${Number(v).toFixed(3)}`)
                                 .join(" | ")
                             : "-"}
                         </td>
@@ -419,6 +468,160 @@ export const RankingPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Floating Detailed Hover Card */}
+      {hoveredAltData && (() => {
+        const alt = alternatives.find((a) => a.id === hoveredAltData.id);
+        const isMultiCol = criteria.length > 4;
+        const cardWidth = isMultiCol ? 560 : 380;
+        let posX = hoveredAltData.x + 18;
+        let posY = hoveredAltData.y + 18;
+
+        const rowCount = isMultiCol ? Math.ceil(criteria.length / 2) : criteria.length;
+        const estimatedHeight = 110 + (hoveredAltData.intermediates ? 55 : 0) + rowCount * 32 + 30;
+
+        if (typeof window !== "undefined") {
+          if (posX + cardWidth > window.innerWidth - 16) {
+            posX = Math.max(12, hoveredAltData.x - cardWidth - 18);
+          }
+          if (posY + estimatedHeight > window.innerHeight - 16) {
+            posY = Math.max(12, window.innerHeight - estimatedHeight - 16);
+          }
+        }
+
+        return (
+          <div
+            style={{
+              position: "fixed",
+              left: `${posX}px`,
+              top: `${posY}px`,
+              width: `${cardWidth}px`,
+              zIndex: 9999,
+              pointerEvents: "none",
+            }}
+            className="p-4 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-700 animate-in fade-in duration-150 space-y-3"
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2.5">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-brand-50 text-brand-700 border border-brand-200 dark:bg-brand-950 dark:text-brand-300 dark:border-brand-800">
+                    Rank #{hoveredAltData.rank}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                    {selectedMethod.replace("_", " ")}
+                  </span>
+                </div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white mt-1 break-words">
+                  {hoveredAltData.id}
+                </h4>
+              </div>
+              <div className="text-right">
+                <span className="text-[10px] font-semibold text-slate-400 block uppercase">Final Score</span>
+                <span className="text-sm font-mono font-bold text-brand-600 dark:text-brand-400">
+                  {hoveredAltData.score.toFixed(4)}
+                </span>
+              </div>
+            </div>
+
+            {/* Method Intermediates */}
+            {hoveredAltData.intermediates && Object.keys(hoveredAltData.intermediates).length > 0 && (
+              <div className="p-2 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800 space-y-1">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
+                  Method Intermediates
+                </span>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                  {Object.entries(hoveredAltData.intermediates).map(([k, v]) => (
+                    <div
+                      key={k}
+                      className="flex items-center gap-1.5 px-2 py-0.5 bg-white dark:bg-slate-800 rounded-md border border-slate-100 dark:border-slate-700/60 text-[11px]"
+                    >
+                      <span className="text-slate-500 font-semibold inline-flex items-center">
+                        {k === "d_plus" ? (
+                          <>
+                            <span className="italic">d</span>
+                            <sup>+</sup>:
+                          </>
+                        ) : k === "d_minus" ? (
+                          <>
+                            <span className="italic">d</span>
+                            <sup>−</sup>:
+                          </>
+                        ) : (
+                          `${k}:`
+                        )}
+                      </span>
+                      <span className="text-slate-800 dark:text-slate-200 font-bold">
+                        {typeof v === "number" ? v.toFixed(4) : String(v)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Criteria Scores Grid - All Scores Shown Without Scrolling */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                <span>Criteria Evaluation ({criteria.length} criteria)</span>
+                <span>Raw Score & Weight</span>
+              </div>
+
+              <div className={`grid ${isMultiCol ? "grid-cols-2 gap-1.5" : "grid-cols-1 gap-1"}`}>
+                {criteria.map((c) => {
+                  const rawVal = alt?.scores?.[c.name];
+                  const w = weights[c.name] ?? 0;
+                  const isBenefit = c.type === "benefit";
+
+                  let valStr = "-";
+                  if (rawVal !== undefined && rawVal !== null) {
+                    if (Array.isArray(rawVal)) {
+                      valStr = `[${rawVal.map((x) => Number(x).toFixed(1)).join(", ")}]`;
+                    } else if (typeof rawVal === "number") {
+                      valStr = rawVal.toFixed(2);
+                    } else {
+                      valStr = String(rawVal);
+                    }
+                  }
+
+                  return (
+                    <div
+                      key={c.name}
+                      className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 text-[11px]"
+                    >
+                      <div className="flex items-center gap-1.5 truncate max-w-[145px]" title={c.name}>
+                        <span
+                          className={`inline-block w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+                            isBenefit ? "bg-emerald-500" : "bg-rose-500"
+                          }`}
+                        />
+                        <span className="text-slate-700 dark:text-slate-300 font-medium truncate">
+                          {c.name}
+                        </span>
+                        <span className="text-[9px] text-slate-400 font-mono flex-shrink-0">
+                          {isBenefit ? "↑" : "↓"}
+                        </span>
+                      </div>
+                      <div className="font-mono text-right flex items-center gap-1.5 flex-shrink-0">
+                        <span className="text-slate-900 dark:text-slate-100 font-bold">
+                          {valStr}
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          ({(w * 100).toFixed(0)}%)
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] text-slate-400">
+              <span>Benefit (↑) / Cost (↓)</span>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

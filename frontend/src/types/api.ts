@@ -32,7 +32,11 @@ export interface WeightsResponse {
   criteria: string[];
   weights: Record<string, number>;
   crisp_weights?: Record<string, number>;
+  crisp_ranks?: Record<string, number>;
   criteria_ranks?: Record<string, number>;
+  geometric_mean_weights?: Record<string, number>;
+  fuzzy_geometric_means?: Record<string, number[]>;
+  fuzzy_matrix_used?: number[][][];
   fuzzy_weights?: Record<string, number[]>;
   consistency?: ConsistencyMetrics;
 }

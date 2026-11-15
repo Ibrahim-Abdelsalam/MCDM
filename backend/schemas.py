@@ -104,7 +104,19 @@ class WeightsResponse(BaseModel):
     crisp_weights: dict[str, float] | None = Field(
         None, description="Crisp AHP weights shown next to the final fuzzy weights (FUZZY_AHP from a crisp matrix)"
     )
+    crisp_ranks: dict[str, int] | None = Field(
+        None, description="Criteria ranked by crisp AHP weight"
+    )
     criteria_ranks: dict[str, int] | None = Field(None, description="Criteria ranked by final weight (FUZZY_AHP)")
+    geometric_mean_weights: dict[str, float] | None = Field(
+        None, description="Normalized plain geometric mean weights (middle TFN component)"
+    )
+    fuzzy_geometric_means: dict[str, list[float]] | None = Field(
+        None, description="Buckley's raw fuzzy geometric mean row triples [r_l, r_m, r_u] before normalization"
+    )
+    fuzzy_matrix_used: list[list[list[float]]] | None = Field(
+        None, description="Full n x n TFN pairwise matrix [l, m, u] used by Fuzzy AHP"
+    )
     consistency: ConsistencyMetrics | None = None
 
 
