@@ -51,16 +51,28 @@ const CATEGORY_COLORS: Record<string, string> = {
     "bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
 };
 
+// Used until the first workbook arrives; the API then reports its own limits
+const DEFAULT_SIZE_LIMITS: WorkbookOverview["size_limits"] = {
+  min: 5,
+  max_suppliers: 500,
+  max_buyers: 200,
+  default_suppliers: 100,
+  default_buyers: 25,
+};
+
 interface GeneratorPageProps {
   onNavigateTab?: (tab: NavTab) => void;
 }
 
 export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) => {
-  const { activeSeed, tfnDelta, role, loadGeneratedWorkbookScenario } = useMCDM();
+  const { activeSeed, tfnDelta, role, loadGeneratedWorkbookScenario, generatorSizes, setGeneratorSizes } = useMCDM();
 
   // Generator parameters
   const [seed, setSeed] = useState<number>(activeSeed ?? 42);
   const [delta, setDelta] = useState<number>(tfnDelta ?? 1);
+  // Kept as text so a number can be cleared and retyped; checked when the workbook is generated
+  const [supplierCount, setSupplierCount] = useState<string>(String(generatorSizes.suppliers));
+  const [buyerCount, setBuyerCount] = useState<string>(String(generatorSizes.buyers));
 
   // Workbook overview & sheets state
   const [overview, setOverview] = useState<WorkbookOverview | null>(null);
@@ -104,16 +116,35 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+  const sizeLimits = overview?.size_limits ?? DEFAULT_SIZE_LIMITS;
+
   // Initial workbook fetch
-  const fetchWorkbookOverview = async (targetSeed: number = seed, targetDelta: number = delta) => {
+  const fetchWorkbookOverview = async (
+    targetSeed: number = seed,
+    targetDelta: number = delta,
+    targetSuppliers: string = supplierCount,
+    targetBuyers: string = buyerCount
+  ) => {
+    const suppliers = Number(targetSuppliers);
+    const buyers = Number(targetBuyers);
+    const inRange = (value: number, max: number) => Number.isInteger(value) && value >= sizeLimits.min && value <= max;
+    if (targetSuppliers.trim() === "" || !inRange(suppliers, sizeLimits.max_suppliers)) {
+      setError(`Suppliers must be a whole number from ${sizeLimits.min} to ${sizeLimits.max_suppliers}.`);
+      return;
+    }
+    if (targetBuyers.trim() === "" || !inRange(buyers, sizeLimits.max_buyers)) {
+      setError(`Buyers must be a whole number from ${sizeLimits.min} to ${sizeLimits.max_buyers}.`);
+      return;
+    }
     setLoadingWorkbook(true);
     setError(null);
     try {
-      const res = await api.getGeneratedWorkbook(targetSeed, targetDelta, activeSheet, pageSize);
+      const res = await api.getGeneratedWorkbook(targetSeed, targetDelta, activeSheet, pageSize, suppliers, buyers);
       setOverview(res.overview);
       setSheets(res.sheets);
       setSheetPreview(res.initial_preview);
       setPage(1);
+      setGeneratorSizes({ suppliers: res.overview.supplier_count, buyers: res.overview.buyer_count });
     } catch (err: any) {
       setError(err.message || "Failed to generate workbook preview.");
     } finally {
@@ -135,6 +166,8 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
         const res = await api.getGeneratorSheetPreview(activeSheet, {
           seed: overview.seed,
           tfn_delta: overview.tfn_delta,
+          n_suppliers: overview.supplier_count,
+          n_buyers: overview.buyer_count,
           page,
           page_size: pageSize,
           search: debouncedSearch,
@@ -224,17 +257,32 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
   };
 
   const handleResetBenchmarkSeed = () => {
+    const suppliers = String(sizeLimits.default_suppliers);
+    const buyers = String(sizeLimits.default_buyers);
     setSeed(42);
     setDelta(1);
-    fetchWorkbookOverview(42, 1);
+    setSupplierCount(suppliers);
+    setBuyerCount(buyers);
+    fetchWorkbookOverview(42, 1, suppliers, buyers);
   };
+
+  const handleResetCompanyCounts = () => {
+    const suppliers = String(sizeLimits.default_suppliers);
+    const buyers = String(sizeLimits.default_buyers);
+    setSupplierCount(suppliers);
+    setBuyerCount(buyers);
+    fetchWorkbookOverview(seed, delta, suppliers, buyers);
+  };
+
+  // The most companies of the selected pool that the active workbook can load
+  const poolSize = overview ? (role === "supplier" ? overview.supplier_count : overview.buyer_count) : 0;
 
   const handleLoadScenario = async () => {
     if (!overview) return;
     const loadsAll = loadCount.trim() === "";
     const count = Number(loadCount);
-    if (!loadsAll && (!Number.isInteger(count) || count < 2 || count > 100)) {
-      setError("Max companies must be blank to load all, or a whole number from 2 to 100.");
+    if (!loadsAll && (!Number.isInteger(count) || count < 2 || count > poolSize)) {
+      setError(`Max companies must be blank to load all, or a whole number from 2 to ${poolSize}.`);
       return;
     }
     setLoadingScenario(true);
@@ -244,6 +292,8 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
       const res = await loadGeneratedWorkbookScenario({
         seed: overview.seed,
         tfn_delta: overview.tfn_delta,
+        n_suppliers: overview.supplier_count,
+        n_buyers: overview.buyer_count,
         entity_type: role,
         year: loadYear,
         count: loadsAll ? undefined : count,
@@ -258,19 +308,21 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
     }
   };
 
+  // Downloads always describe the workbook on screen, not numbers typed since it was generated
+  const activeWorkbookQuery = () =>
+    new URLSearchParams({
+      seed: String(overview?.seed ?? seed),
+      tfn_delta: String(overview?.tfn_delta ?? delta),
+      n_suppliers: String(overview?.supplier_count ?? generatorSizes.suppliers),
+      n_buyers: String(overview?.buyer_count ?? generatorSizes.buyers),
+    }).toString();
+
   const handleDownloadXlsx = () => {
-    const activeS = overview?.seed ?? seed;
-    const activeD = overview?.tfn_delta ?? delta;
-    window.open(`/api/generator/export-xlsx?seed=${activeS}&tfn_delta=${activeD}`, "_blank");
+    window.open(`/api/generator/export-xlsx?${activeWorkbookQuery()}`, "_blank");
   };
 
   const handleDownloadSheetCsv = (sheetName: string = activeSheet) => {
-    const activeS = overview?.seed ?? seed;
-    const activeD = overview?.tfn_delta ?? delta;
-    window.open(
-      `/api/generator/export-csv/${encodeURIComponent(sheetName)}?seed=${activeS}&tfn_delta=${activeD}`,
-      "_blank"
-    );
+    window.open(`/api/generator/export-csv/${encodeURIComponent(sheetName)}?${activeWorkbookQuery()}`, "_blank");
   };
 
   const categories = ["ALL", ...Array.from(new Set(sheets.map((s) => s.category)))];
@@ -389,7 +441,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 Workbook Generator Parameters
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                10 independent RNG streams guarantee 100% byte-identical, reproducible workbook output for any given seed
+                10 independent RNG streams guarantee 100% byte-identical, reproducible workbook output for any given seed and company numbers
               </p>
             </div>
           </div>
@@ -441,7 +493,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
               <button
                 type="button"
                 onClick={handleResetBenchmarkSeed}
-                title="Reset to canonical benchmark seed (42)"
+                title={`Reset to the benchmark workbook: seed 42, Δ 1, ${sizeLimits.default_suppliers} suppliers and ${sizeLimits.default_buyers} buyers`}
                 className="flex items-center gap-1 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -475,6 +527,58 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
               />
               <span className="text-xs text-slate-500 dark:text-slate-400 px-2 whitespace-nowrap">
                 Default: 1.0 (k ± Δ)
+              </span>
+            </div>
+          </div>
+
+          {/* Number of Companies Inputs */}
+          <div className="md:col-span-2 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Number of Companies
+              </span>
+              <span className="text-[11px] text-slate-400 font-mono">
+                Active: {overview?.supplier_count ?? generatorSizes.suppliers} SUP / {overview?.buyer_count ?? generatorSizes.buyers} BUY
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <span>Suppliers</span>
+                <input
+                  type="number"
+                  min={sizeLimits.min}
+                  max={sizeLimits.max_suppliers}
+                  step={1}
+                  value={supplierCount}
+                  onChange={(e) => setSupplierCount(e.target.value)}
+                  className="w-24 px-3 py-1.5 text-sm font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <span>Buyers</span>
+                <input
+                  type="number"
+                  min={sizeLimits.min}
+                  max={sizeLimits.max_buyers}
+                  step={1}
+                  value={buyerCount}
+                  onChange={(e) => setBuyerCount(e.target.value)}
+                  className="w-24 px-3 py-1.5 text-sm font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleResetCompanyCounts}
+                title={`Reset to ${sizeLimits.default_suppliers} suppliers and ${sizeLimits.default_buyers} buyers and regenerate`}
+                className="flex items-center gap-1 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>
+                  Default {sizeLimits.default_suppliers} / {sizeLimits.default_buyers}
+                </span>
+              </button>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                Suppliers {sizeLimits.min}–{sizeLimits.max_suppliers}, buyers {sizeLimits.min}–{sizeLimits.max_buyers}. Events and relationships scale with the numbers. Click Generate Workbook to apply.
               </span>
             </div>
           </div>
@@ -588,7 +692,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 <input
                   type="number"
                   min={2}
-                  max={100}
+                  max={poolSize}
                   placeholder="All"
                   value={loadCount}
                   onChange={(e) => setLoadCount(e.target.value)}

@@ -177,13 +177,17 @@ export const api = {
     seed: number = 42,
     tfnDelta: number = 1,
     initialSheet: string = "Criteria",
-    pageSize: number = 100
+    pageSize: number = 100,
+    nSuppliers: number = 100,
+    nBuyers: number = 25
   ): Promise<WorkbookOverviewResponse> => {
     const params = new URLSearchParams({
       seed: String(seed),
       tfn_delta: String(tfnDelta),
       initial_sheet: initialSheet,
       page_size: String(pageSize),
+      n_suppliers: String(nSuppliers),
+      n_buyers: String(nBuyers),
     });
     const res = await fetch(`${API_BASE}/generator/workbook?${params.toString()}`);
     return handleResponse<WorkbookOverviewResponse>(res);
@@ -194,6 +198,8 @@ export const api = {
     paramsObj: {
       seed: number;
       tfn_delta: number;
+      n_suppliers?: number;
+      n_buyers?: number;
       page?: number;
       page_size?: number;
       search?: string;
@@ -209,6 +215,8 @@ export const api = {
     const params = new URLSearchParams({
       seed: String(paramsObj.seed),
       tfn_delta: String(paramsObj.tfn_delta),
+      n_suppliers: String(paramsObj.n_suppliers ?? 100),
+      n_buyers: String(paramsObj.n_buyers ?? 25),
       page: String(paramsObj.page ?? 1),
       page_size: String(paramsObj.page_size ?? 100),
     });

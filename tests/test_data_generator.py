@@ -59,6 +59,76 @@ def test_different_seed_changes_values_but_not_structure(platform_sheets):
     assert sorted(other["Suppliers"]["industry"]) == sorted(platform_sheets["Suppliers"]["industry"])
 
 
+def test_standard_workbook_has_100_suppliers_and_25_buyers(platform_sheets):
+    assert (len(platform_sheets["Suppliers"]), len(platform_sheets["Buyers"])) == (100, 25)
+    assert (len(platform_sheets["Events_Log"]), len(platform_sheets["Relationships"])) == (256, 345)
+    assert list(platform_sheets["Config"]["parameter"]) == ["tfn_delta", "seed"]
+
+
+@pytest.fixture(scope="module")
+def small_sheets():
+    return generate_sheets(seed=42, n_suppliers=30, n_buyers=8)
+
+
+def test_company_numbers_can_be_chosen(small_sheets, platform_sheets):
+    suppliers, buyers = small_sheets["Suppliers"], small_sheets["Buyers"]
+    assert list(suppliers["entity_id"]) == [f"SUP-{i:05d}" for i in range(1, 31)]
+    assert list(buyers["entity_id"]) == [f"BUY-{i:05d}" for i in range(1, 9)]
+    config = small_sheets["Config"].set_index("parameter")["value"]
+    assert (config["n_suppliers"], config["n_buyers"], config["seed"]) == (30, 8, 42)
+
+    for name, companies in (("Supplier_Ratings", suppliers), ("Supplier_Business_Vars", suppliers), ("Buyer_Ratings", buyers), ("Buyer_Business_Vars", buyers)):
+        assert set(small_sheets[name]["entity_id"]) == set(companies["entity_id"]), name
+    everyone = set(suppliers["entity_id"]) | set(buyers["entity_id"])
+    assert set(small_sheets["Qualification"]["entity_id"]) == everyone
+    assert set(small_sheets["Events_Log"]["entity_id"]) <= everyone
+    assert set(small_sheets["Fuzzy_TOPSIS_Ratings"]["entity_id"]) <= everyone
+    relationships = small_sheets["Relationships"]
+    assert set(relationships["supplier_id"]) <= set(suppliers["entity_id"]) and set(relationships["buyer_id"]) == set(buyers["entity_id"])
+    # Fewer companies give fewer events and relationships
+    assert 0 < len(small_sheets["Events_Log"]) < len(platform_sheets["Events_Log"])
+    assert 0 < len(relationships) < len(platform_sheets["Relationships"])
+
+    # The experts and their judgments do not depend on the number of companies
+    for name in ("Experts", "AHP_Pairwise", "AHP_Weights", "AHP_Weights_Avg", "AHP_Consistency", "DEMATEL_Direct"):
+        pd.testing.assert_frame_equal(small_sheets[name], platform_sheets[name], check_exact=True)
+
+
+def test_chosen_company_numbers_pass_every_validator_check(small_sheets, tmp_path):
+    report, _ = validate_data.validate(write_workbook(small_sheets, tmp_path / "small.xlsx"))
+    failed = [row for row in report.rows if not row[1]]
+    assert not failed, failed
+    assert len(report.rows) >= 30
+
+
+def test_same_seed_and_company_numbers_give_identical_data(small_sheets):
+    again = generate_sheets(seed=42, n_suppliers=30, n_buyers=8)
+    for name in SHEET_ORDER:
+        pd.testing.assert_frame_equal(small_sheets[name], again[name], check_exact=True)
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [{"n_suppliers": 4}, {"n_suppliers": 501}, {"n_buyers": 4}, {"n_buyers": 201}, {"n_suppliers": 50.5}, {"n_buyers": True}],
+)
+def test_company_numbers_outside_the_limits_are_refused(sizes):
+    with pytest.raises(ValueError, match="whole number"):
+        generate_sheets(seed=1, **sizes)
+
+
+def test_scaled_counts_keep_the_proportions_and_the_total():
+    counts = {"a": 14, "b": 15, "c": 71}
+    assert data_generator._scaled(counts, 100) == counts
+    assert data_generator._scaled(counts, 10) == {"a": 1, "b": 2, "c": 7}   # 1.4, 1.5 and 7.1: the unit left goes to b
+    for total in range(250):
+        assert sum(data_generator._scaled(counts, total).values()) == total
+
+
+def test_other_company_numbers_get_their_own_file_name():
+    assert data_generator.workbook_filename(42) == "syn_data_seed42.xlsx"
+    assert data_generator.workbook_filename(42, 30, 8) == "syn_data_seed42_30sup_8buy.xlsx"
+
+
 def test_data_reaches_the_cr_limit_and_regenerates_matrices(platform_sheets, monkeypatch):
     """Noise is high enough that some matrices fail CR <= 0.10 on the first draw and get redrawn."""
     consistency = platform_sheets["AHP_Consistency"]

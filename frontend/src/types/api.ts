@@ -182,6 +182,13 @@ export interface WorkbookOverview {
   years: number[];
   supplier_count: number;
   buyer_count: number;
+  size_limits: {
+    min: number;
+    max_suppliers: number;
+    max_buyers: number;
+    default_suppliers: number;
+    default_buyers: number;
+  };
   expert_count: number;
   relationship_count: number;
   event_count: number;
@@ -239,6 +246,8 @@ export interface WorkbookOverviewResponse {
 export interface LoadIntoPipelineRequest {
   seed: number;
   tfn_delta: number;
+  n_suppliers?: number;
+  n_buyers?: number;
   entity_type: EntityRole;
   year: number;
   count?: number;
@@ -249,6 +258,8 @@ export interface LoadIntoPipelineRequest {
 export interface LoadIntoPipelineResponse {
   seed: number;
   tfn_delta: number;
+  n_suppliers: number;
+  n_buyers: number;
   entity_type: EntityRole;
   year: number;
   criteria: CriterionDef[];

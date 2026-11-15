@@ -26,6 +26,10 @@ JUDGMENT_NOISE_RANGE = (0.25, 0.50)
 FACTOR_SCALE = 1.3
 PANEL_SIZE = 3
 DEFAULT_TFN_DELTA = 1
+# The label, event and relationship counts below are written for this many companies and scaled for any other number
+DEFAULT_SUPPLIERS, DEFAULT_BUYERS = 100, 25
+MIN_ENTITIES = 5
+MAX_SUPPLIERS, MAX_BUYERS = 500, 200
 
 SHEET_ORDER = [
     "Criteria", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Qualification", "Events_Log", "Experts",
@@ -800,6 +804,16 @@ def _expand(counts: dict[str, int]) -> list[str]:
     return [name for name, n in counts.items() for _ in range(n)]
 
 
+def _scaled(counts: dict[str, int], total: int) -> dict[str, int]:
+    """The same proportions summing to total: each count is rounded down, then the largest remainders get the units left."""
+    base = sum(counts.values())
+    out = {name: n * total // base for name, n in counts.items()}
+    by_remainder = sorted(counts, key=lambda name: -(counts[name] * total % base))
+    for name in by_remainder[: total - sum(out.values())]:
+        out[name] += 1
+    return out
+
+
 def _shuffled(rng: np.random.Generator, counts: dict[str, int]) -> list[str]:
     items = np.array(_expand(counts), dtype=object)
     rng.shuffle(items)
@@ -833,17 +847,18 @@ def _base_score(entity: str, industry: str, criterion: str, factors: dict[str, f
     return float(np.clip(INDUSTRY_BASE[industry][entity][criterion] + FACTOR_SCALE * contribution, SCORE_MIN, SCORE_MAX))
 
 
-def _generate_entities(seed: int, entity: str) -> tuple[pd.DataFrame, dict[str, dict]]:
+def _generate_entities(seed: int, entity: str, n: int) -> tuple[pd.DataFrame, dict[str, dict]]:
     rng = _rng(seed, "entities")
     if entity == "buyer":   # a separate position in the stream, so suppliers and buyers do not share draws
         rng = rng.spawn(1)[0]
     counts = ENTITY_COUNTS[entity]
-    prefix, n = ("SUP", 100) if entity == "supplier" else ("BUY", 25)
-    columns = {name: _shuffled(rng, counts[name]) for name in ("industry", "country", "company_size", "strategic_segment", "risk_segment")}
+    prefix = "SUP" if entity == "supplier" else "BUY"
+    columns = {name: _shuffled(rng, _scaled(counts[name], n)) for name in ("industry", "country", "company_size", "strategic_segment", "risk_segment")}
     deactivated: dict[int, int] = {}
-    if entity == "supplier":
-        for position, year in zip(rng.choice(n, size=3, replace=False), (2020, 2021, 2022)):
-            deactivated[int(position)] = year
+    if entity == "supplier":   # 3 of every 100 suppliers stop operating, in 2020, 2021 and 2022 in turn
+        stopped = round(3 * n / DEFAULT_SUPPLIERS)
+        for i, position in enumerate(rng.choice(n, size=stopped, replace=False)):
+            deactivated[int(position)] = (2020, 2021, 2022)[i % 3]
 
     rows, hidden = [], {}
     for i in range(n):
@@ -878,10 +893,11 @@ def _company_years(entities: pd.DataFrame) -> list[tuple[str, int]]:
 def _generate_events(seed: int, suppliers: pd.DataFrame, buyers: pd.DataFrame) -> pd.DataFrame:
     rng = _rng(seed, "events")
     rows = []
-    for entity, frame in (("supplier", suppliers), ("buyer", buyers)):
+    for entity, frame, standard in (("supplier", suppliers, DEFAULT_SUPPLIERS), ("buyer", buyers, DEFAULT_BUYERS)):
         pool = _company_years(frame)
+        counts = _scaled(EVENT_COUNTS[entity], round(sum(EVENT_COUNTS[entity].values()) * len(frame) / standard))
         for event_type, targets in EVENT_CRITERIA[entity].items():
-            for _ in range(EVENT_COUNTS[entity][event_type]):
+            for _ in range(counts[event_type]):
                 entity_id, year = pool[int(rng.integers(len(pool)))]
                 criterion = targets[int(rng.integers(len(targets)))]
                 low, high = SHOCK_RANGE[criterion]
@@ -1172,12 +1188,16 @@ def _buyer_business_vars(rng: np.random.Generator, buyers: pd.DataFrame, ratings
 
 
 def _generate_relationships(rng: np.random.Generator, suppliers: pd.DataFrame, buyers: pd.DataFrame, s_ratings: pd.DataFrame, b_ratings: pd.DataFrame, hidden: dict[str, dict]) -> pd.DataFrame:
-    total = sum(RELATIONSHIP_COUNTS["relationship_quality"].values())
-    per_buyer = [int(rng.integers(RELATIONSHIPS_PER_BUYER[s][0], RELATIONSHIPS_PER_BUYER[s][1] + 1)) for s in buyers.company_size]
+    # A buyer cannot have more relationships than there are suppliers
+    bounds = [tuple(min(v, len(suppliers)) for v in RELATIONSHIPS_PER_BUYER[s]) for s in buyers.company_size]
+    total = round(sum(RELATIONSHIP_COUNTS["relationship_quality"].values()) * len(buyers) / DEFAULT_BUYERS)
+    total = int(np.clip(total, sum(low for low, _ in bounds), sum(high for _, high in bounds)))
+    scaled = {name: _scaled(counts, total) for name, counts in RELATIONSHIP_COUNTS.items()}
+    per_buyer = [int(rng.integers(low, high + 1)) for low, high in bounds]
     while sum(per_buyer) != total:
         step = 1 if sum(per_buyer) < total else -1
         i = int(rng.integers(len(per_buyer)))
-        low, high = RELATIONSHIPS_PER_BUYER[buyers.company_size.iloc[i]]
+        low, high = bounds[i]
         if low <= per_buyer[i] + step <= high:
             per_buyer[i] += step
 
@@ -1198,9 +1218,11 @@ def _generate_relationships(rng: np.random.Generator, suppliers: pd.DataFrame, b
     scores = np.array([strength(b) + strength(s) + rng.normal(0, 0.6) for b, s in pairs])
     is_inactive = np.array([supplier_meta.at[s, "active_status"] == "Inactive" for _, s in pairs])
     quality = np.empty(total, dtype=object)
-    counts = RELATIONSHIP_COUNTS["relationship_quality"]
-    if int(is_inactive.sum()) > counts["Failed"] + counts["Terminated"]:
-        raise RuntimeError("More relationships with inactive suppliers than terminated relationships")
+    counts = scaled["relationship_quality"]
+    # Every relationship with an inactive supplier has ended, so if they outnumber the ended ones, the largest other class gives up the difference
+    for _ in range(int(is_inactive.sum()) - counts["Failed"] - counts["Terminated"]):
+        counts[max(("Weak", "Acceptable", "Excellent"), key=lambda name: counts[name])] -= 1
+        counts["Terminated"] += 1
     forced = np.where(is_inactive)[0]
     quality[forced[: counts["Terminated"]]] = "Terminated"
     quality[forced[counts["Terminated"]:]] = "Failed"
@@ -1214,7 +1236,7 @@ def _generate_relationships(rng: np.random.Generator, suppliers: pd.DataFrame, b
             quality[i] = name
         position += left[name]
 
-    start_years = _shuffled(rng, RELATIONSHIP_COUNTS["start_year"])
+    start_years = _shuffled(rng, scaled["start_year"])
     start_years = [int(y) for y in start_years]
     for i, (_, s) in enumerate(pairs):
         if start_years[i] > last_year[s]:   # a relationship cannot start after its supplier stopped operating
@@ -1223,8 +1245,10 @@ def _generate_relationships(rng: np.random.Generator, suppliers: pd.DataFrame, b
                 if start_years[j] <= last_year[s] and start_years[i] <= last_year[pairs[j][1]]:
                     start_years[i], start_years[j] = start_years[j], start_years[i]
                     break
+            else:   # no other relationship can swap years with it
+                start_years[i] = last_year[s]
 
-    contract_types, frequencies, terms = (_shuffled(rng, RELATIONSHIP_COUNTS[k]) for k in ("contract_type", "order_frequency", "payment_terms"))
+    contract_types, frequencies, terms = (_shuffled(rng, scaled[k]) for k in ("contract_type", "order_frequency", "payment_terms"))
     s_raw = {(r.entity_id, int(r.year), r.criterion): r.raw_value for r in s_ratings[s_ratings.criterion.isin(["Delivery Performance", "Quality Performance"])].itertuples(index=False)}
     b_raw = {(r.entity_id, int(r.year)): r.raw_value for r in b_ratings[b_ratings.criterion == "Payment Performance"].itertuples(index=False)}
     buyer_size = buyers.set_index("entity_id").company_size
@@ -1271,22 +1295,38 @@ def _generate_relationships(rng: np.random.Generator, suppliers: pd.DataFrame, b
 
     risk = frame.relationship_quality.map({"Excellent": "Low", "Weak": "Medium", "Failed": "High"})
     acceptable = frame[frame.relationship_quality == "Acceptable"].sort_values("relationship_satisfaction", ascending=False, kind="stable").index
-    risk.loc[acceptable[:ACCEPTABLE_LOW_RISK]] = "Low"
-    risk.loc[acceptable[ACCEPTABLE_LOW_RISK:]] = "Medium"
+    low_risk = round(ACCEPTABLE_LOW_RISK * len(acceptable) / RELATIONSHIP_COUNTS["relationship_quality"]["Acceptable"])
+    risk.loc[acceptable[:low_risk]] = "Low"
+    risk.loc[acceptable[low_risk:]] = "Medium"
     terminated = frame[frame.relationship_quality == "Terminated"].index
-    risk.loc[terminated] = _shuffled(rng, TERMINATED_RISK_COUNTS)
+    risk.loc[terminated] = _shuffled(rng, _scaled(TERMINATED_RISK_COUNTS, len(terminated)))
     frame["relationship_risk"] = risk.to_numpy()
     return frame
 
 
-def generate_sheets(seed: int = 42, tfn_delta: float = DEFAULT_TFN_DELTA) -> dict[str, pd.DataFrame]:
-    """Generate every sheet of the workbook as a DataFrame."""
-    config = pd.DataFrame([
+def generate_sheets(
+    seed: int = 42,
+    tfn_delta: float = DEFAULT_TFN_DELTA,
+    n_suppliers: int = DEFAULT_SUPPLIERS,
+    n_buyers: int = DEFAULT_BUYERS,
+) -> dict[str, pd.DataFrame]:
+    """Generate every sheet of the workbook as a DataFrame, for the given number of suppliers and buyers."""
+    for name, n, limit in (("n_suppliers", n_suppliers, MAX_SUPPLIERS), ("n_buyers", n_buyers, MAX_BUYERS)):
+        if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or not MIN_ENTITIES <= n <= limit:
+            raise ValueError(f"{name} must be a whole number from {MIN_ENTITIES} to {limit} (got {n!r}).")
+    n_suppliers, n_buyers = int(n_suppliers), int(n_buyers)
+    config_rows = [
         {"parameter": "tfn_delta", "value": tfn_delta, "description": "Spread of the TFNs in AHP_Pairwise_Fuzzy for judgments 2-8: k -> (k - tfn_delta, k, k + tfn_delta), limited to 1-9. 1 stays (1,1,1) and 9 stays (9,9,9), as in Methods.tex. Change it for sensitivity analysis."},
         {"parameter": "seed", "value": int(seed), "description": "Random seed this workbook was generated from. The same seed gives an identical file."},
-    ])
-    suppliers, supplier_hidden = _generate_entities(seed, "supplier")
-    buyers, buyer_hidden = _generate_entities(seed, "buyer")
+    ]
+    if (n_suppliers, n_buyers) != (DEFAULT_SUPPLIERS, DEFAULT_BUYERS):   # the standard workbook keeps its two rows
+        config_rows += [
+            {"parameter": "n_suppliers", "value": n_suppliers, "description": f"Number of suppliers generated (standard: {DEFAULT_SUPPLIERS}). The same seed and company numbers give an identical file."},
+            {"parameter": "n_buyers", "value": n_buyers, "description": f"Number of buyers generated (standard: {DEFAULT_BUYERS}). Label, event and relationship counts keep the standard proportions."},
+        ]
+    config = pd.DataFrame(config_rows)
+    suppliers, supplier_hidden = _generate_entities(seed, "supplier", n_suppliers)
+    buyers, buyer_hidden = _generate_entities(seed, "buyer", n_buyers)
     hidden = {**supplier_hidden, **buyer_hidden}
     events = _generate_events(seed, suppliers, buyers)
     supplier_ratings = _generate_ratings(seed, "supplier", suppliers, hidden, events)
@@ -1412,9 +1452,22 @@ def _store_formula_values_and_fix_metadata(path: Path, fuzzy: pd.DataFrame) -> N
     temporary.replace(path)
 
 
-def generate_workbook(path: str | Path, seed: int = 42, tfn_delta: float = DEFAULT_TFN_DELTA) -> Path:
+def workbook_filename(seed: int, n_suppliers: int = DEFAULT_SUPPLIERS, n_buyers: int = DEFAULT_BUYERS) -> str:
+    """File name for a workbook; other company numbers get their own name, so they never replace the standard file."""
+    if (n_suppliers, n_buyers) == (DEFAULT_SUPPLIERS, DEFAULT_BUYERS):
+        return f"syn_data_seed{seed}.xlsx"
+    return f"syn_data_seed{seed}_{n_suppliers}sup_{n_buyers}buy.xlsx"
+
+
+def generate_workbook(
+    path: str | Path,
+    seed: int = 42,
+    tfn_delta: float = DEFAULT_TFN_DELTA,
+    n_suppliers: int = DEFAULT_SUPPLIERS,
+    n_buyers: int = DEFAULT_BUYERS,
+) -> Path:
     """Generate the full workbook for a seed and write it to path."""
-    return write_workbook(generate_sheets(seed, tfn_delta), path)
+    return write_workbook(generate_sheets(seed, tfn_delta, n_suppliers, n_buyers), path)
 
 
 def expert_weight_scenarios(seed: int, entity_type: str) -> list[dict]:

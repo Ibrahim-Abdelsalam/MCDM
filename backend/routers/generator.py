@@ -22,18 +22,24 @@ from app.core.ahp import AHPSolver
 from app.core.company_manager import CompanyManager
 from app.core.data_generator import (
     AHP_ORDER,
+    DEFAULT_BUYERS,
+    DEFAULT_SUPPLIERS,
     DEFAULT_TFN_DELTA,
+    MAX_BUYERS,
+    MAX_SUPPLIERS,
+    MIN_ENTITIES,
     SHEET_ORDER,
     YEARS,
     generate_sheets,
+    workbook_filename,
     write_workbook,
 )
 from app.core.fuzzy_ahp import FuzzyAHPSolver, _tfn_matrices, aggregate_expert_tfns
 
 router = APIRouter(prefix="/api/generator", tags=["Generator"])
 
-# In-memory cache of generated workbooks keyed by (seed, tfn_delta)
-_WORKBOOK_CACHE: dict[tuple[int, float], dict[str, pd.DataFrame]] = {}
+# In-memory cache of generated workbooks keyed by (seed, tfn_delta, n_suppliers, n_buyers)
+_WORKBOOK_CACHE: dict[tuple[int, float, int, int], dict[str, pd.DataFrame]] = {}
 _MAX_CACHE_SIZE = 6
 
 SHEET_METADATA: dict[str, dict[str, str]] = {
@@ -43,19 +49,19 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Suppliers": {
         "category": "Entities & Criteria",
-        "description": "Master directory of 100 industrial supplier entities with industry, country, size, strategic & risk segments, and lifecycle status.",
+        "description": "Master directory of {suppliers} industrial supplier entities with industry, country, size, strategic & risk segments, and lifecycle status.",
     },
     "Buyers": {
         "category": "Entities & Criteria",
-        "description": "Master directory of 25 enterprise buyer entities with industry, country, size, strategic & risk segments, and lifecycle status.",
+        "description": "Master directory of {buyers} enterprise buyer entities with industry, country, size, strategic & risk segments, and lifecycle status.",
     },
     "Supplier_Ratings": {
         "category": "Ratings & Qualification",
-        "description": "Multi-year (2018–2023) raw criterion scores (1.0–10.0) and qualification gate evaluations across all 100 suppliers.",
+        "description": "Multi-year (2018–2023) raw criterion scores (1.0–10.0) and qualification gate evaluations across all {suppliers} suppliers.",
     },
     "Buyer_Ratings": {
         "category": "Ratings & Qualification",
-        "description": "Multi-year (2018–2023) raw criterion scores (1.0–10.0) and qualification gate evaluations across all 25 buyers.",
+        "description": "Multi-year (2018–2023) raw criterion scores (1.0–10.0) and qualification gate evaluations across all {buyers} buyers.",
     },
     "Qualification": {
         "category": "Ratings & Qualification",
@@ -99,11 +105,11 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Relationships": {
         "category": "Business & Relationships",
-        "description": "345 buyer–supplier relationship contracts with lead times, delivery/quality performance, disputes, collaboration, and risk.",
+        "description": "{relationships} buyer–supplier relationship contracts with lead times, delivery/quality performance, disputes, collaboration, and risk.",
     },
     "Config": {
         "category": "Configuration",
-        "description": "Reproducibility configuration parameters (tfn_delta and seed) embedded in the workbook.",
+        "description": "Reproducibility configuration parameters (tfn_delta and seed, plus the company numbers when they are not the standard 100 and 25) embedded in the workbook.",
     },
     "DEMATEL_Direct": {
         "category": "DEMATEL & Fuzzy TOPSIS",
@@ -142,16 +148,30 @@ FILTERABLE_CANDIDATES = (
 )
 
 
-def _get_cached_sheets(seed: int = 42, tfn_delta: float = DEFAULT_TFN_DELTA) -> dict[str, pd.DataFrame]:
-    """Return cached generated sheets for (seed, tfn_delta), generating if needed."""
+def _get_cached_sheets(
+    seed: int = 42,
+    tfn_delta: float = DEFAULT_TFN_DELTA,
+    n_suppliers: int = DEFAULT_SUPPLIERS,
+    n_buyers: int = DEFAULT_BUYERS,
+) -> dict[str, pd.DataFrame]:
+    """Return cached generated sheets for (seed, tfn_delta, n_suppliers, n_buyers), generating if needed."""
     norm_delta = int(tfn_delta) if float(tfn_delta).is_integer() else float(tfn_delta)
-    key = (int(seed), float(norm_delta))
+    key = (int(seed), float(norm_delta), int(n_suppliers), int(n_buyers))
     if key not in _WORKBOOK_CACHE:
         if len(_WORKBOOK_CACHE) >= _MAX_CACHE_SIZE:
             oldest_key = next(iter(_WORKBOOK_CACHE))
             del _WORKBOOK_CACHE[oldest_key]
-        _WORKBOOK_CACHE[key] = generate_sheets(seed=int(seed), tfn_delta=norm_delta)
+        _WORKBOOK_CACHE[key] = generate_sheets(
+            seed=int(seed), tfn_delta=norm_delta, n_suppliers=int(n_suppliers), n_buyers=int(n_buyers)
+        )
     return _WORKBOOK_CACHE[key]
+
+
+def _sheet_meta(sheet_name: str, sheets: dict[str, pd.DataFrame]) -> dict[str, str]:
+    """Category and description of a sheet, with the company and relationship numbers of this workbook."""
+    meta = SHEET_METADATA.get(sheet_name, {"category": "Data", "description": sheet_name})
+    numbers = {"suppliers": len(sheets["Suppliers"]), "buyers": len(sheets["Buyers"]), "relationships": len(sheets["Relationships"])}
+    return {"category": meta["category"], "description": meta["description"].format(**numbers)}
 
 
 def _clean_val(val: Any) -> Any:
@@ -232,6 +252,8 @@ def _extract_filter_options(df: pd.DataFrame) -> dict[str, list[Any]]:
 class GenerateWorkbookRequest(BaseModel):
     seed: int = Field(42, ge=0, description="Deterministic random seed")
     tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread parameter written to Config")
+    n_suppliers: int = Field(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers to generate")
+    n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers to generate")
     initial_sheet: str = Field("Criteria", description="Initial sheet to include rows for")
     page_size: int = Field(100, ge=10, le=5000, description="Initial page size")
 
@@ -239,9 +261,11 @@ class GenerateWorkbookRequest(BaseModel):
 class LoadIntoPipelineRequest(BaseModel):
     seed: int = Field(42, ge=0, description="Deterministic random seed")
     tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread parameter")
+    n_suppliers: int = Field(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers in the workbook")
+    n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers in the workbook")
     entity_type: Literal["supplier", "buyer"] = Field("supplier", description="Target entity pool")
     year: int = Field(2023, ge=2018, le=2023, description="Evaluation year (2018-2023)")
-    count: int | None = Field(None, ge=2, le=100, description="Load only the first entities by ID; all of them when omitted")
+    count: int | None = Field(None, ge=2, le=MAX_SUPPLIERS, description="Load only the first entities by ID; all of them when omitted")
     qualified_only: bool = Field(True, description="Filter out entities that failed a mandatory qualification gate in the selected year")
     persist_companies: bool = Field(False, description="Persist loaded entities to the disk repository")
 
@@ -252,9 +276,11 @@ def get_generated_workbook_overview(
     tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0, description="TFN spread delta"),
     initial_sheet: str = Query("Criteria", description="Initial sheet to preview"),
     page_size: int = Query(100, ge=10, le=5000, description="Rows per page"),
+    n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
+    n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
 ) -> dict[str, Any]:
     """Generate (or fetch from cache) the full workbook and return metadata + initial sheet preview."""
-    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers)
 
     sheet_summaries: list[dict[str, Any]] = []
     total_rows = 0
@@ -262,7 +288,7 @@ def get_generated_workbook_overview(
         df = sheets[name]
         rows_cnt = len(df)
         total_rows += rows_cnt
-        meta = SHEET_METADATA.get(name, {"category": "Data", "description": name})
+        meta = _sheet_meta(name, sheets)
         sheet_summaries.append(
             {
                 "name": name,
@@ -288,6 +314,13 @@ def get_generated_workbook_overview(
         "years": YEARS,
         "supplier_count": len(sheets["Suppliers"]),
         "buyer_count": len(sheets["Buyers"]),
+        "size_limits": {
+            "min": MIN_ENTITIES,
+            "max_suppliers": MAX_SUPPLIERS,
+            "max_buyers": MAX_BUYERS,
+            "default_suppliers": DEFAULT_SUPPLIERS,
+            "default_buyers": DEFAULT_BUYERS,
+        },
         "expert_count": len(sheets["Experts"]),
         "relationship_count": len(sheets["Relationships"]),
         "event_count": len(sheets["Events_Log"]),
@@ -304,6 +337,8 @@ def get_generated_workbook_overview(
         sheet_name=target_sheet,
         seed=seed,
         tfn_delta=tfn_delta,
+        n_suppliers=n_suppliers,
+        n_buyers=n_buyers,
         page=1,
         page_size=page_size,
         search="",
@@ -331,6 +366,8 @@ def generate_workbook_endpoint(payload: GenerateWorkbookRequest) -> dict[str, An
         tfn_delta=payload.tfn_delta,
         initial_sheet=payload.initial_sheet,
         page_size=payload.page_size,
+        n_suppliers=payload.n_suppliers,
+        n_buyers=payload.n_buyers,
     )
 
 
@@ -339,6 +376,8 @@ def get_sheet_preview(
     sheet_name: str,
     seed: int = Query(42, ge=0),
     tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
+    n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
     page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=10, le=5000),
     search: str = Query("", description="Case-insensitive substring search across all columns"),
@@ -351,7 +390,7 @@ def get_sheet_preview(
     criterion: str | None = Query(None, description="Optional filter on criterion or criterion_i column"),
 ) -> dict[str, Any]:
     """Return paginated, filtered, and sorted rows + column statistics for any sheet."""
-    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers)
     if sheet_name not in sheets:
         raise HTTPException(
             status_code=404,
@@ -401,7 +440,7 @@ def get_sheet_preview(
     end_idx = start_idx + page_size
     page_df = df.iloc[start_idx:end_idx]
 
-    meta = SHEET_METADATA.get(sheet_name, {"category": "Data", "description": sheet_name})
+    meta = _sheet_meta(sheet_name, sheets)
 
     return {
         "sheet_name": sheet_name,
@@ -425,15 +464,17 @@ def get_sheet_preview(
 def export_generated_workbook_xlsx(
     seed: int = Query(42, ge=0),
     tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
+    n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
 ) -> Response:
     """Download the complete generated workbook as a byte-identical .xlsx file."""
-    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers)
+    filename = workbook_filename(seed, n_suppliers, n_buyers)
     with tempfile.TemporaryDirectory() as tmp_dir:
-        out_path = Path(tmp_dir) / f"syn_data_seed{seed}.xlsx"
+        out_path = Path(tmp_dir) / filename
         write_workbook(sheets, out_path)
         content = out_path.read_bytes()
 
-    filename = f"syn_data_seed{seed}.xlsx"
     return Response(
         content=content,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -446,15 +487,17 @@ def export_sheet_csv(
     sheet_name: str,
     seed: int = Query(42, ge=0),
     tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=4.0),
+    n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
+    n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
 ) -> Response:
     """Download a single sheet from the generated workbook as a CSV file."""
-    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta)
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers)
     if sheet_name not in sheets:
         raise HTTPException(status_code=404, detail=f"Sheet '{sheet_name}' not found.")
 
     buf = io.StringIO()
     sheets[sheet_name].to_csv(buf, index=False)
-    filename = f"{sheet_name}_seed{seed}.csv"
+    filename = f"{sheet_name}_{workbook_filename(seed, n_suppliers, n_buyers)[len('syn_data_'):-len('.xlsx')]}.csv"
     return Response(
         content=buf.getvalue().encode("utf-8"),
         media_type="text/csv; charset=utf-8",
@@ -474,7 +517,9 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
     - Principal eigenvector AHP weights & Fuzzy AHP weights
     - Group DEMATEL direct-influence matrix (arithmetic mean of experts in DEMATEL_Direct)
     """
-    sheets = _get_cached_sheets(seed=payload.seed, tfn_delta=payload.tfn_delta)
+    sheets = _get_cached_sheets(
+        seed=payload.seed, tfn_delta=payload.tfn_delta, n_suppliers=payload.n_suppliers, n_buyers=payload.n_buyers
+    )
     entity = payload.entity_type
     year = payload.year
     crits_order = AHP_ORDER[entity]
@@ -572,6 +617,8 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
     return {
         "seed": payload.seed,
         "tfn_delta": payload.tfn_delta,
+        "n_suppliers": payload.n_suppliers,
+        "n_buyers": payload.n_buyers,
         "entity_type": entity,
         "year": year,
         "criteria": criteria_defs,

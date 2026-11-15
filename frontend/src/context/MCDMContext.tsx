@@ -12,6 +12,11 @@ import { api } from "../lib/api";
 
 export type DataSource = "demo" | "generated" | "custom";
 
+export interface GeneratorSizes {
+  suppliers: number;
+  buyers: number;
+}
+
 interface MCDMContextType {
   role: EntityRole;
   dataSource: DataSource;
@@ -50,6 +55,9 @@ interface MCDMContextType {
 
   activeSeed: number | null;
   setActiveSeed: React.Dispatch<React.SetStateAction<number | null>>;
+  // Company numbers of the last generated workbook, kept so the Data Generation page reopens on the same one
+  generatorSizes: GeneratorSizes;
+  setGeneratorSizes: React.Dispatch<React.SetStateAction<GeneratorSizes>>;
   savedCompanies: CompanyRecord[];
   refreshCompanies: (entityRole?: EntityRole) => Promise<void>;
   saveCurrentCompany: (companyName: string, scores: Record<string, number>) => Promise<void>;
@@ -85,6 +93,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [savedCompanies, setSavedCompanies] = useState<CompanyRecord[]>([]);
   const [savedSchemes, setSavedSchemes] = useState<WeightSchemeRecord[]>([]);
   const [activeSeed, setActiveSeed] = useState<number | null>(42);
+  const [generatorSizes, setGeneratorSizes] = useState<GeneratorSizes>({ suppliers: 100, buyers: 25 });
   const [dataSource, setDataSource] = useState<DataSource>("demo");
 
   // Any hand-made change means the table is no longer the demo or generated data it started as
@@ -556,6 +565,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setDematelMatrix,
         activeSeed,
         setActiveSeed,
+        generatorSizes,
+        setGeneratorSizes,
         savedCompanies,
         refreshCompanies,
         saveCurrentCompany,

@@ -540,8 +540,51 @@ def test_api_generator_load_leaves_out_companies_that_failed_a_gate(entity):
     assert [a["id"] for a in limited["alternatives"]] == sorted(passed)[:5]
     assert limited["summary"]["total_qualified_in_year"] == len(passed)
     assert limited["weights"] == loaded["weights"]
-    for count in (1, 101):
+    for count in (1, 501):
         assert client.post("/api/generator/load-into-pipeline", json={**scenario, "count": count}).status_code == 422
+
+
+def test_api_generator_takes_the_number_of_suppliers_and_buyers():
+    sizes = {"seed": 42, "tfn_delta": 1, "n_suppliers": 30, "n_buyers": 8}
+    workbook = client.get("/api/generator/workbook", params=sizes).json()
+    overview = workbook["overview"]
+    assert (overview["supplier_count"], overview["buyer_count"]) == (30, 8)
+    assert overview["size_limits"] == {"min": 5, "max_suppliers": 500, "max_buyers": 200, "default_suppliers": 100, "default_buyers": 25}
+    sheets = {s["name"]: s for s in workbook["sheets"]}
+    assert (sheets["Suppliers"]["row_count"], sheets["Buyers"]["row_count"], sheets["Config"]["row_count"]) == (30, 8, 4)
+    assert "30 industrial supplier" in sheets["Suppliers"]["description"]
+    assert "8 enterprise buyer" in sheets["Buyers"]["description"]
+    assert f"{overview['relationship_count']} buyer" in sheets["Relationships"]["description"]
+
+    buyers = client.get("/api/generator/sheet/Buyers", params={**sizes, "page_size": 100}).json()
+    assert [r["entity_id"] for r in buyers["rows"]] == [f"BUY-{i:05d}" for i in range(1, 9)]
+
+    loaded = client.post("/api/generator/load-into-pipeline", json={**sizes, "entity_type": "buyer", "year": 2023}).json()
+    assert (loaded["n_suppliers"], loaded["n_buyers"]) == (30, 8)
+    loaded_ids = {a["id"] for a in loaded["alternatives"]}
+    excluded = set(loaded["summary"]["excluded_unqualified_ids"])
+    assert loaded_ids and loaded_ids | excluded == {r["entity_id"] for r in buyers["rows"]} and not loaded_ids & excluded
+
+    sheet_file = client.get("/api/generator/export-csv/Suppliers", params=sizes)
+    assert 'filename="Suppliers_seed42_30sup_8buy.csv"' in sheet_file.headers["content-disposition"]
+    assert len(sheet_file.text.strip().splitlines()) == 31
+    workbook_file = client.get("/api/generator/export-xlsx", params=sizes)
+    assert 'filename="syn_data_seed42_30sup_8buy.xlsx"' in workbook_file.headers["content-disposition"]
+
+    # Leaving the numbers out still gives the standard workbook, under its usual file names
+    standard = client.get("/api/generator/workbook", params={"seed": 42}).json()["overview"]
+    assert (standard["supplier_count"], standard["buyer_count"]) == (100, 25)
+    standard_file = client.get("/api/generator/export-csv/Suppliers", params={"seed": 42})
+    assert 'filename="Suppliers_seed42.csv"' in standard_file.headers["content-disposition"]
+
+
+@pytest.mark.parametrize("sizes", [{"n_suppliers": 4}, {"n_suppliers": 501}, {"n_buyers": 4}, {"n_buyers": 201}, {"n_suppliers": 12.5}])
+def test_api_generator_refuses_company_numbers_outside_the_limits(sizes):
+    assert client.get("/api/generator/workbook", params=sizes).status_code == 422
+    assert client.get("/api/generator/sheet/Suppliers", params=sizes).status_code == 422
+    assert client.get("/api/generator/export-xlsx", params=sizes).status_code == 422
+    scenario = {"seed": 42, "tfn_delta": 1, "entity_type": "supplier", "year": 2023, **sizes}
+    assert client.post("/api/generator/load-into-pipeline", json=scenario).status_code == 422
 
 
 @pytest.mark.parametrize("entity", ["supplier", "buyer"])

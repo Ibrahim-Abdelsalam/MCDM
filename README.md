@@ -250,14 +250,21 @@ pipeline = engine.run_pipeline(pairwise_matrix, dataset, criteria_names)
 # Writes datasets/syn_data_seed42.xlsx. The same seed gives a byte-identical file.
 python scripts/generate_data.py --seed 42
 
+# Choose the number of companies (default 100 suppliers and 25 buyers; 5-500 suppliers, 5-200 buyers).
+# Writes datasets/syn_data_seed42_40sup_10buy.xlsx, so the standard file is never replaced.
+python scripts/generate_data.py --seed 42 --suppliers 40 --buyers 10
+
 # Check one workbook
 python scripts/validate_data.py --workbook datasets/syn_data_seed42.xlsx
 
 # Generate and check several seeds, run one twice to compare the files, and print a pass/fail table
 python scripts/validate_data.py --seeds 1 42 123
+python scripts/validate_data.py --seeds 1 42 123 --suppliers 40 --buyers 10
 ```
 
 The validator imports nothing from the generator or the solvers. It reads the workbook and recomputes every derived value with its own copy of the rules.
+
+With other company numbers, the label, event and relationship counts keep the standard proportions, the experts and their judgments stay the same, and the `Config` sheet also records `n_suppliers` and `n_buyers`. The standard workbook is unchanged. The validator reads the numbers from the `Suppliers` and `Buyers` sheets. Its cost-direction limits are set for the standard workbook, so for other numbers it checks only the sign of those links.
 
 Sheets, in order: `Criteria`, `Suppliers`, `Buyers`, `Supplier_Ratings`, `Buyer_Ratings`, `Qualification`, `Events_Log`, `Experts`, `AHP_Pairwise`, `AHP_Pairwise_Fuzzy`, `AHP_Weights`, `AHP_Weights_Avg`, `AHP_Consistency`, `Supplier_Business_Vars`, `Buyer_Business_Vars`, `Relationships`, `Config`, `DEMATEL_Direct`, `Fuzzy_TOPSIS_Scale`, `Fuzzy_TOPSIS_Ratings`.
 
