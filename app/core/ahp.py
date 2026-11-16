@@ -58,6 +58,28 @@ def are_reciprocal(a: float, b: float) -> bool:
     return abs(a * b - 1.0) <= RECIPROCAL_TOLERANCE + _EPS
 
 
+def round_to_saaty_scale(matrix: np.ndarray | Sequence[Sequence[float]]) -> np.ndarray:
+    """
+    Snap each judgment above the diagonal to the nearest crisp Saaty value: a whole number 1-9,
+    or 1/2 to 1/9 below 1 (by rounding 1/a_ij, so a_ij and a_ji round to each other's reciprocal).
+    Halves round up. The lower triangle becomes the exact reciprocal and the diagonal 1.
+    """
+    mat = np.asarray(matrix, dtype=float)
+    if mat.ndim != 2 or mat.shape[0] != mat.shape[1]:
+        raise ValueError(f"Pairwise matrix must be square 2D, got shape {mat.shape}.")
+    if not np.isfinite(mat).all() or (mat <= 0).any():
+        raise ValueError("Pairwise matrix must contain finite, strictly positive values.")
+    n = mat.shape[0]
+    rounded = np.ones((n, n), dtype=float)
+    for i in range(n):
+        for j in range(i + 1, n):
+            value = mat[i, j]
+            k = int(np.clip(np.floor(max(value, 1.0 / value) + 0.5), 1, SAATY_MAX))
+            rounded[i, j] = float(k) if value >= 1.0 else 1.0 / k
+            rounded[j, i] = 1.0 / rounded[i, j]
+    return rounded
+
+
 def validate_pairwise_matrix(matrix: np.ndarray, criteria: Sequence[str]) -> None:
     """Reject a matrix that is not a reciprocal set of judgments on Saaty's scale."""
     if len(set(criteria)) != len(criteria):
@@ -305,5 +327,6 @@ __all__ = [
     "are_reciprocal",
     "is_on_saaty_scale",
     "random_index",
+    "round_to_saaty_scale",
     "validate_pairwise_matrix",
 ]

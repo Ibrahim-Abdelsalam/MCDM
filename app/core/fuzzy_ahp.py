@@ -373,3 +373,41 @@ class FuzzyAHPSolver:
 
         lambda_max = float(np.max(np.real(np.linalg.eigvals(mat))))
         return AHPSolver._consistency_metrics(lambda_max, n)
+
+
+@dataclass(frozen=True)
+class ExpertPanelWeights:
+    """Each expert's own AHP and Fuzzy AHP run on their own matrix, and the plain average of their weights."""
+
+    criteria_names: list[str]
+    experts: list[tuple[AHPResult, FuzzyAHPResult]]
+    crisp_average: dict[str, float]
+    fuzzy_average: dict[str, float]
+
+
+def average_expert_weights(
+    matrices: Sequence[np.ndarray],
+    criteria_names: Sequence[str],
+    tfn_delta: float = DEFAULT_TFN_DELTA,
+) -> ExpertPanelWeights:
+    """
+    Calculate the weights of every expert from their own pairwise matrix, then average them:
+    w_c = (1/K) * sum_k w_c^(k), for the crisp AHP weights and for the final Fuzzy AHP weights.
+
+    The judgments are never merged into one matrix, so every expert keeps their own CR. Each
+    expert's weights sum to 1, so their average does too.
+    """
+    if len(matrices) == 0:
+        raise ValueError("At least one expert matrix must be provided.")
+    crits = list(criteria_names)
+    ahp_solver, fuzzy_solver = AHPSolver(), FuzzyAHPSolver()
+    experts = []
+    for matrix in matrices:
+        ahp_result = ahp_solver.analyze(np.asarray(matrix, dtype=float), crits)
+        experts.append((ahp_result, fuzzy_solver.analyze(ahp_result, tfn_delta)))
+    return ExpertPanelWeights(
+        criteria_names=crits,
+        experts=experts,
+        crisp_average={c: float(np.mean([a.weights[c] for a, _ in experts])) for c in crits},
+        fuzzy_average={c: float(np.mean([f.weights[c] for _, f in experts])) for c in crits},
+    )

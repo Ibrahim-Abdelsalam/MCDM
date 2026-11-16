@@ -21,6 +21,10 @@ import { ConsistencyMetrics, WeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 import { ExpertAverageWeights } from "../components/ExpertAverageWeights";
+import { SAATY_VALUES, formatCrisp, snapToSaaty } from "../lib/saaty";
+
+const sameMatrix = (a: number[][], b: number[][]) =>
+  a.length === b.length && a.every((row, i) => row.length === b[i]?.length && row.every((v, j) => Math.abs(v - b[i][j]) < 1e-9));
 
 export const WeightsPage: React.FC = () => {
   const {
@@ -30,8 +34,8 @@ export const WeightsPage: React.FC = () => {
     setWeights,
     pairwiseMatrix,
     setPairwiseMatrix,
-    fuzzyPairwiseMatrix,
-    setFuzzyPairwiseMatrix,
+    expertPanel,
+    setExpertPanel,
     tfnDelta,
     setTfnDelta,
   } = useMCDM();
@@ -52,9 +56,24 @@ export const WeightsPage: React.FC = () => {
   const [appliedNotice, setAppliedNotice] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
 
-  // A loaded scenario keeps the experts' combined fuzzy judgments until its matrix or spread is changed
-  const usesExpertJudgments = criteria.length > 0 && fuzzyPairwiseMatrix.length === criteria.length;
-  const expertJudgments = usesExpertJudgments ? fuzzyPairwiseMatrix : undefined;
+  // A loaded scenario keeps every expert's own judgments until a cell is edited or the criteria change
+  const panel =
+    expertPanel &&
+    expertPanel.criteria.length === criteria.length &&
+    expertPanel.criteria.every((name, i) => name === criteria[i].name)
+      ? expertPanel
+      : null;
+  // The shown matrix is one of the panel's experts
+  const selectedExpert = panel ? Math.max(0, panel.experts.findIndex((e) => sameMatrix(e.pairwise_matrix, pairwiseMatrix))) : 0;
+  // One result per panel expert, in panel order; the final weights are the average of theirs
+  const [panelResults, setPanelResults] = useState<WeightsResponse[]>([]);
+  const panelAverage: Record<string, number> = {};
+  if (panel && panelResults.length === panel.experts.length) {
+    criteria.forEach((c) => {
+      panelAverage[c.name] = panelResults.reduce((sum, r) => sum + (r.weights[c.name] ?? 0), 0) / panelResults.length;
+    });
+  }
+  const panelConsistent = panelResults.length > 0 && panelResults.every((r) => r.consistency?.is_consistent);
 
   // AHP (eigenvector weights + consistency check) -> Fuzzy AHP (final weights)
   const applyWeightsResponse = (res: WeightsResponse) => {
@@ -71,6 +90,19 @@ export const WeightsPage: React.FC = () => {
     }
   };
 
+  const requestWeights = (matrix: number[][]) =>
+    api.computeWeights({ method: "FUZZY_AHP", criteria: criteria.map((c) => c.name), matrix, tfn_delta: tfnDelta });
+
+  // The shown matrix gives the outputs below; with a panel, every expert is calculated too, for the average
+  const calculateAll = async (matrix: number[][]) => {
+    const [shown, ...experts] = await Promise.all([
+      requestWeights(matrix),
+      ...(panel ? panel.experts.map((e) => requestWeights(e.pairwise_matrix)) : []),
+    ]);
+    applyWeightsResponse(shown);
+    setPanelResults(experts);
+  };
+
   // Auto-verify initial matrix consistency on load
   useEffect(() => {
     setCalculatedWeights(weights);
@@ -78,7 +110,6 @@ export const WeightsPage: React.FC = () => {
     setErrorMsg(null);
 
     if (criteria.length >= 2) {
-      const critNames = criteria.map((c) => c.name);
       const matrixToUse =
         pairwiseMatrix.length === criteria.length &&
         pairwiseMatrix.every((r) => r.length === criteria.length)
@@ -87,29 +118,17 @@ export const WeightsPage: React.FC = () => {
               Array.from({ length: criteria.length }, (_, j) => (i === j ? 1.0 : 1.0))
             );
 
-      api
-        .computeWeights({
-          method: "FUZZY_AHP",
-          criteria: critNames,
-          matrix: matrixToUse,
-          fuzzy_matrix: expertJudgments,
-          tfn_delta: tfnDelta,
-        })
-        .then(applyWeightsResponse)
-        .catch((err) => {
-          console.warn("Initial consistency check:", err);
-        });
+      calculateAll(matrixToUse).catch((err) => {
+        console.warn("Initial consistency check:", err);
+      });
     }
   }, [role, criteria]);
 
   const n = criteria.length;
   const isSupplier = role === "supplier";
 
-  // Handle cell change with automatic reciprocal assignment
-  const handleCellChange = (i: number, j: number, valStr: string) => {
-    let val = parseFloat(valStr) || 1.0;
-    if (val <= 0) val = 1.0;
-
+  // A judgment from Saaty's scale, with its exact reciprocal; the matrix is now the user's own, not the panel's
+  const handleCellChange = (i: number, j: number, val: number) => {
     const base =
       pairwiseMatrix.length === n && pairwiseMatrix.every((r) => r.length === n)
         ? pairwiseMatrix
@@ -119,9 +138,10 @@ export const WeightsPage: React.FC = () => {
 
     const nextMatrix = base.map((row) => [...row]);
     nextMatrix[i][j] = val;
-    nextMatrix[j][i] = parseFloat((1.0 / val).toFixed(4));
+    nextMatrix[j][i] = 1.0 / val;
     setPairwiseMatrix(nextMatrix);
-    setFuzzyPairwiseMatrix([]);
+    setExpertPanel(null);
+    setPanelResults([]);
     setIsDirty(true);
     setAppliedNotice(false);
   };
@@ -130,7 +150,6 @@ export const WeightsPage: React.FC = () => {
     const val = parseFloat(valStr);
     if (Number.isNaN(val) || val < 0) return;
     setTfnDelta(val);
-    setFuzzyPairwiseMatrix([]);
     setIsDirty(true);
     setAppliedNotice(false);
   };
@@ -144,7 +163,6 @@ export const WeightsPage: React.FC = () => {
     setLoading(true);
 
     try {
-      const critNames = criteria.map((c) => c.name);
       const matrixToUse =
         pairwiseMatrix.length === n && pairwiseMatrix.every((row) => row.length === n)
           ? pairwiseMatrix
@@ -152,15 +170,7 @@ export const WeightsPage: React.FC = () => {
               Array.from({ length: n }, (_, j) => (i === j ? 1.0 : 1.0))
             );
 
-      const res = await api.computeWeights({
-        method: "FUZZY_AHP",
-        criteria: critNames,
-        matrix: matrixToUse,
-        fuzzy_matrix: expertJudgments,
-        tfn_delta: tfnDelta,
-      });
-
-      applyWeightsResponse(res);
+      await calculateAll(matrixToUse);
       setIsDirty(false);
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to compute weights.");
@@ -181,7 +191,8 @@ export const WeightsPage: React.FC = () => {
 
       if (demoMatrix) {
         setPairwiseMatrix(demoMatrix);
-        setFuzzyPairwiseMatrix([]);
+        setExpertPanel(null);
+        setPanelResults([]);
         const critNames = criteria.map((c) => c.name);
         const res = await api.computeWeights({
           method: "FUZZY_AHP",
@@ -217,9 +228,33 @@ export const WeightsPage: React.FC = () => {
       return;
     }
 
-    setWeights(calculatedWeights);
+    if (panel) {
+      if (!panelConsistent || Object.keys(panelAverage).length === 0) {
+        setErrorMsg("Calculate the weights of every expert in the panel before applying their average.");
+        return;
+      }
+      setWeights(panelAverage);
+    } else {
+      setWeights(calculatedWeights);
+    }
     setAppliedNotice(true);
     setTimeout(() => setAppliedNotice(false), 3000);
+  };
+
+  const handleSelectExpert = (index: number) => {
+    if (!panel) return;
+    const matrix = panel.experts[index].pairwise_matrix;
+    setPairwiseMatrix(matrix);
+    const known = panelResults[index];
+    if (known && !isDirty) {
+      applyWeightsResponse(known);
+      return;
+    }
+    setLoading(true);
+    requestWeights(matrix)
+      .then(applyWeightsResponse)
+      .catch((err) => setErrorMsg(err.message || "Failed to compute weights."))
+      .finally(() => setLoading(false));
   };
 
   const critNamesList = criteria.map((c) => c.name);
@@ -399,7 +434,7 @@ export const WeightsPage: React.FC = () => {
                 </span>
               </div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1">
-                Crisp AHP Panel: Saaty Matrix (<MathSym>A</MathSym>) &amp; Eigenvector Outputs
+                Pairwise Comparison Matrix
               </h3>
               <p className="text-xs text-slate-500">
                 1 = Equal, 3 = Moderate, 5 = Strong, 7 = Very Strong, 9 = Extreme (1/9 to 9). Reciprocals{" "}
@@ -410,6 +445,37 @@ export const WeightsPage: React.FC = () => {
               </p>
             </div>
           </div>
+
+          {/* The loaded scenario's experts, each with their own judgments as in AHP_Pairwise */}
+          {panel && (
+            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 dark:bg-blue-950/30 dark:border-blue-800 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-blue-900 dark:text-blue-200">
+                  Scenario {panel.scenarioId} · {panel.industry} · {panel.experts.length} experts
+                </span>
+                <label className="flex items-center gap-2 font-semibold text-blue-900 dark:text-blue-200">
+                  <span>Expert</span>
+                  <select
+                    value={selectedExpert}
+                    onChange={(e) => handleSelectExpert(Number(e.target.value))}
+                    disabled={loading}
+                    className="px-2 py-1 font-mono text-xs bg-white border border-blue-300 rounded dark:bg-slate-800 dark:border-blue-700 dark:text-white"
+                  >
+                    {panel.experts.map((expert, index) => (
+                      <option key={expert.expert_id} value={index}>
+                        {expert.expert_id} · {expert.role} · CR {expert.cr.toFixed(4)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <p className="text-blue-800 dark:text-blue-300">
+                Each expert&apos;s own judgments, as in the AHP_Pairwise sheet. The outputs below are for the expert shown;
+                the final weights are the average of all {panel.experts.length}. Editing a cell leaves the panel and uses
+                your own matrix.
+              </p>
+            </div>
+          )}
 
           {/* Crisp Pairwise Matrix Input */}
           <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
@@ -440,15 +506,18 @@ export const WeightsPage: React.FC = () => {
                           {isDiagonal ? (
                             <span className="font-mono text-slate-400 font-bold">1</span>
                           ) : (
-                            <input
-                              type="number"
-                              step="any"
-                              min={0.1111}
-                              max={9}
-                              value={val}
-                              onChange={(e) => handleCellChange(i, j, e.target.value)}
-                              className="w-14 px-1 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
-                            />
+                            <select
+                              value={SAATY_VALUES.findIndex((v) => Math.abs(v - snapToSaaty(val)) < 1e-9)}
+                              onChange={(e) => handleCellChange(i, j, SAATY_VALUES[Number(e.target.value)])}
+                              aria-label={`${ci.name} compared with ${cj.name}`}
+                              className="w-16 px-1 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
+                            >
+                              {SAATY_VALUES.map((v, index) => (
+                                <option key={index} value={index}>
+                                  {formatCrisp(v)}
+                                </option>
+                              ))}
+                            </select>
                           )}
                         </td>
                       );
@@ -626,17 +695,17 @@ export const WeightsPage: React.FC = () => {
             </label>
           </div>
 
-          {usesExpertJudgments && (
+          {panel && (
             <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800 text-[11px] font-medium text-emerald-800 dark:text-emerald-300">
-              Using aggregated multi-expert TFN judgments from the loaded scenario. Editing a pairwise cell or changing Δ
-              switches to direct fuzzification of Matrix <MathSym>A</MathSym>.
+              Fuzzified from {panel?.experts[selectedExpert]?.expert_id}&apos;s judgments, as in the AHP_Pairwise_Fuzzy
+              sheet when Δ matches the workbook.
             </div>
           )}
 
           {/* Fuzzy Pairwise Matrix Preview (l, m, u) */}
           <div className="space-y-1.5">
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Fuzzy AHP Input Matrix · Triangular Fuzzy Judgments <MathSym>ã_ij = (l, m, u)</MathSym>
+              Fuzzified Pairwise Comparison Matrix · Triangular Fuzzy Judgments <MathSym>ã_ij = (l, m, u)</MathSym>
             </h4>
             <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
               <table className="w-full text-center border-collapse text-[11px]">
@@ -667,7 +736,7 @@ export const WeightsPage: React.FC = () => {
                               <span className="text-slate-400 font-bold">(1, 1, 1)</span>
                             ) : tfn && tfn.length === 3 ? (
                               <span className="text-emerald-800 dark:text-emerald-300">
-                                ({tfn[0].toFixed(2)}, <b>{tfn[1].toFixed(2)}</b>, {tfn[2].toFixed(2)})
+                                ({formatCrisp(tfn[0])}, <b>{formatCrisp(tfn[1])}</b>, {formatCrisp(tfn[2])})
                               </span>
                             ) : (
                               <span className="text-slate-400">-</span>
@@ -747,6 +816,54 @@ export const WeightsPage: React.FC = () => {
             </div>
           )}
 
+          {/* Expert panel: every expert's final weight and their average, which is what gets applied */}
+          {panel && Object.keys(panelAverage).length > 0 && (
+            <div className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Expert Panel Average · Final Weights Applied to the System
+              </h4>
+              <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-emerald-50/60 border-b border-slate-200 dark:bg-emerald-950/30 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                      <th className="p-2 text-left font-bold">Criterion</th>
+                      {panel.experts.map((expert, index) => (
+                        <th
+                          key={expert.expert_id}
+                          className={`p-2 text-right font-bold font-mono whitespace-nowrap ${index === selectedExpert ? "text-blue-700 dark:text-blue-300" : ""}`}
+                        >
+                          {expert.expert_id.replace("EXP-", "")}
+                        </th>
+                      ))}
+                      <th className="p-2 text-right font-bold">Fuzzy AHP Avg</th>
+                      <th className="p-2 text-right font-bold" title="Average of the experts' crisp AHP weights">
+                        AHP_Weights_Avg
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {critNamesList.map((cName) => (
+                      <tr key={cName} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="p-2 font-semibold text-slate-800 dark:text-slate-200">{cName}</td>
+                        {panelResults.map((result, index) => (
+                          <td key={index} className="p-2 text-right font-mono text-slate-600 dark:text-slate-400">
+                            {(result.weights[cName] ?? 0).toFixed(4)}
+                          </td>
+                        ))}
+                        <td className="p-2 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30">
+                          {(panelAverage[cName] ?? 0).toFixed(4)}
+                        </td>
+                        <td className="p-2 text-right font-mono text-blue-700 dark:text-blue-300">
+                          {(panel.crispAverage[cName] ?? 0).toFixed(5)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Apply Button Guard */}
           {isDirty ? (
             <button
@@ -778,7 +895,7 @@ export const WeightsPage: React.FC = () => {
               className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-md shadow-brand-600/20 disabled:opacity-50"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>Apply Consistent Weights to System</span>
+              <span>{panel ? "Apply Panel Average Weights to System" : "Apply Consistent Weights to System"}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           )}

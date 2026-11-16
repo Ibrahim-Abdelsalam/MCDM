@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 
 from app.core import data_generator
-from app.core.ahp import SAATY_RI_TABLE, AHPSolver, random_index
-from app.core.fuzzy_ahp import FuzzyAHPSolver, aggregate_expert_tfns, fuzzify_judgment, fuzzify_matrix
+from app.core.ahp import SAATY_RI_TABLE, AHPSolver, random_index, round_to_saaty_scale
+from app.core.fuzzy_ahp import FuzzyAHPSolver, aggregate_expert_tfns, average_expert_weights, fuzzify_judgment, fuzzify_matrix
 from app.core.solver_engine import MCDMSolverEngine
 from scripts.run_mcdm_pipeline import expert_matrices
 
@@ -339,3 +339,34 @@ def test_methods_example_exact_values():
     fuzzy = FuzzyAHPSolver().analyze(ahp_result)
     assert [fuzzy.weights[c] for c in PHONES] == pytest.approx([0.6006, 0.1375, 0.1969, 0.0650], abs=5e-5)
     assert fuzzy.fuzzy_weights["Price"] == pytest.approx((0.428, 0.610, 0.859), abs=5e-4)
+
+
+def test_round_to_saaty_scale_gives_crisp_reciprocal_judgments():
+    averaged = np.array([[1.0, 2.47, 0.62, 7.6], [1 / 2.47, 1.0, 1.5, 0.29], [1 / 0.62, 1 / 1.5, 1.0, 12.0], [1 / 7.6, 1 / 0.29, 1 / 12.0, 1.0]])
+    rounded = round_to_saaty_scale(averaged)
+    # 2.47 -> 2, 0.62 -> 1/2 (1/0.62 = 1.61), 7.6 -> 8, 1.5 -> 2 (halves round up), 0.29 -> 1/3, 12 -> 9 (the top of the scale)
+    assert rounded[0, 1:].tolist() == pytest.approx([2, 1 / 2, 8])
+    assert rounded[1, 2:].tolist() == pytest.approx([2, 1 / 3])
+    assert rounded[2, 3] == 9
+    assert np.allclose(rounded * rounded.T, 1) and np.all(np.diag(rounded) == 1)
+    assert np.array_equal(round_to_saaty_scale(TABLE_6), round_to_saaty_scale(round_to_saaty_scale(TABLE_6)))
+    with pytest.raises(ValueError):
+        round_to_saaty_scale(np.array([[1.0, -2.0], [0.5, 1.0]]))
+
+
+def test_expert_panel_weights_are_the_average_of_each_experts_own_weights():
+    panel = average_expert_weights([CLASSIC, SECOND_EXPERT], NAMES, tfn_delta=1)
+    first, second = AHPSolver().analyze(CLASSIC, NAMES), AHPSolver().analyze(SECOND_EXPERT, NAMES)
+    first_fuzzy = FuzzyAHPSolver().analyze(first, 1)
+    second_fuzzy = FuzzyAHPSolver().analyze(second, 1)
+    for c in NAMES:
+        assert panel.crisp_average[c] == pytest.approx((first.weights[c] + second.weights[c]) / 2)
+        assert panel.fuzzy_average[c] == pytest.approx((first_fuzzy.weights[c] + second_fuzzy.weights[c]) / 2)
+    assert sum(panel.crisp_average.values()) == pytest.approx(1) and sum(panel.fuzzy_average.values()) == pytest.approx(1)
+    # Each expert keeps their own consistency check, since their judgments are never merged
+    assert [a.cr for a, _ in panel.experts] == pytest.approx([first.cr, second.cr])
+    # Averaging weights is not the same as weighting the merged matrix
+    merged = AHPSolver().analyze(AHPSolver.aggregate_expert_matrices([CLASSIC, SECOND_EXPERT]), NAMES)
+    assert max(abs(merged.weights[c] - panel.crisp_average[c]) for c in NAMES) > 1e-4
+    with pytest.raises(ValueError):
+        average_expert_weights([], NAMES)

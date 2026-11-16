@@ -18,13 +18,13 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from app.core.ahp import AHPSolver
 from app.core.company_manager import CompanyManager
 from app.core.data_generator import (
     AHP_ORDER,
     DEFAULT_BUYERS,
     DEFAULT_SUPPLIERS,
     DEFAULT_TFN_DELTA,
+    EXPERT_INDUSTRIES,
     MAX_BUYERS,
     MAX_SUPPLIERS,
     MIN_ENTITIES,
@@ -34,7 +34,7 @@ from app.core.data_generator import (
     workbook_filename,
     write_workbook,
 )
-from app.core.fuzzy_ahp import FuzzyAHPSolver, _tfn_matrices, aggregate_expert_tfns
+from app.core.fuzzy_ahp import average_expert_weights
 
 router = APIRouter(prefix="/api/generator", tags=["Generator"])
 
@@ -146,6 +146,17 @@ FILTERABLE_CANDIDATES = (
     "relationship_status",
     "linguistic_rating",
 )
+
+
+def expert_matrix(pairwise_rows: pd.DataFrame, criteria: list[str]) -> np.ndarray:
+    """One expert's full reciprocal matrix from their AHP_Pairwise rows (the upper triangle)."""
+    index = {c: i for i, c in enumerate(criteria)}
+    matrix = np.ones((len(criteria), len(criteria)), dtype=float)
+    for r in pairwise_rows.itertuples(index=False):
+        i, j = index[r.criterion_i], index[r.criterion_j]
+        matrix[i, j] = float(r.comparison_value)
+        matrix[j, i] = 1.0 / float(r.comparison_value)
+    return matrix
 
 
 def _get_cached_sheets(
@@ -265,6 +276,9 @@ class LoadIntoPipelineRequest(BaseModel):
     n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers in the workbook")
     entity_type: Literal["supplier", "buyer"] = Field("supplier", description="Target entity pool")
     year: int = Field(2023, ge=2018, le=2023, description="Evaluation year (2018-2023)")
+    industry: str | None = Field(
+        None, description="Industry whose expert panel gives the judgments (the scenario); the first industry when omitted"
+    )
     count: int | None = Field(None, ge=2, le=MAX_SUPPLIERS, description="Load only the first entities by ID; all of them when omitted")
     qualified_only: bool = Field(True, description="Filter out entities that failed a mandatory qualification gate in the selected year")
     persist_companies: bool = Field(False, description="Persist loaded entities to the disk repository")
@@ -330,6 +344,7 @@ def get_generated_workbook_overview(
         "total_active_suppliers_2023": len(sup_qual_2023),
         "qualified_buyers_2023": int(buy_qual_2023["is_qualified"].sum()),
         "total_active_buyers_2023": len(buy_qual_2023),
+        "expert_industries": list(EXPERT_INDUSTRIES),
     }
 
     target_sheet = initial_sheet if initial_sheet in sheets else SHEET_ORDER[0]
@@ -533,10 +548,17 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         c_type = "cost" if "cost" in direction_raw else "benefit"
         criteria_defs.append({"name": c_name, "type": c_type})
 
-    # 2. Qualification & Ratings -> Alternatives Decision Matrix
-    prefix = "SUP" if entity == "supplier" else "BUY"
+    # 2. Qualification & Ratings -> Alternatives Decision Matrix, for the scenario's industry only:
+    # its experts judge their own industry, as in the workbook's Fuzzy_TOPSIS_Ratings
+    industry = payload.industry or EXPERT_INDUSTRIES[0]
+    if industry not in EXPERT_INDUSTRIES:
+        raise HTTPException(
+            status_code=422, detail=f"Unknown industry '{industry}'. Available industries: {', '.join(EXPERT_INDUSTRIES)}."
+        )
+    companies = sheets["Suppliers" if entity == "supplier" else "Buyers"]
+    industry_ids = set(companies.loc[companies["industry"] == industry, "entity_id"])
     qual_df = sheets["Qualification"]
-    qual_year = qual_df[(qual_df["year"] == year) & (qual_df["entity_id"].str.startswith(prefix))]
+    qual_year = qual_df[(qual_df["year"] == year) & (qual_df["entity_id"].isin(industry_ids))]
     qualified_ids = set(qual_year.loc[qual_year["is_qualified"], "entity_id"])
     unqualified_ids = sorted(qual_year.loc[~qual_year["is_qualified"], "entity_id"])
 
@@ -550,6 +572,14 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         .reindex(columns=crits_order)
         .reset_index()
     )
+    if len(pivoted) < 2:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Only {len(pivoted)} {industry} {entity}(s) passed every qualification gate in {year}; "
+                "ranking needs at least 2. Choose another industry or year."
+            ),
+        )
     pivoted_sliced = pivoted if payload.count is None else pivoted.head(payload.count)
 
     alternatives: list[dict[str, Any]] = []
@@ -564,41 +594,38 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
             except Exception:
                 pass
 
-    # 3. Group AHP & Fuzzy AHP Matrices from Experts
+    # 3. One scenario's expert panel: every expert keeps their own crisp judgments, as in AHP_Pairwise.
+    # The weights are the average of the experts' weights, as in AHP_Weights_Avg.
     experts_df = sheets["Experts"]
-    expert_ids = set(experts_df[experts_df["entity_type"] == entity]["expert_id"])
+    panel_df = experts_df[(experts_df["entity_type"] == entity) & (experts_df["industry"] == industry)].sort_values("expert_id")
+    expert_ids = list(panel_df["expert_id"])
     pw_df = sheets["AHP_Pairwise"]
     pw_year = pw_df[(pw_df["year"] == year) & (pw_df["expert_id"].isin(expert_ids))]
+    sheet_weights = sheets["AHP_Weights"]
+    sheet_weights = sheet_weights[(sheet_weights["year"] == year) & sheet_weights["expert_id"].isin(expert_ids)]
+    scenario_id = str(pw_year["scenario_id"].iloc[0])
 
     idx_map = {c: i for i, c in enumerate(crits_order)}
     n_crits = len(crits_order)
-    expert_matrices: list[np.ndarray] = []
-    for _, grp in pw_year.groupby("expert_id", sort=False):
-        mat = np.ones((n_crits, n_crits), dtype=float)
-        for r in grp.itertuples(index=False):
-            i, j = idx_map[r.criterion_i], idx_map[r.criterion_j]
-            mat[i, j] = float(r.comparison_value)
-            mat[j, i] = 1.0 / float(r.comparison_value)
-        expert_matrices.append(mat)
+    matrices = [expert_matrix(pw_year[pw_year["expert_id"] == e], crits_order) for e in expert_ids]
+    panel_weights = average_expert_weights(matrices, crits_order, payload.tfn_delta)
+    expert_panel: list[dict[str, Any]] = []
+    for expert, mat, (ahp_res, fuzzy_res) in zip(panel_df.itertuples(index=False), matrices, panel_weights.experts):
+        stored = sheet_weights[sheet_weights["expert_id"] == expert.expert_id].set_index("criterion")["ahp_weight"]
+        expert_panel.append({
+            "expert_id": expert.expert_id,
+            "role": expert.role,
+            "pairwise_matrix": [[round(float(mat[i, j]), 6) for j in range(n_crits)] for i in range(n_crits)],
+            "ahp_weights": {c: float(stored[c]) for c in crits_order},
+            "fuzzy_weights": {c: round(float(fuzzy_res.weights[c]), 6) for c in crits_order},
+            "cr": round(float(ahp_res.cr), 4),
+        })
 
-    combined_crisp = AHPSolver.aggregate_expert_matrices(expert_matrices)
-    ahp_solver = AHPSolver()
-    ahp_res = ahp_solver.analyze(combined_crisp, crits_order)
+    # The workbook's 4-decimal AHP weights average exactly to its AHP_Weights_Avg row
+    crisp_average = {c: round(float(np.mean([e["ahp_weights"][c] for e in expert_panel])), 6) for c in crits_order}
+    fuzzy_average = {c: round(panel_weights.fuzzy_average[c], 6) for c in crits_order}
 
-    fuzzy_solver = FuzzyAHPSolver()
-    fuzzy_res = fuzzy_solver.analyze(ahp_res, payload.tfn_delta, expert_matrices)
-
-    combined_tfn_df = aggregate_expert_tfns(expert_matrices, crits_order, payload.tfn_delta)
-    A_l, A_m, A_u, _ = _tfn_matrices(combined_tfn_df)
-    fuzzy_matrix_3d = [
-        [
-            [round(float(A_l[i, j]), 6), round(float(A_m[i, j]), 6), round(float(A_u[i, j]), 6)]
-            for j in range(n_crits)
-        ]
-        for i in range(n_crits)
-    ]
-
-    # 4. Group DEMATEL Direct Matrix from Experts
+    # 4. DEMATEL Direct Matrix: arithmetic mean of the same panel
     dem_df = sheets["DEMATEL_Direct"]
     dem_year = dem_df[(dem_df["year"] == year) & (dem_df["expert_id"].isin(expert_ids))]
     dem_matrices: list[np.ndarray] = []
@@ -610,9 +637,7 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         dem_matrices.append(dmat)
 
     combined_dematel = np.mean(np.stack(dem_matrices, axis=0), axis=0) if dem_matrices else np.zeros((n_crits, n_crits))
-
-    consistency_df = sheets["AHP_Consistency"]
-    crs_year = consistency_df[(consistency_df["year"] == year) & (consistency_df["expert_id"].isin(expert_ids))]["CR"]
+    panel_crs = [e["cr"] for e in expert_panel]
 
     return {
         "seed": payload.seed,
@@ -621,19 +646,19 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         "n_buyers": payload.n_buyers,
         "entity_type": entity,
         "year": year,
+        "industry": industry,
+        "scenario_id": scenario_id,
         "criteria": criteria_defs,
         "alternatives": alternatives,
-        "weights": {k: round(float(v), 6) for k, v in fuzzy_res.weights.items()},
-        "crisp_weights": {k: round(float(v), 6) for k, v in ahp_res.weights.items()},
-        "pairwise_matrix": [[round(float(combined_crisp[i, j]), 6) for j in range(n_crits)] for i in range(n_crits)],
-        "fuzzy_pairwise_matrix": fuzzy_matrix_3d,
+        "weights": fuzzy_average,
+        "crisp_weights": crisp_average,
+        "pairwise_matrix": expert_panel[0]["pairwise_matrix"],
+        "expert_panel": expert_panel,
         "dematel_direct_matrix": [[round(float(combined_dematel[i, j]), 4) for j in range(n_crits)] for i in range(n_crits)],
         "summary": {
-            "experts_aggregated": len(expert_matrices),
-            "individual_cr_mean": round(float(crs_year.mean()), 4) if len(crs_year) > 0 else 0.0,
-            "individual_cr_max": round(float(crs_year.max()), 4) if len(crs_year) > 0 else 0.0,
-            "group_cr": round(float(ahp_res.cr), 4),
-            "group_lambda_max": round(float(ahp_res.lambda_max), 4),
+            "experts_in_panel": len(expert_panel),
+            "individual_cr_mean": round(float(np.mean(panel_crs)), 4),
+            "individual_cr_max": round(float(np.max(panel_crs)), 4),
             "loaded_alternatives": len(alternatives),
             "total_qualified_in_year": len(qualified_ids),
             "excluded_unqualified_ids": unqualified_ids,

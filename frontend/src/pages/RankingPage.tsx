@@ -88,6 +88,7 @@ export const RankingPage: React.FC = () => {
     loadedYear,
     tfnDelta,
     generatorSizes,
+    expertPanel,
   } = useMCDM();
   const { theme } = useTheme();
   const axisColor = chartAxisColor(theme);
@@ -110,7 +111,8 @@ export const RankingPage: React.FC = () => {
 
   // Dataset filter controls
   const [selectedYear, setSelectedYear] = useState<number | null>(() => loadedYear ?? 2023);
-  const [selectedIndustry, setSelectedIndustry] = useState<string | null>(null);
+  // A loaded scenario is one industry: its experts' weights rank that industry's companies
+  const [selectedIndustry, setSelectedIndustry] = useState<string | null>(() => expertPanel?.industry ?? null);
   const [datasetScope, setDatasetScope] = useState<DatasetScope>("pool_wide");
   const [weightSource, setWeightSource] = useState<DatasetWeightSource>("fuzzy_ahp");
   const [searchQuery, setSearchQuery] = useState("");
@@ -146,6 +148,15 @@ export const RankingPage: React.FC = () => {
       setSourceMode("dataset");
     }
   }, [loadedYear]);
+
+  // ...and its industry, so the ranking uses the same experts and companies as the loaded scenario
+  useEffect(() => {
+    if (expertPanel) {
+      setSelectedIndustry(expertPanel.industry);
+      setSelectedYear(expertPanel.year);
+      setSourceMode("dataset");
+    }
+  }, [expertPanel]);
 
   const handleRunDatasetSolve = async () => {
     const run = ++latestRun.current;

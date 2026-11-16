@@ -305,6 +305,20 @@ def test_api_criteria_and_demo():
     assert "buyer_scenario" in data
     assert len(data["buyer_scenario"]["alternatives"]) == 5
 
+    # Every demo judgment is a crisp Saaty value, with exact reciprocals and a consistent matrix
+    saaty = [1 / k for k in range(9, 1, -1)] + list(range(1, 10))
+    for key in ("supplier_scenario", "buyer_scenario", "textbook_scenario"):
+        matrix = data[key]["pairwise_matrix"]
+        n = len(matrix)
+        for i in range(n):
+            assert matrix[i][i] == 1
+            for j in range(n):
+                assert any(abs(matrix[i][j] - s) < 1e-3 for s in saaty), (key, i, j, matrix[i][j])
+                assert matrix[i][j] * matrix[j][i] == pytest.approx(1, abs=1e-3)
+        names = [c["name"] for c in data[key]["criteria"]]
+        res = client.post("/api/weights", json={"method": "AHP", "criteria": names, "matrix": matrix}).json()
+        assert res["consistency"]["is_consistent"], key
+
 
 def test_api_companies_generate():
     """Verify synthetic companies generation."""
@@ -448,38 +462,59 @@ def test_api_generator_workbook_and_sheets_preview():
     assert len(loaded["criteria"]) == 9
     assert len(loaded["alternatives"]) == 10
     assert len(loaded["pairwise_matrix"]) == 9
-    assert len(loaded["fuzzy_pairwise_matrix"]) == 9
+    assert len(loaded["expert_panel"]) == 5
     assert len(loaded["dematel_direct_matrix"]) == 9
     assert sum(loaded["weights"].values()) == pytest.approx(1.0, abs=1e-4)
 
 
 @pytest.mark.parametrize("entity", ["supplier", "buyer"])
-def test_api_generator_load_leaves_out_companies_that_failed_a_gate(entity):
+def test_api_generator_load_takes_only_the_industrys_qualified_companies(entity):
+    """A scenario's experts judge their own industry, so only its companies that passed every gate are loaded."""
     workbook = client.get("/api/generator/workbook", params={"seed": 42, "tfn_delta": 1}).json()
     assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 20
 
     qualification = client.get(
         "/api/generator/sheet/Qualification", params={"seed": 42, "year": 2023, "page_size": 1000}
     ).json()["rows"]
-    prefix = "SUP" if entity == "supplier" else "BUY"
-    rows = [r for r in qualification if r["entity_id"].startswith(prefix)]
-    failed = {r["entity_id"] for r in rows if not r["is_qualified"]}
-    passed = {r["entity_id"] for r in rows if r["is_qualified"]}
-    assert failed and passed
+    companies = client.get(
+        f"/api/generator/sheet/{'Suppliers' if entity == 'supplier' else 'Buyers'}", params={"seed": 42, "page_size": 1000}
+    ).json()["rows"]
+    industry_of = {r["entity_id"]: r["industry"] for r in companies}
 
-    scenario = {"seed": 42, "tfn_delta": 1, "entity_type": entity, "year": 2023}
-    loaded = client.post("/api/generator/load-into-pipeline", json=scenario).json()
-    assert {a["id"] for a in loaded["alternatives"]} == passed
-    assert set(loaded["summary"]["excluded_unqualified_ids"]) == failed
-    assert loaded["summary"]["total_qualified_in_year"] == len(passed)
-    assert loaded["summary"]["experts_aggregated"] == 35
+    tried, some_failed = 0, False
+    for industry in workbook["overview"]["expert_industries"]:
+        rows = [r for r in qualification if industry_of.get(r["entity_id"]) == industry]
+        failed = {r["entity_id"] for r in rows if not r["is_qualified"]}
+        passed = {r["entity_id"] for r in rows if r["is_qualified"]}
+        scenario = {"seed": 42, "tfn_delta": 1, "entity_type": entity, "year": 2023, "industry": industry}
+        res = client.post("/api/generator/load-into-pipeline", json=scenario)
+        if len(passed) < 2:
+            assert res.status_code == 422 and f"Only {len(passed)} {industry}" in res.json()["detail"]
+            continue
+        loaded = res.json()
+        assert {a["id"] for a in loaded["alternatives"]} == passed
+        assert set(loaded["summary"]["excluded_unqualified_ids"]) == failed
+        assert loaded["summary"]["total_qualified_in_year"] == len(passed)
+        assert loaded["summary"]["experts_in_panel"] == 5
+        tried += 1
+        some_failed |= bool(failed)
 
-    limited = client.post("/api/generator/load-into-pipeline", json={**scenario, "count": 5}).json()
-    assert [a["id"] for a in limited["alternatives"]] == sorted(passed)[:5]
-    assert limited["summary"]["total_qualified_in_year"] == len(passed)
-    assert limited["weights"] == loaded["weights"]
+        limited = client.post("/api/generator/load-into-pipeline", json={**scenario, "count": 2}).json()
+        assert [a["id"] for a in limited["alternatives"]] == sorted(passed)[:2]
+        assert limited["summary"]["total_qualified_in_year"] == len(passed)
+        assert limited["weights"] == loaded["weights"]
+    assert tried >= 5 and some_failed
     for count in (1, 501):
-        assert client.post("/api/generator/load-into-pipeline", json={**scenario, "count": count}).status_code == 422
+        scenario = {"seed": 42, "tfn_delta": 1, "entity_type": entity, "year": 2023, "count": count}
+        assert client.post("/api/generator/load-into-pipeline", json=scenario).status_code == 422
+
+
+def test_api_generator_load_refuses_an_industry_with_too_few_qualified_companies():
+    # Seed 42 has a single Consumer Goods buyer that passed every gate in 2023
+    scenario = {"seed": 42, "tfn_delta": 1, "entity_type": "buyer", "year": 2023, "industry": "Consumer Goods"}
+    res = client.post("/api/generator/load-into-pipeline", json=scenario)
+    assert res.status_code == 422
+    assert res.json()["detail"].startswith("Only 1 Consumer Goods buyer(s) passed every qualification gate in 2023")
 
 
 def test_api_generator_takes_the_number_of_suppliers_and_buyers():
@@ -497,11 +532,15 @@ def test_api_generator_takes_the_number_of_suppliers_and_buyers():
     buyers = client.get("/api/generator/sheet/Buyers", params={**sizes, "page_size": 100}).json()
     assert [r["entity_id"] for r in buyers["rows"]] == [f"BUY-{i:05d}" for i in range(1, 9)]
 
-    loaded = client.post("/api/generator/load-into-pipeline", json={**sizes, "entity_type": "buyer", "year": 2023}).json()
+    suppliers = client.get("/api/generator/sheet/Suppliers", params={**sizes, "page_size": 100}).json()["rows"]
+    industry = max({r["industry"] for r in suppliers}, key=lambda name: sum(r["industry"] == name for r in suppliers))
+    scenario = {**sizes, "entity_type": "supplier", "year": 2023, "industry": industry}
+    loaded = client.post("/api/generator/load-into-pipeline", json=scenario).json()
     assert (loaded["n_suppliers"], loaded["n_buyers"]) == (30, 8)
     loaded_ids = {a["id"] for a in loaded["alternatives"]}
     excluded = set(loaded["summary"]["excluded_unqualified_ids"])
-    assert loaded_ids and loaded_ids | excluded == {r["entity_id"] for r in buyers["rows"]} and not loaded_ids & excluded
+    in_industry = {r["entity_id"] for r in suppliers if r["industry"] == industry}
+    assert loaded_ids and loaded_ids | excluded == in_industry and not loaded_ids & excluded
 
     sheet_file = client.get("/api/generator/export-csv/Suppliers", params=sizes)
     assert 'filename="Suppliers_seed42_30sup_8buy.csv"' in sheet_file.headers["content-disposition"]
@@ -525,28 +564,85 @@ def test_api_generator_refuses_company_numbers_outside_the_limits(sizes):
     assert client.post("/api/generator/load-into-pipeline", json=scenario).status_code == 422
 
 
+SAATY_JUDGMENTS = [1 / k for k in range(9, 1, -1)] + list(range(1, 10))
+
+
 @pytest.mark.parametrize("entity", ["supplier", "buyer"])
 @pytest.mark.parametrize("tfn_delta", [1, 2])
-def test_api_weights_match_a_loaded_scenario_when_given_its_fuzzy_matrix(entity, tfn_delta):
+@pytest.mark.parametrize("industry", ["FMCG", "Pharmaceutical"])
+def test_api_loaded_scenario_is_its_experts_judgments_and_the_average_of_their_weights(entity, tfn_delta, industry):
     loaded = client.post(
         "/api/generator/load-into-pipeline",
-        json={"seed": 42, "tfn_delta": tfn_delta, "entity_type": entity, "year": 2023, "count": 5},
+        json={"seed": 42, "tfn_delta": tfn_delta, "entity_type": entity, "year": 2023, "industry": industry, "count": 5},
     ).json()
     names = [c["name"] for c in loaded["criteria"]]
-    body = {"method": "FUZZY_AHP", "criteria": names, "matrix": loaded["pairwise_matrix"], "tfn_delta": tfn_delta}
+    panel = loaded["expert_panel"]
+    assert loaded["industry"] == industry and loaded["scenario_id"] == f"SCN-2023-{industry[:3].upper()}"
+    assert loaded["pairwise_matrix"] == panel[0]["pairwise_matrix"]
 
-    res = client.post("/api/weights", json={**body, "fuzzy_matrix": loaded["fuzzy_pairwise_matrix"]})
-    assert res.status_code == 200
-    page = res.json()
+    # Each expert's matrix is exactly their rows of AHP_Pairwise: crisp Saaty judgments
+    pairwise = client.get(
+        "/api/generator/sheet/AHP_Pairwise",
+        params={"seed": 42, "tfn_delta": tfn_delta, "year": 2023, "page_size": 5000},
+    ).json()["rows"]
+    stored_weights = client.get(
+        "/api/generator/sheet/AHP_Weights",
+        params={"seed": 42, "tfn_delta": tfn_delta, "year": 2023, "page_size": 5000},
+    ).json()["rows"]
+    for expert in panel:
+        rows = [r for r in pairwise if r["expert_id"] == expert["expert_id"]]
+        assert len(rows) == 36
+        for r in rows:
+            i, j = names.index(r["criterion_i"]), names.index(r["criterion_j"])
+            assert expert["pairwise_matrix"][i][j] == pytest.approx(r["comparison_value"], abs=1e-6)
+            assert expert["pairwise_matrix"][j][i] == pytest.approx(1 / r["comparison_value"], abs=1e-6)
+        assert all(any(abs(v - s) < 1e-6 for s in SAATY_JUDGMENTS) for row in expert["pairwise_matrix"] for v in row)
+        assert expert["ahp_weights"] == {r["criterion"]: r["ahp_weight"] for r in stored_weights if r["expert_id"] == expert["expert_id"]}
+
+        # The Weights page recalculates each expert from the matrix alone and gets the same weights
+        page = client.post(
+            "/api/weights",
+            json={"method": "FUZZY_AHP", "criteria": names, "matrix": expert["pairwise_matrix"], "tfn_delta": tfn_delta},
+        ).json()
+        assert page["consistency"]["cr"] == pytest.approx(expert["cr"], abs=1e-4) and page["consistency"]["is_consistent"]
+        for name in names:
+            assert page["weights"][name] == pytest.approx(expert["fuzzy_weights"][name], abs=1e-6)
+            assert page["crisp_weights"][name] == pytest.approx(expert["ahp_weights"][name], abs=1e-4)
+
+    # The final weights average the experts' Fuzzy AHP weights; their AHP weights average to the AHP_Weights_Avg row
+    average_rows = client.get(
+        "/api/generator/sheet/AHP_Weights_Avg",
+        params={"seed": 42, "tfn_delta": tfn_delta, "year": 2023, "entity_type": entity, "page_size": 1000},
+    ).json()["rows"]
+    stored_average = {r["criterion"]: r["avg_ahp_weight"] for r in average_rows if r["scenario_id"] == loaded["scenario_id"]}
+    assert loaded["crisp_weights"] == pytest.approx(stored_average, abs=1e-9)
     for name in names:
-        assert page["weights"][name] == pytest.approx(loaded["weights"][name], abs=1e-5)
-        assert page["crisp_weights"][name] == pytest.approx(loaded["crisp_weights"][name], abs=1e-5)
-    assert page["consistency"]["cr"] == pytest.approx(loaded["summary"]["group_cr"], abs=1e-4)
-    assert set(page["criteria_ranks"]) == set(names)
+        assert loaded["weights"][name] == pytest.approx(sum(e["fuzzy_weights"][name] for e in panel) / len(panel), abs=1e-6)
 
-    # Fuzzifying the combined crisp matrix is a different calculation, which is why the page needs the fuzzy matrix
-    from_crisp = client.post("/api/weights", json=body).json()
-    assert max(abs(from_crisp["weights"][n] - loaded["weights"][n]) for n in names) > 1e-4
+
+# Load Scenario's crisp average comes from the workbook's 4-decimal AHP weights, the ranking route recalculates them
+@pytest.mark.parametrize("weight_source, key, tolerance", [("fuzzy_ahp", "weights", 2e-6), ("crisp_ahp", "crisp_weights", 1e-4)])
+def test_api_ranking_route_uses_the_same_panel_average_as_load_scenario(weight_source, key, tolerance):
+    """For one industry, /api/solve/dataset weights the criteria exactly as Load Scenario does for that panel."""
+    loaded = client.post(
+        "/api/generator/load-into-pipeline",
+        json={"seed": 42, "tfn_delta": 1, "entity_type": "supplier", "year": 2023, "industry": "Packaging"},
+    ).json()
+    body = client.post(
+        "/api/solve/dataset",
+        json={"method": "TOPSIS", "entity_type": "supplier", "seed": 42, "tfn_delta": 1.0, "year": 2023, "industry": "Packaging", "weight_source": weight_source},
+    ).json()
+    ranked = body["weights_by_context"]["2023 | Packaging"]
+    for name, value in loaded[key].items():
+        assert ranked[name] == pytest.approx(value, abs=tolerance)
+
+
+def test_api_loaded_scenario_refuses_an_unknown_industry():
+    scenario = {"seed": 42, "tfn_delta": 1, "entity_type": "supplier", "year": 2023, "industry": "Mining"}
+    res = client.post("/api/generator/load-into-pipeline", json=scenario)
+    assert res.status_code == 422 and "Mining" in res.json()["detail"]
+    industries = client.get("/api/generator/workbook", params={"seed": 42}).json()["overview"]["expert_industries"]
+    assert industries[0] == client.post("/api/generator/load-into-pipeline", json={**scenario, "industry": None}).json()["industry"]
 
 
 @pytest.mark.parametrize("method", ["TOPSIS", "FUZZY_TOPSIS", "VIKOR"])
@@ -575,21 +671,11 @@ def test_api_fuzzy_matrix_alone_reports_no_crisp_weights():
 @pytest.mark.parametrize("method", ["TOPSIS", "FUZZY_TOPSIS", "VIKOR"])
 @pytest.mark.parametrize("entity_type", ["supplier", "buyer"])
 def test_api_solve_dataset_matches_single_year_pipeline_solve(method, entity_type):
-    """Dataset endpoint with single year and pool_wide matches load-into-pipeline + /api/solve."""
+    """For one industry and year, the dataset endpoint ranks exactly like Load Scenario followed by /api/solve."""
     loaded = client.post(
         "/api/generator/load-into-pipeline",
-        json={"seed": 42, "tfn_delta": 1.0, "entity_type": entity_type, "year": 2023},
+        json={"seed": 42, "tfn_delta": 1.0, "entity_type": entity_type, "year": 2023, "industry": "Automotive"},
     ).json()
-    direct = client.post(
-        "/api/solve",
-        json={
-            "method": method,
-            "criteria": loaded["criteria"],
-            "weights": loaded["weights"],
-            "alternatives": loaded["alternatives"],
-        },
-    ).json()
-
     ds_res = client.post(
         "/api/solve/dataset",
         json={
@@ -600,13 +686,21 @@ def test_api_solve_dataset_matches_single_year_pipeline_solve(method, entity_typ
             "n_suppliers": 100,
             "n_buyers": 25,
             "year": 2023,
-            "industry": None,
-            "scope": "pool_wide",
+            "industry": "Automotive",
             "weight_source": "fuzzy_ahp",
         },
     )
     assert ds_res.status_code == 200
     body = ds_res.json()
+    direct = client.post(
+        "/api/solve",
+        json={
+            "method": method,
+            "criteria": loaded["criteria"],
+            "weights": loaded["weights"],
+            "alternatives": loaded["alternatives"],
+        },
+    ).json()
 
     assert body["entity_type"] == entity_type
     assert body["total_qualified_rows"] == len(loaded["alternatives"])

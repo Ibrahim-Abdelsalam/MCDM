@@ -6,13 +6,12 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException
 
-from app.core.ahp import AHPSolver
 from app.core.data_generator import AHP_ORDER, EXPERT_INDUSTRIES, YEARS
-from app.core.fuzzy_ahp import FuzzyAHPSolver
+from app.core.fuzzy_ahp import average_expert_weights
 from app.core.fuzzy_topsis import FuzzyTOPSISSolver
 from app.core.topsis import TOPSISSolver
 from app.core.vikor import VIKORSolver
-from backend.routers.generator import _get_cached_sheets
+from backend.routers.generator import _get_cached_sheets, expert_matrix
 from backend.schemas import (
     CriterionDef,
     DatasetRankedRow,
@@ -191,7 +190,7 @@ def _derive_context_weights(
     weight_source: str,
     tfn_delta: float,
 ) -> dict[str, float]:
-    """Derive normalized crisp AHP or Fuzzy AHP weights from the workbook's expert panel."""
+    """Each expert's crisp AHP or Fuzzy AHP weights from their own matrix, averaged over the panel."""
     exp_mask = experts_df["entity_type"] == entity_type
     if industry is not None:
         exp_mask = exp_mask & (experts_df["industry"] == industry)
@@ -201,24 +200,9 @@ def _derive_context_weights(
     if pw_sub.empty:
         raise ValueError(f"No AHP expert pairwise matrices found for ({entity_type}, {year}, {industry or 'ALL'}).")
 
-    idx_map = {c: i for i, c in enumerate(crits_order)}
-    n_crits = len(crits_order)
-    expert_matrices: list[np.ndarray] = []
-    for _, grp in pw_sub.groupby("expert_id", sort=False):
-        mat = np.ones((n_crits, n_crits), dtype=float)
-        for r in grp.itertuples(index=False):
-            i, j = idx_map[r.criterion_i], idx_map[r.criterion_j]
-            mat[i, j] = float(r.comparison_value)
-            mat[j, i] = 1.0 / float(r.comparison_value)
-        expert_matrices.append(mat)
-
-    combined_crisp = AHPSolver.aggregate_expert_matrices(expert_matrices)
-    ahp_res = AHPSolver().analyze(combined_crisp, crits_order)
-    if weight_source == "crisp_ahp":
-        return {c: float(ahp_res.weights[c]) for c in crits_order}
-
-    fuzzy_res = FuzzyAHPSolver().analyze(ahp_res, tfn_delta, expert_matrices)
-    return {c: float(fuzzy_res.weights[c]) for c in crits_order}
+    matrices = [expert_matrix(grp, crits_order) for _, grp in pw_sub.groupby("expert_id", sort=True)]
+    panel = average_expert_weights(matrices, crits_order, tfn_delta)
+    return panel.crisp_average if weight_source == "crisp_ahp" else panel.fuzzy_average
 
 
 @router.post("", response_model=SolveResponse)

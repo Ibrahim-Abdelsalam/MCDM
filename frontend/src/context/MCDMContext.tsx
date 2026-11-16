@@ -6,10 +6,22 @@ import {
   EntityRole,
   LoadIntoPipelineRequest,
   LoadIntoPipelineResponse,
+  PanelExpert,
 } from "../types/api";
 import { api } from "../lib/api";
 
 export type DataSource = "demo" | "generated" | "custom";
+
+// The experts of the scenario loaded from a generated workbook: each keeps their own judgments
+export interface ExpertPanel {
+  scenarioId: string;
+  industry: string;
+  year: number;
+  criteria: string[];
+  experts: PanelExpert[];
+  // Average of the experts' AHP weights, the AHP_Weights_Avg row of the workbook
+  crispAverage: Record<string, number>;
+}
 
 export interface GeneratorSizes {
   suppliers: number;
@@ -46,8 +58,9 @@ interface MCDMContextType {
   tfnDelta: number;
   setTfnDelta: React.Dispatch<React.SetStateAction<number>>;
 
-  fuzzyPairwiseMatrix: number[][][];
-  setFuzzyPairwiseMatrix: React.Dispatch<React.SetStateAction<number[][][]>>;
+  // Cleared whenever the pairwise matrix is replaced or edited, since it no longer holds the experts' judgments
+  expertPanel: ExpertPanel | null;
+  setExpertPanel: React.Dispatch<React.SetStateAction<ExpertPanel | null>>;
 
   dematelMatrix: number[][];
   setDematelMatrix: React.Dispatch<React.SetStateAction<number[][]>>;
@@ -82,7 +95,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [weights, setWeights] = useState<Record<string, number>>({});
   const [pairwiseMatrix, setPairwiseMatrix] = useState<number[][]>([]);
   const [tfnDelta, setTfnDelta] = useState<number>(1);
-  const [fuzzyPairwiseMatrix, setFuzzyPairwiseMatrix] = useState<number[][][]>([]);
+  const [expertPanel, setExpertPanel] = useState<ExpertPanel | null>(null);
   const [dematelMatrix, setDematelMatrix] = useState<number[][]>([]);
 
   const [savedCompanies, setSavedCompanies] = useState<CompanyRecord[]>([]);
@@ -139,7 +152,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loadDemoData = async (scenario: "supplier" | "buyer" | "textbook" = role) => {
     try {
       const data = await api.getDemoData();
-      setFuzzyPairwiseMatrix([]);
+      setExpertPanel(null);
       setLoadedYear(null);
       setDataSource("demo");
       if (scenario === "supplier") {
@@ -291,7 +304,14 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAlternatives(res.alternatives);
     setWeights(res.weights);
     setPairwiseMatrix(res.pairwise_matrix);
-    setFuzzyPairwiseMatrix(res.fuzzy_pairwise_matrix);
+    setExpertPanel({
+      scenarioId: res.scenario_id,
+      industry: res.industry,
+      year: res.year,
+      criteria: res.criteria.map((c) => c.name),
+      experts: res.expert_panel,
+      crispAverage: res.crisp_weights,
+    });
     setDematelMatrix(res.dematel_direct_matrix);
     setTfnDelta(res.tfn_delta);
     setActiveSeed(res.seed);
@@ -325,7 +345,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
 
     const n = newCrits.length;
-    setFuzzyPairwiseMatrix([]);
+    setExpertPanel(null);
     setPairwiseMatrix((prev) =>
       Array.from({ length: n }, (_, i) =>
         Array.from({ length: n }, (_, j) => {
@@ -370,7 +390,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
 
     if (idx !== -1) {
-      setFuzzyPairwiseMatrix([]);
+      setExpertPanel(null);
       setPairwiseMatrix((prev) =>
         prev
           .filter((_, r) => r !== idx)
@@ -459,7 +479,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCriteria(fileCriteria);
     setWeights(equalWeights);
     setPairwiseMatrix(Array.from({ length: n }, () => Array.from({ length: n }, () => 1.0)));
-    setFuzzyPairwiseMatrix([]);
+    setExpertPanel(null);
     // No influence values are invented for criteria nobody has judged yet
     setDematelMatrix(Array.from({ length: n }, () => Array.from({ length: n }, () => 0.0)));
     setAlternatives(rows);
@@ -487,7 +507,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setWeights({});
     setPairwiseMatrix([]);
     setTfnDelta(1);
-    setFuzzyPairwiseMatrix([]);
+    setExpertPanel(null);
     setDematelMatrix([]);
   };
 
@@ -526,8 +546,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPairwiseMatrix,
         tfnDelta,
         setTfnDelta,
-        fuzzyPairwiseMatrix,
-        setFuzzyPairwiseMatrix,
+        expertPanel,
+        setExpertPanel,
         dematelMatrix,
         setDematelMatrix,
         activeSeed,

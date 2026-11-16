@@ -240,6 +240,7 @@ export interface WorkbookOverview {
     default_suppliers: number;
     default_buyers: number;
   };
+  expert_industries: string[];
   expert_count: number;
   relationship_count: number;
   event_count: number;
@@ -301,9 +302,20 @@ export interface LoadIntoPipelineRequest {
   n_buyers?: number;
   entity_type: EntityRole;
   year: number;
+  industry?: string;
   count?: number;
   qualified_only: boolean;
   persist_companies?: boolean;
+}
+
+// One expert of a scenario's panel, with their own crisp judgments as in AHP_Pairwise
+export interface PanelExpert {
+  expert_id: string;
+  role: string;
+  pairwise_matrix: number[][];
+  ahp_weights: Record<string, number>;
+  fuzzy_weights: Record<string, number>;
+  cr: number;
 }
 
 export interface LoadIntoPipelineResponse {
@@ -313,19 +325,21 @@ export interface LoadIntoPipelineResponse {
   n_buyers: number;
   entity_type: EntityRole;
   year: number;
+  industry: string;
+  scenario_id: string;
   criteria: CriterionDef[];
   alternatives: AlternativeDef[];
+  // Average of the panel's Fuzzy AHP weights (the final weights) and of their AHP weights (AHP_Weights_Avg)
   weights: Record<string, number>;
   crisp_weights: Record<string, number>;
+  // The first expert's matrix; every expert's own matrix is in expert_panel
   pairwise_matrix: number[][];
-  fuzzy_pairwise_matrix: number[][][];
+  expert_panel: PanelExpert[];
   dematel_direct_matrix: number[][];
   summary: {
-    experts_aggregated: number;
+    experts_in_panel: number;
     individual_cr_mean: number;
     individual_cr_max: number;
-    group_cr: number;
-    group_lambda_max: number;
     loaded_alternatives: number;
     total_qualified_in_year: number;
     excluded_unqualified_ids: string[];

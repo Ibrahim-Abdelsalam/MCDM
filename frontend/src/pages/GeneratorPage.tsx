@@ -103,6 +103,8 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
 
   // Load a generated scenario into the pipeline
   const [loadYear, setLoadYear] = useState<number>(2023);
+  // Empty until the workbook arrives, then its first industry
+  const [loadIndustry, setLoadIndustry] = useState<string>("");
   const [loadCount, setLoadCount] = useState<string>("");
   const [loadingScenario, setLoadingScenario] = useState<boolean>(false);
   const [loadedScenario, setLoadedScenario] = useState<LoadIntoPipelineResponse | null>(null);
@@ -296,6 +298,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
         n_buyers: overview.buyer_count,
         entity_type: role,
         year: loadYear,
+        industry: loadIndustry || overview.expert_industries[0],
         count: loadsAll ? undefined : count,
         qualified_only: true,
         persist_companies: false,
@@ -668,7 +671,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 <span>Load Scenario into Pipeline</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Replaces the current company scores, pairwise matrix, weights and DEMATEL matrix with every qualified {role} for one year from workbook seed #{overview.seed}. Enter a max number to load only the first ones by ID. Companies that failed a qualification gate that year are never loaded.
+                Replaces the current company scores, judgments, weights and DEMATEL matrix with one scenario from workbook seed #{overview.seed}: an industry and a year. Its 5 {role} experts each keep their own matrix, as in AHP_Pairwise, and the weights are the average of theirs. Only that industry&apos;s qualified {role}s are loaded, since its experts judge their own industry. Enter a max number to load only the first ones by ID. Companies that failed a qualification gate that year are never loaded.
               </p>
             </div>
 
@@ -683,6 +686,20 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                   {overview.years.map((y) => (
                     <option key={y} value={y}>
                       {y}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span>Experts</span>
+                <select
+                  value={loadIndustry || overview.expert_industries[0]}
+                  onChange={(e) => setLoadIndustry(e.target.value)}
+                  className="px-2 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg dark:text-white"
+                >
+                  {overview.expert_industries.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
                     </option>
                   ))}
                 </select>
@@ -721,10 +738,10 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-900">
               <div className="space-y-1">
                 <p className="font-bold">
-                  Loaded {loadedScenario.summary.loaded_alternatives} of {loadedScenario.summary.total_qualified_in_year} qualified {role}s for {loadedScenario.year} (seed #{loadedScenario.seed}). {loadedScenario.summary.excluded_unqualified_ids.length} failed a gate and were excluded.
+                  Loaded {loadedScenario.summary.loaded_alternatives} of {loadedScenario.summary.total_qualified_in_year} qualified {loadedScenario.industry} {role}s for {loadedScenario.year} (seed #{loadedScenario.seed}). {loadedScenario.summary.excluded_unqualified_ids.length} failed a gate and were excluded.
                 </p>
                 <p>
-                  Weights combine all {loadedScenario.summary.experts_aggregated} {role} experts for that year across every industry (group CR {loadedScenario.summary.group_cr.toFixed(4)}). AHP_Weights_Avg averages per scenario instead, so its values differ.
+                  Judgments from scenario {loadedScenario.scenario_id}: the {loadedScenario.summary.experts_in_panel} {loadedScenario.industry} experts, each with their own matrix (CR up to {loadedScenario.summary.individual_cr_max.toFixed(4)}). The final weights average their Fuzzy AHP weights; their AHP weights average to the AHP_Weights_Avg row.
                 </p>
               </div>
               {onNavigateTab && (
