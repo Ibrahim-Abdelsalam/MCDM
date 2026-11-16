@@ -121,15 +121,11 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pairwiseMatrix.every((r) => r.length === criteria.length);
     if (!validCrisp) return;
 
-    const expertJudgments =
-      fuzzyPairwiseMatrix.length === criteria.length ? fuzzyPairwiseMatrix : undefined;
-
     api
       .computeWeights({
         method: "FUZZY_AHP",
         criteria: critNames,
         matrix: pairwiseMatrix,
-        fuzzy_matrix: expertJudgments,
         tfn_delta: tfnDelta,
       })
       .then((res) => {
@@ -150,7 +146,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       })
       .catch(() => {});
-  }, [criteria, pairwiseMatrix, fuzzyPairwiseMatrix, tfnDelta]);
+  }, [criteria, pairwiseMatrix, tfnDelta]);
 
   // Any hand-made change means the table is no longer the demo or generated data it started as
   const markCustomMatrix = () => {
