@@ -14,8 +14,12 @@ from app.core.vikor import VIKORSolver
 from backend.schemas import (
     CompareRequest,
     CompareResponse,
+    CompareWeightsRequest,
+    CompareWeightsResponse,
     RankShiftMetric,
     RankedAlternative,
+    WeightComparisonRow,
+    WeightVectorItem,
 )
 
 router = APIRouter(prefix="/api/compare", tags=["Compare"])
@@ -171,5 +175,107 @@ def compare_mcdm_methods(request: CompareRequest) -> CompareResponse:
             rank_shift_metrics=rank_shift_metrics,
         )
 
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/weights", response_model=CompareWeightsResponse)
+def compare_topsis_weights(request: CompareWeightsRequest) -> CompareWeightsResponse:
+    """Run TOPSIS with Traditional AHP weights and with Fuzzy AHP weights on identical alternatives."""
+    criteria_names = [c.name for c in request.criteria]
+    criteria_types = {c.name: c.type for c in request.criteria}
+
+    alt_rows = []
+    for alt in request.alternatives:
+        row = {"ID": alt.id}
+        for c in criteria_names:
+            val = alt.scores.get(c, 0.0)
+            if isinstance(val, (int, float)):
+                row[c] = float(val)
+            elif isinstance(val, list):
+                row[c] = float(val[1]) if len(val) >= 2 else float(val[0])
+            else:
+                row[c] = float(val)
+        alt_rows.append(row)
+
+    scores_df = pd.DataFrame(alt_rows)
+
+    def _norm(w: dict[str, float]) -> dict[str, float]:
+        filtered = {c: float(w.get(c, 0.0)) for c in criteria_names if c in w}
+        s = sum(filtered.values())
+        if s <= 0:
+            raise ValueError("Weights sum must be strictly positive.")
+        return {k: v / s for k, v in filtered.items()}
+
+    try:
+        w_ahp = _norm(request.weights_ahp)
+        w_fuzzy = _norm(request.weights_fuzzy)
+
+        solver = TOPSISSolver()
+        df_ahp = solver.solve(w_ahp, scores_df, criteria_types=criteria_types).set_index("ID")
+        df_fuzzy = solver.solve(w_fuzzy, scores_df, criteria_types=criteria_types).set_index("ID")
+
+        common_ids = [alt.id for alt in request.alternatives if alt.id in df_ahp.index and alt.id in df_fuzzy.index]
+
+        rows: list[WeightComparisonRow] = []
+        for aid in common_ids:
+            sc_a = round(float(df_ahp.loc[aid, "TOPSIS_Score"]), 6)
+            rk_a = int(df_ahp.loc[aid, "TOPSIS_Rank"])
+            sc_f = round(float(df_fuzzy.loc[aid, "TOPSIS_Score"]), 6)
+            rk_f = int(df_fuzzy.loc[aid, "TOPSIS_Rank"])
+            rows.append(
+                WeightComparisonRow(
+                    id=aid,
+                    score_ahp=sc_a,
+                    rank_ahp=rk_a,
+                    score_fuzzy=sc_f,
+                    rank_fuzzy=rk_f,
+                    rank_diff=rk_a - rk_f,
+                    score_diff=round(sc_a - sc_f, 6),
+                )
+            )
+
+        rows.sort(key=lambda r: (r.rank_fuzzy, r.rank_ahp))
+
+        weights_comp = [
+            WeightVectorItem(
+                criterion=c,
+                w_ahp=round(w_ahp.get(c, 0.0), 6),
+                w_fuzzy=round(w_fuzzy.get(c, 0.0), 6),
+                diff=round(w_ahp.get(c, 0.0) - w_fuzzy.get(c, 0.0), 6),
+            )
+            for c in criteria_names
+        ]
+
+        r_ahp = [df_ahp.loc[aid, "TOPSIS_Rank"] for aid in common_ids]
+        r_fuzzy = [df_fuzzy.loc[aid, "TOPSIS_Rank"] for aid in common_ids]
+        sp_rho = round(_compute_spearman(r_ahp, r_fuzzy), 4)
+        tau_val, _ = kendalltau(r_ahp, r_fuzzy)
+        kd_tau = round(float(tau_val) if not np.isnan(tau_val) else 1.0, 4)
+
+        top1_a = df_ahp["TOPSIS_Rank"].idxmin() if len(df_ahp) > 0 else None
+        top1_f = df_fuzzy["TOPSIS_Rank"].idxmin() if len(df_fuzzy) > 0 else None
+        same_top1 = bool(top1_a == top1_f)
+
+        m = len(common_ids)
+        k3 = min(3, m)
+        k5 = min(5, m)
+        top3_a = set(df_ahp.nsmallest(k3, "TOPSIS_Rank").index) if k3 > 0 else set()
+        top3_f = set(df_fuzzy.nsmallest(k3, "TOPSIS_Rank").index) if k3 > 0 else set()
+        top3_overlap = round(len(top3_a & top3_f) / k3, 4) if k3 > 0 else 1.0
+
+        top5_a = set(df_ahp.nsmallest(k5, "TOPSIS_Rank").index) if k5 > 0 else set()
+        top5_f = set(df_fuzzy.nsmallest(k5, "TOPSIS_Rank").index) if k5 > 0 else set()
+        top5_overlap = round(len(top5_a & top5_f) / k5, 4) if k5 > 0 else 1.0
+
+        return CompareWeightsResponse(
+            comparisons=rows,
+            weights_comparison=weights_comp,
+            spearman_rho=sp_rho,
+            kendall_tau=kd_tau,
+            same_top1=same_top1,
+            top3_overlap=top3_overlap,
+            top5_overlap=top5_overlap,
+        )
     except Exception as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

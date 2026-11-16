@@ -10,6 +10,7 @@ import {
   ArrowDown,
   ArrowUpDown,
   Layers,
+  Scale,
   Activity,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
@@ -17,7 +18,7 @@ import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
 import { chartAxisColor, chartGridColor, escapeHtml } from "../lib/utils";
 import { MatrixStatusBar } from "../components/MatrixManager";
-import { CompareResponse } from "../types/api";
+import { CompareResponse, CompareWeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 
@@ -66,7 +67,7 @@ const TRAJECTORY_COLORS = {
 };
 
 export const ComparePage: React.FC = () => {
-  const { role, criteria, weights, alternatives } = useMCDM();
+  const { role, criteria, weights, crispWeights, fuzzyAhpWeights, alternatives } = useMCDM();
   const { theme } = useTheme();
   const axisColor = chartAxisColor(theme);
   const trajectoryColorSlots = useRef(new Map<string, number>());
@@ -78,11 +79,17 @@ export const ComparePage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [compareResult, setCompareResult] = useState<CompareResponse | null>(null);
+  const [weightComparison, setWeightComparison] = useState<CompareWeightsResponse | null>(null);
   const [activeMetricTab, setActiveMetricTab] = useState<"all" | "spearman" | "kendall" | "shifts">("all");
   const [tableSort, setTableSort] = useState<SortState | null>(null);
 
   // Only the latest run may show its result, since edits can start a new run while one is in progress
   const latestRun = useRef(0);
+
+  const resolvedAhpWeights =
+    Object.keys(crispWeights).length > 0 ? crispWeights : weights;
+  const resolvedFuzzyWeights =
+    Object.keys(fuzzyAhpWeights).length > 0 ? fuzzyAhpWeights : weights;
 
   useEffect(() => {
     setErrorMsg(null);
@@ -92,7 +99,8 @@ export const ComparePage: React.FC = () => {
     }
     latestRun.current += 1;
     setCompareResult(null);
-  }, [role, criteria, alternatives]);
+    setWeightComparison(null);
+  }, [role, criteria, alternatives, crispWeights, fuzzyAhpWeights, weights]);
 
   const isSupplier = role === "supplier";
 
@@ -113,6 +121,7 @@ export const ComparePage: React.FC = () => {
     }
     if (alternatives.length < 2) {
       setCompareResult(null);
+      setWeightComparison(null);
       setErrorMsg("Comparative ranking requires at least 2 alternatives to evaluate.");
       return;
     }
@@ -129,16 +138,28 @@ export const ComparePage: React.FC = () => {
     setLoading(true);
 
     try {
-      const res = await api.compare({
-        methods: selectedMethods,
-        criteria,
-        weights,
-        alternatives,
-        vikor_v: 0.5,
-      });
+      const [res, wComp] = await Promise.all([
+        api.compare({
+          methods: selectedMethods,
+          criteria,
+          weights,
+          alternatives,
+          vikor_v: 0.5,
+        }),
+        Object.keys(resolvedAhpWeights).length > 0 &&
+        Object.keys(resolvedFuzzyWeights).length > 0
+          ? api.compareWeights({
+              criteria,
+              alternatives,
+              weights_ahp: resolvedAhpWeights,
+              weights_fuzzy: resolvedFuzzyWeights,
+            })
+          : Promise.resolve(null),
+      ]);
       if (run !== latestRun.current) return;
 
       setCompareResult(res);
+      setWeightComparison(wComp);
     } catch (err: any) {
       if (run === latestRun.current) setErrorMsg(err.message || "Failed to execute multi-method comparison.");
     } finally {
@@ -351,6 +372,181 @@ export const ComparePage: React.FC = () => {
           })}
         </div>
       </div>
+
+      {/* TOPSIS Weighting Comparison Table (1. Traditional AHP vs 2. Fuzzy AHP) */}
+      {weightComparison && (
+        <div className="p-6 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-5">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Layers className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                <span>TOPSIS Weighting Comparison: 1. Traditional AHP vs. 2. Fuzzy AHP Criteria Weights</span>
+              </h3>
+              <p className="text-xs text-slate-500">
+                Direct comparison of TOPSIS relative closeness scores (<MathSym>P_i</MathSym>) and rankings computed using Traditional AHP vs. Fuzzy AHP weights.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-mono font-semibold text-slate-700 dark:text-slate-300">
+                Spearman <MathSym>\rho</MathSym>: {weightComparison.spearman_rho.toFixed(4)}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 font-mono font-semibold text-slate-700 dark:text-slate-300">
+                Kendall <MathSym>\tau</MathSym>: {weightComparison.kendall_tau.toFixed(4)}
+              </span>
+              <span
+                className={`px-2.5 py-1 rounded-lg font-bold ${
+                  weightComparison.same_top1
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800"
+                    : "bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800"
+                }`}
+              >
+                Top-1 Winner: {weightComparison.same_top1 ? "Identical" : "Shifted"}
+              </span>
+            </div>
+          </div>
+
+          {/* Criteria Weights Comparison Summary Strip */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] p-2.5 bg-slate-50 border border-slate-200 rounded-xl dark:bg-slate-800/40 dark:border-slate-800">
+            <span className="font-bold text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1">
+              <Scale className="w-3 h-3 text-brand-600 inline" />
+              <span>Criteria Weights (1. Traditional AHP vs. 2. Fuzzy AHP · Difference):</span>
+            </span>
+            {criteria.map((c) => {
+              const wAhp = resolvedAhpWeights[c.name] ?? 0;
+              const wFuzzy = resolvedFuzzyWeights[c.name] ?? 0;
+              const diff = wAhp - wFuzzy;
+              return (
+                <span
+                  key={c.name}
+                  className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-mono border border-slate-200 dark:border-slate-700 shadow-xs"
+                >
+                  {c.name}:{" "}
+                  <span className="text-blue-700 dark:text-blue-300 font-semibold">{wAhp.toFixed(4)}</span> vs{" "}
+                  <span className="text-emerald-700 dark:text-emerald-300 font-semibold">{wFuzzy.toFixed(4)}</span>{" "}
+                  <span className={`font-bold ${Math.abs(diff) < 1e-4 ? "text-slate-400" : diff > 0 ? "text-blue-600 dark:text-blue-400" : "text-amber-600 dark:text-amber-400"}`}>
+                    (Δ {diff >= 0 ? `+${diff.toFixed(4)}` : diff.toFixed(4)})
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+
+          <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-[540px] overflow-y-auto dark:border-slate-800">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800">
+                <tr className="border-b border-slate-200 dark:border-slate-700">
+                  <th
+                    rowSpan={2}
+                    className="p-3 font-bold text-slate-800 dark:text-slate-200 border-r border-slate-200 dark:border-slate-700"
+                  >
+                    Alternative ({isSupplier ? "Supplier" : "Buyer"})
+                  </th>
+                  <th
+                    colSpan={2}
+                    className="p-2.5 text-center font-bold text-blue-800 bg-blue-50/80 dark:bg-blue-950/40 dark:text-blue-300 border-r border-slate-200 dark:border-slate-700"
+                  >
+                    1. Traditional AHP Criteria Weights
+                  </th>
+                  <th
+                    colSpan={2}
+                    className="p-2.5 text-center font-bold text-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 dark:text-emerald-300 border-r border-slate-200 dark:border-slate-700"
+                  >
+                    2. Fuzzy AHP Criteria Weights
+                  </th>
+                  <th
+                    rowSpan={2}
+                    className="p-3 text-center font-bold text-slate-700 dark:text-slate-300"
+                  >
+                    Absolute Score Shift (<MathSym>|Δ|</MathSym> Score)
+                  </th>
+                </tr>
+                <tr className="border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/90">
+                  <th className="p-2.5 text-right font-bold text-slate-700 dark:text-slate-300">
+                    TOPSIS Score
+                  </th>
+                  <th className="p-2.5 text-center font-bold text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-700">
+                    Rank
+                  </th>
+                  <th className="p-2.5 text-right font-bold text-slate-700 dark:text-slate-300">
+                    TOPSIS Score
+                  </th>
+                  <th className="p-2.5 text-center font-bold text-slate-700 dark:text-slate-300 border-r border-slate-200 dark:border-slate-700">
+                    Rank
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {weightComparison.comparisons.map((row) => {
+                  const scoreDiff =
+                    row.score_diff !== undefined
+                      ? row.score_diff
+                      : row.score_ahp - row.score_fuzzy;
+                  const absDiff = Math.abs(scoreDiff);
+
+                  return (
+                    <tr
+                      key={row.id}
+                      className="hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+                    >
+                      <td className="p-3 font-bold text-slate-900 dark:text-slate-100 border-r border-slate-100 dark:border-slate-800">
+                        {row.id}
+                      </td>
+                      <td className="p-3 text-right font-mono font-bold text-blue-700 dark:text-blue-300">
+                        {row.score_ahp.toFixed(4)}
+                      </td>
+                      <td className="p-3 text-center border-r border-slate-100 dark:border-slate-800">
+                        <span
+                          className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
+                            row.rank_ahp === 1
+                              ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
+                              : row.rank_ahp <= 3
+                              ? "bg-blue-100 text-blue-900 dark:bg-blue-950 dark:text-blue-300"
+                              : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          #{row.rank_ahp}
+                        </span>
+                      </td>
+                      <td className="p-3 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                        {row.score_fuzzy.toFixed(4)}
+                      </td>
+                      <td className="p-3 text-center border-r border-slate-100 dark:border-slate-800">
+                        <span
+                          className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
+                            row.rank_fuzzy === 1
+                              ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
+                            : row.rank_fuzzy <= 3
+                            ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300"
+                            : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          #{row.rank_fuzzy}
+                        </span>
+                      </td>
+                      <td className="p-3 text-center font-mono">
+                        <div className="inline-flex flex-col items-center justify-center">
+                          <span
+                            className={`font-bold text-xs ${
+                              absDiff < 1e-6
+                                ? "text-slate-400"
+                                : "text-emerald-700 dark:text-emerald-300"
+                            }`}
+                          >
+                            {absDiff.toFixed(4)}
+                          </span>
+                          <span className="text-[10px] text-slate-400 dark:text-slate-500 font-mono">
+                            |{row.score_ahp.toFixed(4)} − {row.score_fuzzy.toFixed(4)}|
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Comparison Results */}
       {compareResult && (

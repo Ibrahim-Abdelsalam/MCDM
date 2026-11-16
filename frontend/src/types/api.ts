@@ -199,6 +199,40 @@ export interface CompareResponse {
   rank_shift_metrics?: Record<string, RankShiftMetric>;
 }
 
+export interface CompareWeightsRequest {
+  criteria: CriterionDef[];
+  alternatives: AlternativeDef[];
+  weights_ahp: Record<string, number>;
+  weights_fuzzy: Record<string, number>;
+}
+
+export interface WeightComparisonRow {
+  id: string;
+  score_ahp: number;
+  rank_ahp: number;
+  score_fuzzy: number;
+  rank_fuzzy: number;
+  rank_diff: number;
+  score_diff?: number;
+}
+
+export interface WeightVectorItem {
+  criterion: string;
+  w_ahp: number;
+  w_fuzzy: number;
+  diff: number;
+}
+
+export interface CompareWeightsResponse {
+  comparisons: WeightComparisonRow[];
+  weights_comparison: WeightVectorItem[];
+  spearman_rho: number;
+  kendall_tau: number;
+  same_top1: boolean;
+  top3_overlap: number;
+  top5_overlap: number;
+}
+
 export type EntityRole = "supplier" | "buyer";
 
 export interface CriteriaResponse {

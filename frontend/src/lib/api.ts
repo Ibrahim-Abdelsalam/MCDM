@@ -3,6 +3,8 @@ import {
   CompanyRecord,
   CompareRequest,
   CompareResponse,
+  CompareWeightsRequest,
+  CompareWeightsResponse,
   CriteriaResponse,
   CriterionDef,
   DatasetSolveRequest,
@@ -99,6 +101,15 @@ export const api = {
       body: JSON.stringify(data),
     });
     return handleResponse<CompareResponse>(res);
+  },
+
+  compareWeights: async (data: CompareWeightsRequest): Promise<CompareWeightsResponse> => {
+    const res = await fetch(`${API_BASE}/compare/weights`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<CompareWeightsResponse>(res);
   },
 
   getCriteria: async (entityType: EntityRole): Promise<CriteriaResponse> => {

@@ -724,7 +724,7 @@ class FuzzyTOPSISSolver:
         Solve using Fuzzy TOPSIS aligned with the existing MCDMSolverEngine DataFrame interface.
 
         Args:
-            weight_vector: Mapping of criterion names to crisp weights (e.g., from WeightSchemeManager
+            weight_vector: Mapping of criterion names to crisp weights (e.g., from AHP, Fuzzy AHP
                 or DEMATEL), fuzzy weights (a, b, c), linguistic strings ("H", "VH"), or group weight lists.
             scores_df: DataFrame with 'ID' column and criterion columns containing fuzzy tuples (a, b, c),
                 linguistic rating strings ("VL".."VH"), lists of K decision-maker ratings (["A", "H", "A"]),

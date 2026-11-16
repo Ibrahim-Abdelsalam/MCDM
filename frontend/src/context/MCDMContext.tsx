@@ -52,6 +52,12 @@ interface MCDMContextType {
   weights: Record<string, number>;
   setWeights: React.Dispatch<React.SetStateAction<Record<string, number>>>;
 
+  crispWeights: Record<string, number>;
+  setCrispWeights: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+
+  fuzzyAhpWeights: Record<string, number>;
+  setFuzzyAhpWeights: React.Dispatch<React.SetStateAction<Record<string, number>>>;
+
   pairwiseMatrix: number[][];
   setPairwiseMatrix: React.Dispatch<React.SetStateAction<number[][]>>;
 
@@ -93,6 +99,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [criteria, setCriteria] = useState<CriterionDef[]>([]);
   const [alternatives, setAlternatives] = useState<AlternativeDef[]>([]);
   const [weights, setWeights] = useState<Record<string, number>>({});
+  const [crispWeights, setCrispWeights] = useState<Record<string, number>>({});
+  const [fuzzyAhpWeights, setFuzzyAhpWeights] = useState<Record<string, number>>({});
   const [pairwiseMatrix, setPairwiseMatrix] = useState<number[][]>([]);
   const [tfnDelta, setTfnDelta] = useState<number>(1);
   const [expertPanel, setExpertPanel] = useState<ExpertPanel | null>(null);
@@ -103,6 +111,46 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loadedYear, setLoadedYear] = useState<number | null>(null);
   const [generatorSizes, setGeneratorSizes] = useState<GeneratorSizes>({ suppliers: 100, buyers: 25 });
   const [dataSource, setDataSource] = useState<DataSource>("demo");
+
+  // Keep Traditional AHP (crispWeights) and Fuzzy AHP (fuzzyAhpWeights) derived from current pairwise matrix
+  useEffect(() => {
+    if (criteria.length < 2) return;
+    const critNames = criteria.map((c) => c.name);
+    const validCrisp =
+      pairwiseMatrix.length === criteria.length &&
+      pairwiseMatrix.every((r) => r.length === criteria.length);
+    if (!validCrisp) return;
+
+    const expertJudgments =
+      fuzzyPairwiseMatrix.length === criteria.length ? fuzzyPairwiseMatrix : undefined;
+
+    api
+      .computeWeights({
+        method: "FUZZY_AHP",
+        criteria: critNames,
+        matrix: pairwiseMatrix,
+        fuzzy_matrix: expertJudgments,
+        tfn_delta: tfnDelta,
+      })
+      .then((res) => {
+        if (res.weights) setFuzzyAhpWeights(res.weights);
+        if (res.crisp_weights && Object.keys(res.crisp_weights).length > 0) {
+          setCrispWeights(res.crisp_weights);
+        } else {
+          api
+            .computeWeights({
+              method: "AHP",
+              criteria: critNames,
+              matrix: pairwiseMatrix,
+            })
+            .then((ahpRes) => {
+              if (ahpRes.weights) setCrispWeights(ahpRes.weights);
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [criteria, pairwiseMatrix, fuzzyPairwiseMatrix, tfnDelta]);
 
   // Any hand-made change means the table is no longer the demo or generated data it started as
   const markCustomMatrix = () => {
@@ -303,6 +351,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCriteria(res.criteria);
     setAlternatives(res.alternatives);
     setWeights(res.weights);
+    setFuzzyAhpWeights(res.weights);
+    if (res.crisp_weights) setCrispWeights(res.crisp_weights);
     setPairwiseMatrix(res.pairwise_matrix);
     setExpertPanel({
       scenarioId: res.scenario_id,
@@ -505,6 +555,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setCriteria([]);
     setAlternatives([]);
     setWeights({});
+    setCrispWeights({});
+    setFuzzyAhpWeights({});
     setPairwiseMatrix([]);
     setTfnDelta(1);
     setExpertPanel(null);
@@ -542,6 +594,10 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         replaceMatrixFromFile,
         weights,
         setWeights,
+        crispWeights,
+        setCrispWeights,
+        fuzzyAhpWeights,
+        setFuzzyAhpWeights,
         pairwiseMatrix,
         setPairwiseMatrix,
         tfnDelta,

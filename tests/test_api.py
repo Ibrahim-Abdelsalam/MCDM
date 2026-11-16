@@ -796,4 +796,35 @@ def test_api_solve_dataset_all_years_maintains_temporal_isolation_and_industry_f
     )
 
 
+def test_api_compare_weights():
+    criteria = [
+        {"name": "Cost", "type": "cost", "weight": 0.5},
+        {"name": "Quality", "type": "benefit", "weight": 0.5},
+    ]
+    alternatives = [
+        {"id": "A1", "scores": {"Cost": 10.0, "Quality": 80.0}},
+        {"id": "A2", "scores": {"Cost": 20.0, "Quality": 90.0}},
+    ]
+    weights_ahp = {"Cost": 0.4, "Quality": 0.6}
+    weights_fuzzy = {"Cost": 0.3, "Quality": 0.7}
+
+    res = client.post(
+        "/api/compare/weights",
+        json={
+            "criteria": criteria,
+            "alternatives": alternatives,
+            "weights_ahp": weights_ahp,
+            "weights_fuzzy": weights_fuzzy,
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["comparisons"]) == 2
+    assert len(data["weights_comparison"]) == 2
+    assert "spearman_rho" in data
+    assert "kendall_tau" in data
+    assert "same_top1" in data
+
+
+
 

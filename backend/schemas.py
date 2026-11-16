@@ -354,6 +354,40 @@ class CompareResponse(BaseModel):
     rank_shift_metrics: dict[str, RankShiftMetric] = {}
 
 
+class CompareWeightsRequest(BaseModel):
+    criteria: list[CriterionDef] = Field(..., min_length=1)
+    alternatives: list[AlternativeDef] = Field(..., min_length=1)
+    weights_ahp: dict[str, float] = Field(..., description="Traditional AHP criteria weights")
+    weights_fuzzy: dict[str, float] = Field(..., description="Fuzzy AHP criteria weights")
+
+
+class WeightComparisonRow(BaseModel):
+    id: str = Field(..., description="Alternative unique ID")
+    score_ahp: float = Field(..., description="TOPSIS Score using Traditional AHP weights")
+    rank_ahp: int = Field(..., description="TOPSIS Rank using Traditional AHP weights")
+    score_fuzzy: float = Field(..., description="TOPSIS Score using Fuzzy AHP weights")
+    rank_fuzzy: int = Field(..., description="TOPSIS Rank using Fuzzy AHP weights")
+    rank_diff: int = Field(..., description="Rank shift (rank_ahp - rank_fuzzy)")
+    score_diff: float = Field(default=0.0, description="Score shift (score_ahp - score_fuzzy)")
+
+
+class WeightVectorItem(BaseModel):
+    criterion: str
+    w_ahp: float
+    w_fuzzy: float
+    diff: float
+
+
+class CompareWeightsResponse(BaseModel):
+    comparisons: list[WeightComparisonRow]
+    weights_comparison: list[WeightVectorItem]
+    spearman_rho: float
+    kendall_tau: float
+    same_top1: bool
+    top3_overlap: float
+    top5_overlap: float
+
+
 # --------------------------------------------------------------------------- #
 # 5. Entity Criteria, Company & Weight Scheme Schemas
 # --------------------------------------------------------------------------- #
