@@ -17,7 +17,7 @@ import { useMCDM } from "../context/MCDMContext";
 import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
 import { chartAxisColor, chartGridColor, escapeHtml } from "../lib/utils";
-import { MatrixStatusBar } from "../components/MatrixManager";
+import { DataSourceBadge } from "../components/DataSourceBadge";
 import { CompareResponse, CompareWeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
@@ -331,7 +331,9 @@ export const ComparePage: React.FC = () => {
         }
       />
 
-      <MatrixStatusBar />
+      <div>
+        <DataSourceBadge />
+      </div>
 
       {errorMsg && (
         <div className="p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900">

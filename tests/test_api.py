@@ -287,6 +287,12 @@ def test_api_validation_errors():
     res = client.post("/api/dematel", json={"criteria": ["A", "B"], "direct_matrix": [[1, 2], [2, 0]]})
     assert res.status_code == 422
 
+    # Fractional or out-of-range influence values in DEMATEL
+    res = client.post("/api/dematel", json={"criteria": ["A", "B"], "direct_matrix": [[0, 1.5], [2, 0]]})
+    assert res.status_code == 422
+    res = client.post("/api/dematel", json={"criteria": ["A", "B"], "direct_matrix": [[0, 5], [2, 0]]})
+    assert res.status_code == 422
+
 
 def test_api_criteria_and_demo():
     """Verify criteria retrieval and updated demo endpoint."""
@@ -463,7 +469,13 @@ def test_api_generator_workbook_and_sheets_preview():
     assert len(loaded["alternatives"]) == 10
     assert len(loaded["pairwise_matrix"]) == 9
     assert len(loaded["expert_panel"]) == 5
-    assert len(loaded["dematel_direct_matrix"]) == 9
+    dem = loaded["dematel_direct_matrix"]
+    assert len(dem) == 9
+    assert all(
+        isinstance(val, int) and 0 <= val <= 4 and (i != j or val == 0)
+        for i, row in enumerate(dem)
+        for j, val in enumerate(row)
+    )
     assert sum(loaded["weights"].values()) == pytest.approx(1.0, abs=1e-4)
 
 
