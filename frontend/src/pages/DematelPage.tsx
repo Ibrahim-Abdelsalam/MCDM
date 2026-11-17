@@ -14,6 +14,14 @@ import { DEMATELResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 
+const DEMATEL_SCALE_VALUES = [0, 1, 2, 3, 4] as const;
+
+const clampDematelInt = (raw: unknown): number => {
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return 0;
+  return Math.max(0, Math.min(4, Math.round(parsed)));
+};
+
 export const DematelPage: React.FC = () => {
   const { role, criteria, dematelMatrix, setDematelMatrix } = useMCDM();
   const { theme } = useTheme();
@@ -28,11 +36,8 @@ export const DematelPage: React.FC = () => {
   const n = criteria.length;
   const isSupplier = role === "supplier";
 
-  const handleCellChange = (i: number, j: number, valStr: string) => {
-    let val = parseFloat(valStr) || 0;
-    if (i === j) val = 0; // diagonal remains 0
-    if (val < 0) val = 0;
-    if (val > 4) val = 4;
+  const handleCellChange = (i: number, j: number, nextValue: number) => {
+    const val = i === j ? 0 : clampDematelInt(nextValue);
 
     const base =
       dematelMatrix.length === n && dematelMatrix.every((r) => r.length === n)
@@ -41,7 +46,9 @@ export const DematelPage: React.FC = () => {
             Array.from({ length: n }, (_, c) => (r === c ? 0 : 1))
           );
 
-    const nextMatrix = base.map((row) => [...row]);
+    const nextMatrix = base.map((row, rIdx) =>
+      row.map((cell, cIdx) => (rIdx === cIdx ? 0 : clampDematelInt(cell)))
+    );
     nextMatrix[i][j] = val;
     setDematelMatrix(nextMatrix);
   };
@@ -58,12 +65,15 @@ export const DematelPage: React.FC = () => {
       const critNames = criteria.map((c) => c.name);
       const alphaToUse = customAlpha !== undefined ? customAlpha : thresholdAlpha;
 
-      const matrixToUse =
+      const rawMatrix =
         dematelMatrix.length === n && dematelMatrix.every((row) => row.length === n)
           ? dematelMatrix
           : Array.from({ length: n }, (_, i) =>
-              Array.from({ length: n }, (_, j) => (i === j ? 0.0 : (i + j) % 3))
+              Array.from({ length: n }, (_, j) => (i === j ? 0 : (i + j) % 3))
             );
+      const matrixToUse = rawMatrix.map((row, i) =>
+        row.map((cell, j) => (i === j ? 0 : clampDematelInt(cell)))
+      );
 
       if (matrixToUse.every((row) => row.every((value) => value === 0))) {
         setDematelResult(null);
@@ -337,21 +347,24 @@ export const DematelPage: React.FC = () => {
                   </td>
                   {criteria.map((cj, j) => {
                     const isDiag = i === j;
-                    const val = dematelMatrix[i]?.[j] ?? 0;
+                    const val = isDiag ? 0 : clampDematelInt(dematelMatrix[i]?.[j] ?? 0);
                     return (
                       <td key={cj.name} className="p-2">
                         {isDiag ? (
                           <span className="font-mono text-slate-400 font-bold">0</span>
                         ) : (
-                          <input
-                            type="number"
-                            min="0"
-                            max="4"
-                            step="1"
+                          <select
                             value={val}
-                            onChange={(e) => handleCellChange(i, j, e.target.value)}
+                            onChange={(e) => handleCellChange(i, j, Number(e.target.value))}
+                            aria-label={`${ci.name} influence on ${cj.name}`}
                             className="w-16 px-1.5 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-brand-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
-                          />
+                          >
+                            {DEMATEL_SCALE_VALUES.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
                         )}
                       </td>
                     );

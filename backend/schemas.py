@@ -462,7 +462,7 @@ class DatasetVikorCompareResponse(BaseModel):
 class DEMATELRequest(BaseModel):
     criteria: list[str] = Field(..., min_length=2, description="List of criteria names (n >= 2)")
     direct_matrix: list[list[float]] = Field(
-        ..., description="Direct relation matrix Z (n x n) with zero diagonal and non-negative influences"
+        ..., description="Direct relation matrix Z (n x n) with integer influences in {0, 1, 2, 3, 4} and zero diagonal"
     )
     threshold: float | None = Field(
         None, description="Optional influence threshold alpha. Defaults to mean of total relation matrix if omitted"
@@ -478,8 +478,10 @@ class DEMATELRequest(BaseModel):
                 raise ValueError(f"Direct relation matrix must have zero on the diagonal; got {self.direct_matrix[i][i]} at [{i}][{i}].")
             for j in range(n):
                 val = self.direct_matrix[i][j]
-                if val < 0:
-                    raise ValueError(f"Direct influence at [{i}][{j}] must be non-negative (got {val}).")
+                if val < 0 or val > 4 or abs(val - round(val)) > 1e-9:
+                    raise ValueError(
+                        f"Direct influence at [{i}][{j}] must be an integer between 0 and 4 (got {val})."
+                    )
         return self
 
 

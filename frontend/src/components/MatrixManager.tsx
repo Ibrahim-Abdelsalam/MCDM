@@ -1,13 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-  Beaker,
   Building2,
   Check,
-  Database,
   Download,
   FolderOpen,
-  Pencil,
   Plus,
   Save,
   Search,
@@ -16,31 +13,14 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { DataSource, useMCDM } from "../context/MCDMContext";
+import { useMCDM } from "../context/MCDMContext";
 import { MatrixCsvResult, SCORE_SCALE_MAX, SCORE_SCALE_MIN, buildMatrixCsv, parseMatrixCsv, parseScore } from "../lib/matrixCsv";
 import { CompanyRecord } from "../types/api";
+import { DataSourceBadge } from "./DataSourceBadge";
 
 type ManagerTab = "matrix" | "repository";
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
-
-const SOURCE_STYLES: Record<DataSource, { label: string; className: string; icon: React.ReactNode }> = {
-  custom: {
-    label: "Custom User Matrix",
-    className: "bg-amber-50 text-amber-900 border-amber-300",
-    icon: <Pencil className="w-3.5 h-3.5" />,
-  },
-  demo: {
-    label: "Benchmark Demo",
-    className: "bg-slate-100 text-slate-800 border-slate-300",
-    icon: <Database className="w-3.5 h-3.5" />,
-  },
-  generated: {
-    label: "Generated Synthetic",
-    className: "bg-emerald-50 text-emerald-900 border-emerald-300",
-    icon: <Beaker className="w-3.5 h-3.5" />,
-  },
-};
 
 const inputClass =
   "px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white";
@@ -48,25 +28,6 @@ const secondaryButtonClass =
   "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 rounded-lg transition-colors disabled:opacity-40";
 const primaryButtonClass =
   "inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-brand-600 hover:bg-brand-700 text-white rounded-lg transition-colors shadow-sm disabled:opacity-40";
-
-// What is being ranked right now: typed or imported data, a demo, or generated data
-export const DataSourceBadge: React.FC = () => {
-  const { dataSource, alternatives, activeSeed } = useMCDM();
-  const style = SOURCE_STYLES[dataSource];
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full border ${style.className}`}
-      title="The data currently being ranked"
-    >
-      {style.icon}
-      <span>{style.label}</span>
-      <span className="font-normal opacity-80">
-        · {alternatives.length} {alternatives.length === 1 ? "company" : "companies"}
-        {dataSource === "generated" && activeSeed !== null ? ` · seed #${activeSeed}` : ""}
-      </span>
-    </span>
-  );
-};
 
 // Two clicks to delete, so a stray click cannot remove a file
 const ConfirmDeleteButton: React.FC<{ label: string; prompt: string; onConfirm: () => void; text?: string }> = ({ label, prompt, onConfirm, text }) => {

@@ -2,7 +2,8 @@ import React, { useState } from "react";
 import { Plus, Trash2, Check, Edit2, X } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { PageHeader } from "../components/PageHeader";
-import { DataSourceBadge, MatrixManagerButton } from "../components/MatrixManager";
+import { DataSourceBadge } from "../components/DataSourceBadge";
+import { MatrixManagerButton } from "../components/MatrixManager";
 
 export const CriteriaPage: React.FC = () => {
   const { role, criteria, addCriterion, removeCriterion, updateCriterion, updateCriterionType } = useMCDM();

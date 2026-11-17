@@ -530,7 +530,7 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
     - Group AHP crisp pairwise matrix (geometric mean of experts in AHP_Pairwise)
     - Group Fuzzy AHP TFN pairwise matrix (geometric mean of experts' TFNs)
     - Principal eigenvector AHP weights & Fuzzy AHP weights
-    - Group DEMATEL direct-influence matrix (arithmetic mean of experts in DEMATEL_Direct)
+    - Group DEMATEL direct-influence matrix (panel average from DEMATEL_Direct rounded to integer 0-4 scale)
     """
     sheets = _get_cached_sheets(
         seed=payload.seed, tfn_delta=payload.tfn_delta, n_suppliers=payload.n_suppliers, n_buyers=payload.n_buyers
@@ -625,7 +625,7 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
     crisp_average = {c: round(float(np.mean([e["ahp_weights"][c] for e in expert_panel])), 6) for c in crits_order}
     fuzzy_average = {c: round(panel_weights.fuzzy_average[c], 6) for c in crits_order}
 
-    # 4. DEMATEL Direct Matrix: arithmetic mean of the same panel
+    # 4. DEMATEL Direct Matrix: panel average rounded to standard integer 0-4 scale
     dem_df = sheets["DEMATEL_Direct"]
     dem_year = dem_df[(dem_df["year"] == year) & (dem_df["expert_id"].isin(expert_ids))]
     dem_matrices: list[np.ndarray] = []
@@ -637,6 +637,8 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         dem_matrices.append(dmat)
 
     combined_dematel = np.mean(np.stack(dem_matrices, axis=0), axis=0) if dem_matrices else np.zeros((n_crits, n_crits))
+    dematel_int = np.clip(np.rint(combined_dematel), 0, 4).astype(int)
+    np.fill_diagonal(dematel_int, 0)
     panel_crs = [e["cr"] for e in expert_panel]
 
     return {
@@ -654,7 +656,7 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         "crisp_weights": crisp_average,
         "pairwise_matrix": expert_panel[0]["pairwise_matrix"],
         "expert_panel": expert_panel,
-        "dematel_direct_matrix": [[round(float(combined_dematel[i, j]), 4) for j in range(n_crits)] for i in range(n_crits)],
+        "dematel_direct_matrix": [[int(dematel_int[i, j]) for j in range(n_crits)] for i in range(n_crits)],
         "summary": {
             "experts_in_panel": len(expert_panel),
             "individual_cr_mean": round(float(np.mean(panel_crs)), 4),
