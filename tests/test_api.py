@@ -826,5 +826,205 @@ def test_api_compare_weights():
     assert "same_top1" in data
 
 
+def test_api_solve_workspace_vikor_compare_matches_single_solves():
+    """POST /api/solve/vikor-compare derives or uses AHP/FAHP weights and matches single VIKOR solves."""
+    demo = client.get("/api/demo-data").json()["supplier_scenario"]
+    criteria = demo["criteria"]
+    alternatives = demo["alternatives"]
+    pairwise = demo["pairwise_matrix"]
 
+    # 1. Derive Crisp AHP & Fuzzy AHP from pairwise_matrix
+    cmp_res = client.post(
+        "/api/solve/vikor-compare",
+        json={
+            "criteria": criteria,
+            "alternatives": alternatives,
+            "vikor_v": 0.5,
+            "pairwise_matrix": pairwise,
+            "tfn_delta": 1.0,
+        },
+    )
+    assert cmp_res.status_code == 200
+    body = cmp_res.json()
+    assert body["weight_origin"] == "pairwise_matrix"
+    assert len(body["weight_comparison"]) == len(criteria)
+    for w_row in body["weight_comparison"]:
+        assert w_row["w_ahp"] == pytest.approx(body["weights_ahp"][w_row["criterion"]], abs=1e-6)
+        assert w_row["w_fahp"] == pytest.approx(body["weights_fahp"][w_row["criterion"]], abs=1e-6)
+        assert w_row["diff"] == pytest.approx(w_row["w_fahp"] - w_row["w_ahp"], abs=1e-5)
+
+    # Confirm AHP & FAHP rankings match individual POST /api/solve calls
+    single_ahp = client.post(
+        "/api/solve",
+        json={
+            "method": "VIKOR",
+            "criteria": criteria,
+            "alternatives": alternatives,
+            "weights": body["weights_ahp"],
+            "vikor_v": 0.5,
+        },
+    )
+    single_fahp = client.post(
+        "/api/solve",
+        json={
+            "method": "VIKOR",
+            "criteria": criteria,
+            "alternatives": alternatives,
+            "weights": body["weights_fahp"],
+            "vikor_v": 0.5,
+        },
+    )
+    assert single_ahp.status_code == 200
+    assert single_fahp.status_code == 200
+
+    for got, exp in zip(body["ahp_rankings"], single_ahp.json()["rankings"]):
+        assert got["id"] == exp["id"]
+        assert got["rank"] == exp["rank"]
+        assert got["score"] == pytest.approx(exp["score"], abs=1e-5)
+
+    for got, exp in zip(body["fahp_rankings"], single_fahp.json()["rankings"]):
+        assert got["id"] == exp["id"]
+        assert got["rank"] == exp["rank"]
+        assert got["score"] == pytest.approx(exp["score"], abs=1e-5)
+
+    for row in body["comparison_rows"]:
+        assert row["rank_diff"] == row["rank_ahp"] - row["rank_fahp"]
+        assert row["score_diff"] == pytest.approx(row["score_fahp"] - row["score_ahp"], abs=1e-5)
+
+    assert body["summary"]["total_rows"] == len(alternatives)
+    assert body["summary"]["num_contexts"] == 1
+    assert 0.0 <= body["summary"]["same_top1_rate"] <= 1.0
+    assert -1.0 <= body["summary"]["mean_spearman_rho"] <= 1.0
+    assert -1.0 <= body["summary"]["mean_kendall_tau"] <= 1.0
+    ctx_metric = body["context_metrics"][0]
+    assert set(ctx_metric["compromise_ahp"].keys()) >= {"dq", "condition_1", "condition_2", "group", "status"}
+    assert set(ctx_metric["compromise_fahp"].keys()) >= {"dq", "condition_1", "condition_2", "group", "status"}
+
+    # 2. Explicit weights_ahp and weights_fahp take applied_weights precedence
+    explicit_res = client.post(
+        "/api/solve/vikor-compare",
+        json={
+            "criteria": criteria,
+            "alternatives": alternatives,
+            "vikor_v": 0.6,
+            "weights_ahp": body["weights_ahp"],
+            "weights_fahp": body["weights_fahp"],
+            "pairwise_matrix": pairwise,
+        },
+    )
+    assert explicit_res.status_code == 200
+    assert explicit_res.json()["weight_origin"] == "applied_weights"
+
+    # 3. Validation errors return 422
+    bad_shape = client.post(
+        "/api/solve/vikor-compare",
+        json={
+            "criteria": criteria,
+            "alternatives": alternatives,
+            "pairwise_matrix": [[1.0, 1.0], [1.0, 1.0]],
+        },
+    )
+    assert bad_shape.status_code == 422
+
+    bad_weight_key = client.post(
+        "/api/solve/vikor-compare",
+        json={
+            "criteria": criteria,
+            "alternatives": alternatives,
+            "weights_ahp": {"NonExistentCriterion": 1.0},
+        },
+    )
+    assert bad_weight_key.status_code == 422
+
+
+def test_api_solve_dataset_vikor_compare_matches_single_and_preserves_isolation():
+    """POST /api/solve/dataset/vikor-compare matches single dataset VIKOR runs using average_expert_weights."""
+    all_years_cmp = client.post(
+        "/api/solve/dataset/vikor-compare",
+        json={
+            "entity_type": "supplier",
+            "seed": 42,
+            "year": None,
+            "industry": None,
+            "scope": "pool_wide",
+            "vikor_v": 0.5,
+        },
+    )
+    assert all_years_cmp.status_code == 200
+    all_body = all_years_cmp.json()
+    assert {r["year"] for r in all_body["ahp_rankings"]} == {2018, 2019, 2020, 2021, 2022, 2023}
+    assert all_body["summary"]["num_contexts"] == 6
+    assert len(all_body["context_metrics"]) == 6
+    assert len(all_body["weight_comparison"]) == len(all_body["criteria"])
+
+    # Compare 2021 isolated call against all-years 2021 slice and individual /api/solve/dataset runs
+    yr_cmp = client.post(
+        "/api/solve/dataset/vikor-compare",
+        json={
+            "entity_type": "supplier",
+            "seed": 42,
+            "year": 2021,
+            "industry": None,
+            "scope": "pool_wide",
+            "vikor_v": 0.5,
+        },
+    )
+    assert yr_cmp.status_code == 200
+    yr_body = yr_cmp.json()
+
+    slice_ahp = [r for r in all_body["ahp_rankings"] if r["year"] == 2021]
+    slice_fahp = [r for r in all_body["fahp_rankings"] if r["year"] == 2021]
+    assert [(r["id"], r["rank"], r["score"]) for r in slice_ahp] == [
+        (r["id"], r["rank"], r["score"]) for r in yr_body["ahp_rankings"]
+    ]
+    assert [(r["id"], r["rank"], r["score"]) for r in slice_fahp] == [
+        (r["id"], r["rank"], r["score"]) for r in yr_body["fahp_rankings"]
+    ]
+
+    ds_ahp = client.post(
+        "/api/solve/dataset",
+        json={
+            "method": "VIKOR",
+            "entity_type": "supplier",
+            "seed": 42,
+            "year": 2021,
+            "industry": None,
+            "scope": "pool_wide",
+            "weight_source": "crisp_ahp",
+            "vikor_v": 0.5,
+        },
+    ).json()
+    ds_fahp = client.post(
+        "/api/solve/dataset",
+        json={
+            "method": "VIKOR",
+            "entity_type": "supplier",
+            "seed": 42,
+            "year": 2021,
+            "industry": None,
+            "scope": "pool_wide",
+            "weight_source": "fuzzy_ahp",
+            "vikor_v": 0.5,
+        },
+    ).json()
+
+    assert [(r["id"], r["rank"], pytest.approx(r["score"], abs=1e-6)) for r in yr_body["ahp_rankings"]] == [
+        (r["id"], r["rank"], r["score"]) for r in ds_ahp["rankings"]
+    ]
+    assert [(r["id"], r["rank"], pytest.approx(r["score"], abs=1e-6)) for r in yr_body["fahp_rankings"]] == [
+        (r["id"], r["rank"], r["score"]) for r in ds_fahp["rankings"]
+    ]
+
+    for row in yr_body["comparison_rows"]:
+        assert row["rank_diff"] == row["rank_ahp"] - row["rank_fahp"]
+        assert row["score_diff"] == pytest.approx(row["score_fahp"] - row["score_ahp"], abs=1e-5)
+
+    for w_row in yr_body["weight_comparison"]:
+        assert w_row["diff"] == pytest.approx(w_row["w_fahp"] - w_row["w_ahp"], abs=1e-5)
+
+    # Validation errors return 422 cleanly
+    assert client.post("/api/solve/dataset/vikor-compare", json={"year": 1999}).status_code == 422
+    assert (
+        client.post("/api/solve/dataset/vikor-compare", json={"industry": "NonExistent"}).status_code == 422
+    )
 

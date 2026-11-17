@@ -260,6 +260,168 @@ class DatasetSolveResponse(BaseModel):
     intermediates: dict[str, Any] = Field(default_factory=dict)
 
 
+class VikorCompareWeightRow(BaseModel):
+    criterion: str
+    w_ahp: float
+    w_fahp: float
+    diff: float = Field(..., description="w_fahp - w_ahp")
+
+
+class VikorComparisonRow(BaseModel):
+    id: str
+    year: int | None = None
+    industry: str | None = None
+    context: str
+    country: str | None = None
+    company_size: str | None = None
+    score_ahp: float
+    rank_ahp: int
+    s_ahp: float
+    r_ahp: float
+    q_ahp: float
+    score_fahp: float
+    rank_fahp: int
+    s_fahp: float
+    r_fahp: float
+    q_fahp: float
+    rank_diff: int = Field(..., description="rank_ahp - rank_fahp (positive means Fuzzy AHP ranks higher)")
+    score_diff: float = Field(..., description="score_fahp - score_ahp")
+    raw_scores: dict[str, float] | None = None
+
+
+class VikorContextCompareMetric(BaseModel):
+    context: str
+    m: int
+    spearman_rho: float
+    kendall_tau: float
+    same_top1: bool
+    top1_ahp: list[str]
+    top1_fahp: list[str]
+    top3_overlap: float
+    top5_overlap: float
+    mean_abs_rank_diff: float
+    max_abs_rank_diff: int
+    rank_changes_count: int
+    compromise_ahp: dict[str, Any] = Field(default_factory=dict)
+    compromise_fahp: dict[str, Any] = Field(default_factory=dict)
+
+
+class VikorCompareSummary(BaseModel):
+    mean_spearman_rho: float
+    mean_kendall_tau: float
+    same_top1_rate: float
+    mean_top3_overlap: float
+    mean_top5_overlap: float
+    rank_changes_count: int
+    total_rows: int
+    num_contexts: int
+
+
+class WorkspaceVikorCompareRequest(BaseModel):
+    criteria: list[CriterionDef] = Field(..., min_length=2)
+    alternatives: list[AlternativeDef] = Field(..., min_length=2)
+    vikor_v: float = Field(0.5, ge=0.0, le=1.0, description="VIKOR compromise parameter v in [0, 1]")
+    weights_ahp: dict[str, float] | None = Field(
+        None, description="Optional explicit Crisp AHP weights"
+    )
+    weights_fahp: dict[str, float | list[float]] | None = Field(
+        None, description="Optional explicit Fuzzy AHP weights"
+    )
+    pairwise_matrix: list[list[float]] | None = Field(
+        None, description="Optional n x n crisp Saaty matrix used to derive Crisp AHP & Fuzzy AHP weights"
+    )
+    fuzzy_matrix: list[list[list[float]]] | None = Field(
+        None, description="Optional n x n x 3 fuzzy pairwise matrix"
+    )
+    tfn_delta: float = Field(1.0, ge=0.0, le=3.0)
+
+    @model_validator(mode="after")
+    def validate_inputs(self) -> WorkspaceVikorCompareRequest:
+        crit_names = {c.name for c in self.criteria}
+        for alt in self.alternatives:
+            for c_name in crit_names:
+                if c_name not in alt.scores:
+                    raise ValueError(f"Alternative '{alt.id}' is missing score for criterion '{c_name}'.")
+        for label, w_map in (("weights_ahp", self.weights_ahp), ("weights_fahp", self.weights_fahp)):
+            if w_map is not None:
+                for w_k in w_map:
+                    if w_k not in crit_names:
+                        raise ValueError(f"Unknown criterion '{w_k}' in {label}.")
+        n = len(self.criteria)
+        if self.pairwise_matrix is not None and len(self.pairwise_matrix) > 0:
+            if len(self.pairwise_matrix) != n or any(len(row) != n for row in self.pairwise_matrix):
+                raise ValueError(f"pairwise_matrix shape must be ({n}x{n}) matching criteria count.")
+        if self.fuzzy_matrix is not None and len(self.fuzzy_matrix) > 0:
+            if len(self.fuzzy_matrix) != n or any(len(row) != n for row in self.fuzzy_matrix):
+                raise ValueError(f"fuzzy_matrix shape must be ({n}x{n}) matching criteria count.")
+        return self
+
+
+class WorkspaceVikorCompareResponse(BaseModel):
+    vikor_v: float
+    weight_origin: str
+    criteria: list[CriterionDef]
+    ahp_rankings: list[RankedAlternative]
+    fahp_rankings: list[RankedAlternative]
+    ahp_intermediates: dict[str, Any] = Field(default_factory=dict)
+    fahp_intermediates: dict[str, Any] = Field(default_factory=dict)
+    weights_ahp: dict[str, float]
+    weights_fahp: dict[str, float]
+    weight_comparison: list[VikorCompareWeightRow]
+    comparison_rows: list[VikorComparisonRow]
+    context_metrics: list[VikorContextCompareMetric]
+    summary: VikorCompareSummary
+
+
+class DatasetVikorCompareRequest(BaseModel):
+    entity_type: Literal["supplier", "buyer"] = "supplier"
+    seed: int = Field(42, ge=0, le=999999)
+    tfn_delta: float = Field(1.0, ge=0.1, le=3.0)
+    n_suppliers: int = Field(100, ge=5, le=500)
+    n_buyers: int = Field(25, ge=5, le=200)
+    year: int | None = Field(
+        2023,
+        description="Single year to rank (2018-2023), or null to evaluate all years independently",
+    )
+    industry: str | None = Field(
+        None,
+        description="Single industry filter, or null for all industries",
+    )
+    scope: Literal["pool_wide", "per_industry"] = Field(
+        "pool_wide",
+        description="When industry is null: 'pool_wide' ranks all qualified entities of each year in one matrix; 'per_industry' ranks separately within each (year, industry) context.",
+    )
+    vikor_v: float = Field(0.5, ge=0.0, le=1.0, description="VIKOR compromise parameter v in [0, 1]")
+
+
+class DatasetVikorCompareResponse(BaseModel):
+    entity_type: str
+    seed: int
+    year: int | None
+    industry: str | None
+    scope: str
+    vikor_v: float
+    available_years: list[int]
+    available_industries: list[str]
+    criteria: list[CriterionDef]
+    ahp_rankings: list[DatasetRankedRow]
+    fahp_rankings: list[DatasetRankedRow]
+    weights_ahp_used: dict[str, float]
+    weights_fahp_used: dict[str, float]
+    weights_ahp_by_context: dict[str, dict[str, float]] = Field(default_factory=dict)
+    weights_fahp_by_context: dict[str, dict[str, float]] = Field(default_factory=dict)
+    weight_comparison: list[VikorCompareWeightRow]
+    comparison_rows: list[VikorComparisonRow]
+    context_metrics: list[VikorContextCompareMetric]
+    summary: VikorCompareSummary
+    excluded_unqualified_count: int
+    excluded_unqualified_by_year: dict[int, int] = Field(default_factory=dict)
+    skipped_contexts: list[SkippedContextInfo] = Field(default_factory=list)
+    total_qualified_rows: int
+    ahp_intermediates: dict[str, Any] = Field(default_factory=dict)
+    fahp_intermediates: dict[str, Any] = Field(default_factory=dict)
+
+
 # --------------------------------------------------------------------------- #
 # 3. DEMATEL Endpoint Schemas
 # --------------------------------------------------------------------------- #

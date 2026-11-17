@@ -143,6 +143,130 @@ export interface DatasetSolveResponse {
   intermediates: Record<string, any>;
 }
 
+export interface VikorCompareWeightRow {
+  criterion: string;
+  w_ahp: number;
+  w_fahp: number;
+  diff: number;
+}
+
+export interface VikorComparisonRow {
+  id: string;
+  year?: number | null;
+  industry?: string | null;
+  context: string;
+  country?: string | null;
+  company_size?: string | null;
+  score_ahp: number;
+  rank_ahp: number;
+  s_ahp: number;
+  r_ahp: number;
+  q_ahp: number;
+  score_fahp: number;
+  rank_fahp: number;
+  s_fahp: number;
+  r_fahp: number;
+  q_fahp: number;
+  rank_diff: number;
+  score_diff: number;
+  raw_scores?: Record<string, number> | null;
+}
+
+export interface VikorContextCompareMetric {
+  context: string;
+  m: number;
+  spearman_rho: number;
+  kendall_tau: number;
+  same_top1: boolean;
+  top1_ahp: string[];
+  top1_fahp: string[];
+  top3_overlap: number;
+  top5_overlap: number;
+  mean_abs_rank_diff: number;
+  max_abs_rank_diff: number;
+  rank_changes_count: number;
+  compromise_ahp: Record<string, any>;
+  compromise_fahp: Record<string, any>;
+}
+
+export interface VikorCompareSummary {
+  mean_spearman_rho: number;
+  mean_kendall_tau: number;
+  same_top1_rate: number;
+  mean_top3_overlap: number;
+  mean_top5_overlap: number;
+  rank_changes_count: number;
+  total_rows: number;
+  num_contexts: number;
+}
+
+export interface WorkspaceVikorCompareRequest {
+  criteria: CriterionDef[];
+  alternatives: AlternativeDef[];
+  vikor_v?: number;
+  weights_ahp?: Record<string, number>;
+  weights_fahp?: Record<string, number | number[]>;
+  pairwise_matrix?: number[][];
+  fuzzy_matrix?: number[][][];
+  tfn_delta?: number;
+}
+
+export interface WorkspaceVikorCompareResponse {
+  vikor_v: number;
+  weight_origin: string;
+  criteria: CriterionDef[];
+  ahp_rankings: RankedAlternative[];
+  fahp_rankings: RankedAlternative[];
+  ahp_intermediates: Record<string, any>;
+  fahp_intermediates: Record<string, any>;
+  weights_ahp: Record<string, number>;
+  weights_fahp: Record<string, number>;
+  weight_comparison: VikorCompareWeightRow[];
+  comparison_rows: VikorComparisonRow[];
+  context_metrics: VikorContextCompareMetric[];
+  summary: VikorCompareSummary;
+}
+
+export interface DatasetVikorCompareRequest {
+  entity_type: "supplier" | "buyer";
+  seed: number;
+  tfn_delta: number;
+  n_suppliers: number;
+  n_buyers: number;
+  year: number | null;
+  industry: string | null;
+  scope: DatasetScope;
+  vikor_v?: number;
+}
+
+export interface DatasetVikorCompareResponse {
+  entity_type: "supplier" | "buyer";
+  seed: number;
+  year: number | null;
+  industry: string | null;
+  scope: string;
+  vikor_v: number;
+  available_years: number[];
+  available_industries: string[];
+  criteria: CriterionDef[];
+  ahp_rankings: DatasetRankedRow[];
+  fahp_rankings: DatasetRankedRow[];
+  weights_ahp_used: Record<string, number>;
+  weights_fahp_used: Record<string, number>;
+  weights_ahp_by_context: Record<string, Record<string, number>>;
+  weights_fahp_by_context: Record<string, Record<string, number>>;
+  weight_comparison: VikorCompareWeightRow[];
+  comparison_rows: VikorComparisonRow[];
+  context_metrics: VikorContextCompareMetric[];
+  summary: VikorCompareSummary;
+  excluded_unqualified_count: number;
+  excluded_unqualified_by_year: Record<number, number>;
+  skipped_contexts: SkippedContextInfo[];
+  total_qualified_rows: number;
+  ahp_intermediates: Record<string, any>;
+  fahp_intermediates: Record<string, any>;
+}
+
 export interface InfluenceEdge {
   source: string;
   target: string;

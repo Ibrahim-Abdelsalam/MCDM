@@ -17,10 +17,16 @@ import {
   CompareWeightsResponse,
   CriterionDef,
   RankedAlternative,
+  WorkspaceVikorCompareResponse,
 } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 import { MatrixStatusBar } from "../components/MatrixManager";
+import {
+  NormalizedVikorRow,
+  VikorCompareSection,
+  VikorViewTab,
+} from "../components/VikorCompareSection";
 
 type SolverMethod = "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
 type WeightMode = "AHP" | "FUZZY_AHP" | "COMPARE";
@@ -43,6 +49,8 @@ interface HoverInspectionState {
   id: string;
   rank: number;
   score: number;
+  methodLabel?: string;
+  weightsOverride?: Record<string, number>;
   rawScores: Record<string, number | number[]> | null;
   intermediates: Record<string, number | string> | null;
   x: number;
@@ -60,6 +68,8 @@ export const RankingPage: React.FC = () => {
     weights,
     crispWeights,
     fuzzyAhpWeights,
+    pairwiseMatrix,
+    tfnDelta,
     alternatives,
   } = useMCDM();
 
@@ -69,6 +79,7 @@ export const RankingPage: React.FC = () => {
   const [selectedMethod, setSelectedMethod] = useState<SolverMethod>("TOPSIS");
   const [weightMode, setWeightMode] = useState<WeightMode>("AHP");
   const [vikorV, setVikorV] = useState(0.5);
+  const [vikorViewTab, setVikorViewTab] = useState<VikorViewTab>("comparison");
 
   // Sorting
   const [sortCol, setSortCol] = useState<SortColumn>("rank");
@@ -79,6 +90,7 @@ export const RankingPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [workspaceResults, setWorkspaceResults] = useState<RankedAlternative[]>([]);
   const [weightComparison, setWeightComparison] = useState<CompareWeightsResponse | null>(null);
+  const [vikorCompareResult, setVikorCompareResult] = useState<WorkspaceVikorCompareResponse | null>(null);
 
   // Resolved criteria weights
   const resolvedAhpWeights =
@@ -105,6 +117,7 @@ export const RankingPage: React.FC = () => {
     if (alternatives.length === 0 || criteria.length === 0) {
       setWorkspaceResults([]);
       setWeightComparison(null);
+      setVikorCompareResult(null);
       setErrorMsg(
         "No companies to rank. Add or import some with Manage Decision Matrix & Entities, or load a scenario from Data Generation."
       );
@@ -113,16 +126,24 @@ export const RankingPage: React.FC = () => {
     if (alternatives.length < 2) {
       setWorkspaceResults([]);
       setWeightComparison(null);
+      setVikorCompareResult(null);
       setErrorMsg("MCDM ranking requires at least 2 alternatives to evaluate.");
       return;
     }
     if (criteria.length < 2) {
       setWorkspaceResults([]);
       setWeightComparison(null);
+      setVikorCompareResult(null);
       setErrorMsg("MCDM ranking requires at least 2 criteria.");
       return;
     }
-    if (Object.keys(activeWorkspaceWeights).length === 0) {
+    if (
+      selectedMethod === "VIKOR"
+        ? Object.keys(resolvedAhpWeights).length === 0 &&
+          Object.keys(resolvedFuzzyWeights).length === 0 &&
+          pairwiseMatrix.length !== criteria.length
+        : Object.keys(activeWorkspaceWeights).length === 0
+    ) {
       setErrorMsg("System criteria weights are empty. Please configure and verify weights in Criteria Weights page.");
       return;
     }
@@ -132,32 +153,52 @@ export const RankingPage: React.FC = () => {
     setHoveredAltData(null);
 
     try {
-      const [res, compRes] = await Promise.all([
-        api.solve({
-          method: selectedMethod,
+      if (selectedMethod === "VIKOR") {
+        const res = await api.solveWorkspaceVikorCompare({
           criteria,
-          weights: activeWorkspaceWeights,
           alternatives,
           vikor_v: vikorV,
-        }),
-        selectedMethod === "TOPSIS" &&
-        Object.keys(resolvedAhpWeights).length > 0 &&
-        Object.keys(resolvedFuzzyWeights).length > 0
-          ? api.compareWeights({
-              criteria,
-              alternatives,
-              weights_ahp: resolvedAhpWeights,
-              weights_fuzzy: resolvedFuzzyWeights,
-            })
-          : Promise.resolve(null),
-      ]);
-      if (run !== latestRun.current) return;
+          ...(Object.keys(resolvedAhpWeights).length > 0 && { weights_ahp: resolvedAhpWeights }),
+          ...(Object.keys(resolvedFuzzyWeights).length > 0 && { weights_fahp: resolvedFuzzyWeights }),
+          ...(pairwiseMatrix.length === criteria.length && { pairwise_matrix: pairwiseMatrix }),
+          tfn_delta: tfnDelta,
+        });
+        if (run !== latestRun.current) return;
 
-      setWorkspaceResults(res.rankings);
-      if (compRes) {
-        setWeightComparison(compRes);
+        setVikorCompareResult(res);
+        setWorkspaceResults(res.fahp_rankings);
+        setWeightComparison(null);
+        const topList = vikorViewTab === "crisp_ahp" ? res.ahp_rankings : res.fahp_rankings;
+        setSelectedRadarKeys(topList.slice(0, 3).map((r) => r.id));
+      } else {
+        const [res, compRes] = await Promise.all([
+          api.solve({
+            method: selectedMethod,
+            criteria,
+            weights: activeWorkspaceWeights,
+            alternatives,
+            vikor_v: vikorV,
+          }),
+          selectedMethod === "TOPSIS" &&
+          Object.keys(resolvedAhpWeights).length > 0 &&
+          Object.keys(resolvedFuzzyWeights).length > 0
+            ? api.compareWeights({
+                criteria,
+                alternatives,
+                weights_ahp: resolvedAhpWeights,
+                weights_fuzzy: resolvedFuzzyWeights,
+              })
+            : Promise.resolve(null),
+        ]);
+        if (run !== latestRun.current) return;
+
+        setVikorCompareResult(null);
+        setWorkspaceResults(res.rankings);
+        if (compRes) {
+          setWeightComparison(compRes);
+        }
+        setSelectedRadarKeys(res.rankings.slice(0, 3).map((r) => r.id));
       }
-      setSelectedRadarKeys(res.rankings.slice(0, 3).map((r) => r.id));
     } catch (err: any) {
       if (run === latestRun.current) {
         setErrorMsg(err?.message || "Failed to execute MCDM ranking.");
@@ -180,6 +221,7 @@ export const RankingPage: React.FC = () => {
     latestRun.current += 1;
     setWorkspaceResults([]);
     setWeightComparison(null);
+    setVikorCompareResult(null);
   }, [
     role,
     criteria,
@@ -187,22 +229,39 @@ export const RankingPage: React.FC = () => {
     weights,
     crispWeights,
     fuzzyAhpWeights,
+    pairwiseMatrix,
+    tfnDelta,
     selectedMethod,
     weightMode,
     vikorV,
   ]);
 
+  const toNormalizedRow = (r: RankedAlternative): NormalizedDisplayRow => ({
+    rowKey: r.id,
+    id: r.id,
+    rank: r.rank,
+    score: r.score,
+    rawScores: r.raw_scores ?? alternatives.find((a) => a.id === r.id)?.scores ?? null,
+    intermediates: r.intermediates ?? null,
+  });
+
+  const vikorAhpRows: NormalizedVikorRow[] = useMemo(
+    () => (vikorCompareResult?.ahp_rankings ?? []).map(toNormalizedRow),
+    [vikorCompareResult, alternatives]
+  );
+
+  const vikorFahpRows: NormalizedVikorRow[] = useMemo(
+    () => (vikorCompareResult?.fahp_rankings ?? []).map(toNormalizedRow),
+    [vikorCompareResult, alternatives]
+  );
+
   // Normalized rows
   const allRows: NormalizedDisplayRow[] = useMemo(() => {
-    return workspaceResults.map((r) => ({
-      rowKey: r.id,
-      id: r.id,
-      rank: r.rank,
-      score: r.score,
-      rawScores: r.raw_scores ?? alternatives.find((a) => a.id === r.id)?.scores ?? null,
-      intermediates: r.intermediates ?? null,
-    }));
-  }, [workspaceResults, alternatives]);
+    if (selectedMethod === "VIKOR") {
+      return vikorViewTab === "crisp_ahp" ? vikorAhpRows : vikorFahpRows;
+    }
+    return workspaceResults.map(toNormalizedRow);
+  }, [selectedMethod, vikorViewTab, vikorAhpRows, vikorFahpRows, workspaceResults, alternatives]);
 
   // Sorted table rows
   const displayedRows = useMemo(() => {
@@ -340,16 +399,109 @@ export const RankingPage: React.FC = () => {
     );
   };
 
-  const openHoverForRow = (r: NormalizedDisplayRow, e: React.MouseEvent) => {
+  const openHoverForRow = (
+    r: NormalizedDisplayRow,
+    e: React.MouseEvent,
+    methodLabel?: string,
+    weightsOverride?: Record<string, number>
+  ) => {
     setHoveredAltData({
       id: r.id,
       rank: r.rank,
       score: r.score,
+      methodLabel,
+      weightsOverride,
       rawScores: r.rawScores,
       intermediates: r.intermediates,
       x: e.clientX,
       y: e.clientY,
     });
+  };
+
+  const renderCriteriaWeightsLine = (
+    mode: WeightMode,
+    ahpMap: Record<string, number>,
+    fuzzyMap: Record<string, number>
+  ) => {
+    if (criteria.length === 0) return null;
+
+    if (mode === "AHP") {
+      return (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 w-full">
+          <span className="font-bold text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1">
+            <span>Applied Traditional AHP Weights:</span>
+          </span>
+          {criteria.map((c) => {
+            const w = ahpMap[c.name] ?? 0;
+            return (
+              <span
+                key={c.name}
+                className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-mono border border-slate-200 dark:border-slate-700 shadow-xs"
+              >
+                {c.name}: <strong className="text-blue-700 dark:text-blue-300">{(w * 100).toFixed(1)}%</strong>{" "}
+                <span className="text-[10px] text-slate-400 font-normal">({w.toFixed(4)})</span>
+              </span>
+            );
+          })}
+        </div>
+      );
+    }
+
+    if (mode === "FUZZY_AHP") {
+      return (
+        <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 w-full">
+          <span className="font-bold text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1">
+            <span>Applied Fuzzy AHP Weights:</span>
+          </span>
+          {criteria.map((c) => {
+            const w = fuzzyMap[c.name] ?? 0;
+            return (
+              <span
+                key={c.name}
+                className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-mono border border-slate-200 dark:border-slate-700 shadow-xs"
+              >
+                {c.name}: <strong className="text-emerald-700 dark:text-emerald-300">{(w * 100).toFixed(1)}%</strong>{" "}
+                <span className="text-[10px] text-slate-400 font-normal">({w.toFixed(4)})</span>
+              </span>
+            );
+          })}
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 w-full">
+        <span className="font-bold text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1">
+          <span>Criteria Weights (1. Traditional AHP vs. 2. Fuzzy AHP · Difference):</span>
+        </span>
+        {criteria.map((c) => {
+          const wAhp = ahpMap[c.name] ?? 0;
+          const wFuzzy = fuzzyMap[c.name] ?? 0;
+          const diff = wAhp - wFuzzy;
+          return (
+            <span
+              key={c.name}
+              className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-mono border border-slate-200 dark:border-slate-700 shadow-xs"
+            >
+              {c.name}:{" "}
+              <span className="text-blue-700 dark:text-blue-300 font-semibold">{wAhp.toFixed(4)}</span> vs{" "}
+              <span className="text-emerald-700 dark:text-emerald-300 font-semibold">{wFuzzy.toFixed(4)}</span>{" "}
+              <span
+                className={`font-bold ${
+                  Math.abs(diff) < 1e-4
+                    ? "text-slate-400"
+                    : diff > 0
+                    ? "text-blue-600 dark:text-blue-400"
+                    : "text-amber-600 dark:text-amber-400"
+                }`}
+              >
+                (Δ {diff >= 0 ? `+${diff.toFixed(4)}` : diff.toFixed(4)})
+              </span>
+            </span>
+          );
+        })}
+      </div>
+    );
   };
 
   return (
@@ -432,90 +584,87 @@ export const RankingPage: React.FC = () => {
               </div>
 
               {/* Criteria Weights for each page / view */}
-              {weightMode === "AHP" && criteria.length > 0 && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 w-full">
-                  <span className="font-bold text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1">
-                    <span>Applied Traditional AHP Weights:</span>
-                  </span>
-                  {criteria.map((c) => {
-                    const w = resolvedAhpWeights[c.name] ?? 0;
-                    return (
-                      <span
-                        key={c.name}
-                        className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-mono border border-slate-200 dark:border-slate-700 shadow-xs"
-                      >
-                        {c.name}: <strong className="text-blue-700 dark:text-blue-300">{(w * 100).toFixed(1)}%</strong> <span className="text-[10px] text-slate-400 font-normal">({w.toFixed(4)})</span>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-
-              {weightMode === "FUZZY_AHP" && criteria.length > 0 && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 w-full">
-                  <span className="font-bold text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1">
-                    <span>Applied Fuzzy AHP Weights:</span>
-                  </span>
-                  {criteria.map((c) => {
-                    const w = resolvedFuzzyWeights[c.name] ?? 0;
-                    return (
-                      <span
-                        key={c.name}
-                        className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-mono border border-slate-200 dark:border-slate-700 shadow-xs"
-                      >
-                        {c.name}: <strong className="text-emerald-700 dark:text-emerald-300">{(w * 100).toFixed(1)}%</strong> <span className="text-[10px] text-slate-400 font-normal">({w.toFixed(4)})</span>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-
-              {weightMode === "COMPARE" && criteria.length > 0 && (
-                <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60 w-full">
-                  <span className="font-bold text-slate-500 dark:text-slate-400 mr-1 flex items-center gap-1">
-                    <span>Criteria Weights (1. Traditional AHP vs. 2. Fuzzy AHP · Difference):</span>
-                  </span>
-                  {criteria.map((c) => {
-                    const wAhp = resolvedAhpWeights[c.name] ?? 0;
-                    const wFuzzy = resolvedFuzzyWeights[c.name] ?? 0;
-                    const diff = wAhp - wFuzzy;
-                    return (
-                      <span
-                        key={c.name}
-                        className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-mono border border-slate-200 dark:border-slate-700 shadow-xs"
-                      >
-                        {c.name}:{" "}
-                        <span className="text-blue-700 dark:text-blue-300 font-semibold">{wAhp.toFixed(4)}</span> vs{" "}
-                        <span className="text-emerald-700 dark:text-emerald-300 font-semibold">{wFuzzy.toFixed(4)}</span>{" "}
-                        <span className={`font-bold ${Math.abs(diff) < 1e-4 ? "text-slate-400" : diff > 0 ? "text-blue-600 dark:text-blue-400" : "text-amber-600 dark:text-amber-400"}`}>
-                          (Δ {diff >= 0 ? `+${diff.toFixed(4)}` : diff.toFixed(4)})
-                        </span>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
+              {renderCriteriaWeightsLine(weightMode, resolvedAhpWeights, resolvedFuzzyWeights)}
             </div>
           )}
 
           {selectedMethod === "VIKOR" && (
-            <div className="flex flex-wrap items-center justify-center gap-4 px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl dark:bg-slate-800/40 dark:border-slate-800 text-xs">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">
-                Compromise Parameter (<MathSym>v</MathSym>): {vikorV.toFixed(2)}
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={vikorV}
-                onChange={(e) => setVikorV(parseFloat(e.target.value))}
-                className="w-44 accent-brand-600 cursor-pointer"
-              />
-              <span className="text-[11px] text-slate-500">
-                <MathSym>v</MathSym> = 0.5 (Balanced Compromise), <MathSym>v</MathSym> &gt; 0.5 (Group Utility{" "}
-                <MathSym>S</MathSym>), <MathSym>v</MathSym> &lt; 0.5 (Individual Regret <MathSym>R</MathSym>)
-              </span>
+            <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl dark:bg-slate-800/40 dark:border-slate-800 text-xs w-full max-w-4xl">
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <Scale className="w-3.5 h-3.5 text-brand-600 dark:text-brand-400" />
+                  <span>VIKOR Weighting View:</span>
+                </span>
+                <div
+                  role="tablist"
+                  aria-label="VIKOR view mode"
+                  className="inline-flex flex-wrap items-center justify-center p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg gap-1"
+                >
+                  {(
+                    [
+                      {
+                        id: "crisp_ahp",
+                        label: "VIKOR (Crisp AHP)",
+                        activeClass: "bg-blue-600 text-white shadow-sm",
+                      },
+                      {
+                        id: "fuzzy_ahp",
+                        label: "VIKOR (Fuzzy AHP)",
+                        activeClass: "bg-emerald-600 text-white shadow-sm",
+                      },
+                      {
+                        id: "comparison",
+                        label: "Combined Comparison",
+                        activeClass: isSupplier
+                          ? "bg-[#0f4662] text-white shadow-sm"
+                          : "bg-[#39466c] text-white shadow-sm",
+                      },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      id={`vikor-tab-${tab.id.replace("_", "-")}`}
+                      aria-selected={vikorViewTab === tab.id}
+                      onClick={() => setVikorViewTab(tab.id)}
+                      className={`px-3 py-1.5 text-[11px] font-bold rounded-md transition-all ${
+                        vikorViewTab === tab.id
+                          ? tab.activeClass
+                          : "text-slate-600 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-4 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 w-full text-xs">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">
+                  Compromise Parameter (<MathSym>v</MathSym>): {vikorV.toFixed(2)}
+                </span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={vikorV}
+                  onChange={(e) => setVikorV(parseFloat(e.target.value))}
+                  className="w-44 accent-brand-600 cursor-pointer"
+                />
+                <span className="text-[11px] text-slate-500">
+                  <MathSym>v</MathSym> = 0.5 (Balanced Compromise), <MathSym>v</MathSym> &gt; 0.5 (Group Utility{" "}
+                  <MathSym>S</MathSym>), <MathSym>v</MathSym> &lt; 0.5 (Individual Regret <MathSym>R</MathSym>)
+                </span>
+              </div>
+
+              {/* Criteria Weights line — identical to TOPSIS UI */}
+              {renderCriteriaWeightsLine(
+                vikorViewTab === "crisp_ahp" ? "AHP" : vikorViewTab === "fuzzy_ahp" ? "FUZZY_AHP" : "COMPARE",
+                vikorCompareResult?.weights_ahp ?? resolvedAhpWeights,
+                vikorCompareResult?.weights_fahp ?? resolvedFuzzyWeights
+              )}
             </div>
           )}
         </div>
@@ -671,10 +820,44 @@ export const RankingPage: React.FC = () => {
         </div>
       )}
 
-      {/* Results View: Podium + Table + Bar Chart (Hidden in Compare Both mode) */}
+      {/* VIKOR Split View: Crisp AHP vs. Fuzzy AHP vs. Combined Comparison */}
+      {selectedMethod === "VIKOR" && vikorCompareResult && (
+        <VikorCompareSection
+          viewTab={vikorViewTab}
+          isSupplier={isSupplier}
+          vikorV={vikorV}
+          weightOriginLabel={
+            vikorCompareResult.weight_origin === "applied_weights"
+              ? "Applied Criteria Weights"
+              : vikorCompareResult.weight_origin === "pairwise_matrix"
+              ? "Derived from Pairwise Matrix"
+              : "System Weights"
+          }
+          ahpRows={vikorAhpRows}
+          fahpRows={vikorFahpRows}
+          weightsAhp={vikorCompareResult.weights_ahp}
+          weightsFahp={vikorCompareResult.weights_fahp}
+          weightComparison={vikorCompareResult.weight_comparison}
+          comparisonRows={vikorCompareResult.comparison_rows}
+          contextMetrics={vikorCompareResult.context_metrics}
+          summary={vikorCompareResult.summary}
+          sortCol={sortCol}
+          sortDir={sortDir}
+          onToggleSort={handleToggleSort}
+          onHoverRow={openHoverForRow}
+          onMoveHover={(e) =>
+            setHoveredAltData((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null))
+          }
+          onLeaveHover={() => setHoveredAltData(null)}
+        />
+      )}
+
+      {/* Results View: Podium + Table + Bar Chart (TOPSIS & Fuzzy TOPSIS single views; Hidden in Compare Both mode) */}
       {allRows.length > 0 && !(selectedMethod === "TOPSIS" && weightMode === "COMPARE") && (
         <div className="space-y-6">
-          {/* Podium (Top 3) */}
+          {selectedMethod !== "VIKOR" && (
+            <>
+              {/* Podium (Top 3) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {allRows.slice(0, 3).map((r, idx) => {
               const medals = [
@@ -856,6 +1039,8 @@ export const RankingPage: React.FC = () => {
               </div>
             </div>
           </div>
+            </>
+          )}
 
           {/* Multi-Criteria Profile (Radar) */}
           <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
@@ -912,7 +1097,7 @@ export const RankingPage: React.FC = () => {
       {/* Floating Detailed Hover Card */}
       {hoveredAltData && (() => {
         const hoverCriteria = criteria;
-        const hoverWeights = activeWorkspaceWeights;
+        const hoverWeights = hoveredAltData.weightsOverride ?? activeWorkspaceWeights;
         const rawScoresMap =
           hoveredAltData.rawScores ?? alternatives.find((a) => a.id === hoveredAltData.id)?.scores ?? {};
 
@@ -953,7 +1138,7 @@ export const RankingPage: React.FC = () => {
                     Rank #{hoveredAltData.rank}
                   </span>
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    {selectedMethod.replace("_", " ")}
+                    {hoveredAltData.methodLabel ?? selectedMethod.replace("_", " ")}
                   </span>
                 </div>
                 <h4 className="text-sm font-bold text-slate-900 dark:text-white mt-1 break-words">

@@ -9,6 +9,8 @@ import {
   CriterionDef,
   DatasetSolveRequest,
   DatasetSolveResponse,
+  DatasetVikorCompareRequest,
+  DatasetVikorCompareResponse,
   DEMATELRequest,
   DEMATELResponse,
   EntityRole,
@@ -22,6 +24,8 @@ import {
   WeightsRequest,
   WeightsResponse,
   WorkbookOverviewResponse,
+  WorkspaceVikorCompareRequest,
+  WorkspaceVikorCompareResponse,
 } from "../types/api";
 
 const API_BASE = "/api";
@@ -83,6 +87,28 @@ export const api = {
       body: JSON.stringify(data),
     });
     return handleResponse<DatasetSolveResponse>(res);
+  },
+
+  solveWorkspaceVikorCompare: async (
+    data: WorkspaceVikorCompareRequest
+  ): Promise<WorkspaceVikorCompareResponse> => {
+    const res = await fetch(`${API_BASE}/solve/vikor-compare`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<WorkspaceVikorCompareResponse>(res);
+  },
+
+  solveDatasetVikorCompare: async (
+    data: DatasetVikorCompareRequest
+  ): Promise<DatasetVikorCompareResponse> => {
+    const res = await fetch(`${API_BASE}/solve/dataset/vikor-compare`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<DatasetVikorCompareResponse>(res);
   },
 
   runDematel: async (data: DEMATELRequest): Promise<DEMATELResponse> => {
