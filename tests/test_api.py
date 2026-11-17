@@ -826,6 +826,50 @@ def test_api_compare_weights():
     assert "same_top1" in data
 
 
+def test_api_solve_workspace_topsis_compare_matches_single_solves():
+    """POST /api/solve/topsis-compare ranks with both weight sets exactly as two single TOPSIS solves do."""
+    loaded = client.post(
+        "/api/generator/load-into-pipeline",
+        json={"seed": 42, "tfn_delta": 1, "entity_type": "supplier", "year": 2023, "industry": "Automotive"},
+    ).json()
+    criteria, alternatives = loaded["criteria"], loaded["alternatives"]
+    weights_ahp, weights_fahp = loaded["crisp_weights"], loaded["weights"]
+    res = client.post(
+        "/api/solve/topsis-compare",
+        json={"criteria": criteria, "alternatives": alternatives, "weights_ahp": weights_ahp, "weights_fahp": weights_fahp},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["weight_origin"] == "applied_weights"
+
+    singles = {}
+    for key, weights in (("ahp", weights_ahp), ("fahp", weights_fahp)):
+        single = client.post("/api/solve", json={"method": "TOPSIS", "criteria": criteria, "alternatives": alternatives, "weights": weights}).json()
+        singles[key] = {r["id"]: r for r in single["rankings"]}
+        for got, exp in zip(body[f"{key}_rankings"], single["rankings"]):
+            assert got["id"] == exp["id"] and got["rank"] == exp["rank"]
+            assert got["score"] == pytest.approx(exp["score"], abs=1e-6)
+
+    for row in body["comparison_rows"]:
+        for key in ("ahp", "fahp"):
+            single = singles[key][row["id"]]
+            assert row[f"rank_{key}"] == single["rank"]
+            assert row[f"d_plus_{key}"] == pytest.approx(single["intermediates"]["d_plus"], abs=1e-6)
+            assert row[f"d_minus_{key}"] == pytest.approx(single["intermediates"]["d_minus"], abs=1e-6)
+        assert row["rank_diff"] == row["rank_ahp"] - row["rank_fahp"]
+        assert row["score_diff"] == pytest.approx(row["score_fahp"] - row["score_ahp"], abs=1e-5)
+
+    metric = body["context_metrics"][0]
+    shifted = sum(r["rank_diff"] != 0 for r in body["comparison_rows"])
+    assert metric["rank_changes_count"] == body["summary"]["rank_changes_count"] == shifted
+    assert body["summary"]["total_rows"] == len(alternatives) and body["summary"]["num_contexts"] == 1
+    assert metric["same_top1"] == (body["ahp_rankings"][0]["id"] == body["fahp_rankings"][0]["id"])
+    assert metric["compromise_ahp"] == {} and metric["compromise_fahp"] == {}
+    assert -1.0 <= metric["spearman_rho"] <= 1.0 and 0.0 <= metric["top3_overlap"] <= 1.0
+    for w_row in body["weight_comparison"]:
+        assert w_row["diff"] == pytest.approx(w_row["w_fahp"] - w_row["w_ahp"], abs=1e-5)
+
+
 def test_api_solve_workspace_vikor_compare_matches_single_solves():
     """POST /api/solve/vikor-compare derives or uses AHP/FAHP weights and matches single VIKOR solves."""
     demo = client.get("/api/demo-data").json()["supplier_scenario"]

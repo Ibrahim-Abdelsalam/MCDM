@@ -373,6 +373,39 @@ class WorkspaceVikorCompareResponse(BaseModel):
     summary: VikorCompareSummary
 
 
+class WorkspaceTopsisCompareRequest(WorkspaceVikorCompareRequest):
+    """The same inputs as the VIKOR comparison; vikor_v is not used by TOPSIS."""
+
+
+class TopsisComparisonRow(BaseModel):
+    id: str
+    context: str
+    score_ahp: float
+    rank_ahp: int
+    d_plus_ahp: float
+    d_minus_ahp: float
+    score_fahp: float
+    rank_fahp: int
+    d_plus_fahp: float
+    d_minus_fahp: float
+    rank_diff: int = Field(..., description="rank_ahp - rank_fahp (positive means Fuzzy AHP ranks higher)")
+    score_diff: float = Field(..., description="score_fahp - score_ahp")
+    raw_scores: dict[str, float] | None = None
+
+
+class WorkspaceTopsisCompareResponse(BaseModel):
+    weight_origin: str
+    criteria: list[CriterionDef]
+    ahp_rankings: list[RankedAlternative]
+    fahp_rankings: list[RankedAlternative]
+    weights_ahp: dict[str, float]
+    weights_fahp: dict[str, float]
+    weight_comparison: list[VikorCompareWeightRow]
+    comparison_rows: list[TopsisComparisonRow]
+    context_metrics: list[VikorContextCompareMetric]
+    summary: VikorCompareSummary
+
+
 class DatasetVikorCompareRequest(BaseModel):
     entity_type: Literal["supplier", "buyer"] = "supplier"
     seed: int = Field(42, ge=0, le=999999)

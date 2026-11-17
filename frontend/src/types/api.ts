@@ -227,6 +227,36 @@ export interface WorkspaceVikorCompareResponse {
   summary: VikorCompareSummary;
 }
 
+// TOPSIS under Crisp AHP and Fuzzy AHP weights, in the same shape as the VIKOR comparison
+export interface TopsisComparisonRow {
+  id: string;
+  context: string;
+  score_ahp: number;
+  rank_ahp: number;
+  d_plus_ahp: number;
+  d_minus_ahp: number;
+  score_fahp: number;
+  rank_fahp: number;
+  d_plus_fahp: number;
+  d_minus_fahp: number;
+  rank_diff: number;
+  score_diff: number;
+  raw_scores?: Record<string, number> | null;
+}
+
+export interface WorkspaceTopsisCompareResponse {
+  weight_origin: string;
+  criteria: CriterionDef[];
+  ahp_rankings: RankedAlternative[];
+  fahp_rankings: RankedAlternative[];
+  weights_ahp: Record<string, number>;
+  weights_fahp: Record<string, number>;
+  weight_comparison: VikorCompareWeightRow[];
+  comparison_rows: TopsisComparisonRow[];
+  context_metrics: VikorContextCompareMetric[];
+  summary: VikorCompareSummary;
+}
+
 export interface DatasetVikorCompareRequest {
   entity_type: "supplier" | "buyer";
   seed: number;

@@ -8,11 +8,20 @@ const inputClass =
   "px-1.5 py-1 font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-brand-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white";
 
 export const ExpertAverageWeights: React.FC = () => {
-  const { role } = useMCDM();
-  const [seed, setSeed] = useState("42");
+  const { role, expertPanel, activeSeed } = useMCDM();
+  // Start on the loaded scenario when there is one; the choices can still be changed by hand
+  const [seed, setSeed] = useState(String(expertPanel && activeSeed !== null ? activeSeed : 42));
   const [data, setData] = useState<ExpertAveragesResponse | null>(null);
-  const [year, setYear] = useState<number | null>(null);
-  const [industry, setIndustry] = useState<string | null>(null);
+  const [year, setYear] = useState<number | null>(expertPanel?.year ?? null);
+  const [industry, setIndustry] = useState<string | null>(expertPanel?.industry ?? null);
+
+  // Follow every newly loaded scenario
+  useEffect(() => {
+    if (!expertPanel) return;
+    if (activeSeed !== null) setSeed(String(activeSeed));
+    setYear(expertPanel.year);
+    setIndustry(expertPanel.industry);
+  }, [expertPanel, activeSeed]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -56,11 +65,23 @@ export const ExpertAverageWeights: React.FC = () => {
   const activeYear = year ?? years[0];
   const activeIndustry = industry ?? industries[0];
   const scenario = scenarios.find((s) => s.year === activeYear && s.industry === activeIndustry);
+  const showsLoadedScenario =
+    expertPanel !== null && scenario?.scenario_id === expertPanel.scenarioId && seed === String(activeSeed);
 
   return (
-    <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
-        <h3 className="text-base font-bold text-slate-900 dark:text-white">Expert Average Weights</h3>
+    // Shown inside the Crisp AHP panel, styled like its other outputs
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Crisp AHP Output 3 · Expert Average Weights
+          </h4>
+          {showsLoadedScenario && (
+            <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+              Loaded scenario
+            </span>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
           {loading && <RefreshCw className="w-3.5 h-3.5 animate-spin text-slate-400" />}
           <label className="flex items-center gap-1.5">
@@ -105,8 +126,12 @@ export const ExpertAverageWeights: React.FC = () => {
         </div>
       </div>
 
-      <p className="text-xs text-slate-500">
-        Several experts weight each criterion in every scenario. Average is the plain average of their AHP weights, the same values as the AHP_Weights_Avg sheet of the generated dataset for this seed. Shown for reference: it doesn't change the weights above or the rankings.
+      <p className="text-[11px] text-slate-500">
+        Each expert&apos;s <strong>crisp AHP</strong> (eigenvector) weight (columns are expert IDs, EXP-…) and their
+        average, highest first: the AHP_Weights_Avg sheet of the generated dataset for this seed.{" "}
+        {showsLoadedScenario
+          ? "This is the loaded scenario, so this average is the Traditional AHP weights used for ranking. The comparison with the Fuzzy AHP average is at the bottom of the page."
+          : "Shown for reference: another scenario doesn't change the weights on this page or the rankings."}
       </p>
 
       {errorMsg && (
@@ -119,51 +144,49 @@ export const ExpertAverageWeights: React.FC = () => {
         <div className={`border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800 ${loading ? "opacity-50" : ""}`}>
           <table className="w-full text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-100/80 border-b border-slate-200 dark:bg-slate-800/60 dark:border-slate-700 text-slate-700 dark:text-slate-300">
-                <th className="p-3 text-left font-bold">
+              <tr className="bg-blue-50/60 border-b border-slate-200 dark:bg-blue-950/30 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                <th rowSpan={2} className="p-2 text-left font-bold">
                   <div>Criterion</div>
                   <div className="font-mono font-normal text-slate-500">{scenario.scenario_id}</div>
                 </th>
+                <th colSpan={scenario.experts.length} className="p-2 text-center font-bold text-blue-800 dark:text-blue-300">
+                  Each Expert&apos;s Crisp AHP Weight
+                </th>
+                <th className="p-2 text-center font-bold border-l border-slate-200 dark:border-slate-700">Panel Average</th>
+              </tr>
+              <tr className="bg-blue-50/30 border-b border-slate-200 dark:bg-blue-950/20 dark:border-slate-700 text-slate-700 dark:text-slate-300">
                 {scenario.experts.map((expert) => (
-                  <th key={expert.expert_id} className="p-3 text-right font-bold whitespace-nowrap">
-                    <div className="font-mono">{expert.expert_id}</div>
-                    <div className="font-normal text-slate-500">{expert.role}</div>
+                  <th
+                    key={expert.expert_id}
+                    title={`${expert.expert_id} · ${expert.role}`}
+                    className="p-2 text-right font-bold font-mono whitespace-nowrap"
+                  >
+                    {expert.expert_id.replace("EXP-", "")}
                   </th>
                 ))}
-                <th className="p-3 text-right font-bold">Average</th>
-                <th className="p-3 text-right font-bold">Experts</th>
+                <th
+                  className="p-2 text-right font-bold border-l border-slate-200 dark:border-slate-700"
+                  title="Average of the experts' crisp AHP weights: AHP_Weights_Avg"
+                >
+                  Crisp AHP
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-slate-800 dark:text-slate-200">
               {scenario.rows.map((row) => (
-                <tr key={row.criterion}>
-                  <td className="p-3 font-semibold">{row.criterion}</td>
+                <tr key={row.criterion} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                  <td className="p-2 font-semibold">{row.criterion}</td>
                   {scenario.experts.map((expert) => (
-                    <td key={expert.expert_id} className="p-3 text-right font-mono">
+                    <td key={expert.expert_id} className="p-2 text-right font-mono text-slate-600 dark:text-slate-400">
                       {row.expert_weights[expert.expert_id].toFixed(4)}
                     </td>
                   ))}
-                  <td className="p-3 text-right font-mono font-bold bg-emerald-50 dark:bg-emerald-950/40">
+                  <td className="p-2 text-right font-mono font-bold text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/30 border-l border-slate-200 dark:border-slate-700">
                     {row.avg_ahp_weight.toFixed(5)}
                   </td>
-                  <td className="p-3 text-right font-mono">{row.expert_count}</td>
                 </tr>
               ))}
             </tbody>
-            <tfoot>
-              <tr className="border-t border-slate-200 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-300">
-                <td className="p-3">Total</td>
-                {scenario.experts.map((expert) => (
-                  <td key={expert.expert_id} className="p-3 text-right font-mono">
-                    {scenario.rows.reduce((sum, row) => sum + row.expert_weights[expert.expert_id], 0).toFixed(4)}
-                  </td>
-                ))}
-                <td className="p-3 text-right font-mono bg-emerald-50 dark:bg-emerald-950/40">
-                  {scenario.rows.reduce((sum, row) => sum + row.avg_ahp_weight, 0).toFixed(5)}
-                </td>
-                <td className="p-3" />
-              </tr>
-            </tfoot>
           </table>
         </div>
       )}

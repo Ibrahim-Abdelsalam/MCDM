@@ -14,12 +14,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "../context/ThemeContext";
 import { chartAxisColor, chartGridColor, chartLabelStyle, escapeHtml, wrapChartLabel } from "../lib/utils";
-import {
-  VikorCompareSummary,
-  VikorCompareWeightRow,
-  VikorComparisonRow,
-  VikorContextCompareMetric,
-} from "../types/api";
+import { VikorCompareSummary, VikorCompareWeightRow, VikorContextCompareMetric } from "../types/api";
 import { MathSym } from "./MathSym";
 
 export interface NormalizedVikorRow {
@@ -45,6 +40,55 @@ type CompareSortCol =
   | "score_diff";
 
 const BAR_CHART_LIMIT = 15;
+
+// The same views serve VIKOR and TOPSIS; only the score, its intermediates and VIKOR's compromise check differ
+export type RankingMethod = "VIKOR" | "TOPSIS";
+
+interface MethodText {
+  scoreName: string;
+  scoreSymbol: string;
+  scoreHeader: string;
+  metricHeader: string;
+  metricKeys: string[];
+  weightNote: (vikorV: number) => string;
+  comparisonMeasures: string;
+}
+
+const METHOD_TEXT: Record<RankingMethod, MethodText> = {
+  VIKOR: {
+    scoreName: "VIKOR Score",
+    scoreSymbol: "1−Q",
+    scoreHeader: "Score (1−Q)",
+    metricHeader: "S | R | Q",
+    metricKeys: ["S", "R", "Q"],
+    weightNote: (vikorV) => `Compromise v = ${vikorV.toFixed(2)}`,
+    comparisonMeasures: "top-k overlap, compromise acceptance sets (C1 & C2), and rank shift",
+  },
+  TOPSIS: {
+    scoreName: "TOPSIS Score",
+    scoreSymbol: "Closeness",
+    scoreHeader: "Closeness",
+    metricHeader: "d⁺ | d⁻",
+    metricKeys: ["d_plus", "d_minus"],
+    weightNote: () => "Relative closeness to the ideal solution",
+    comparisonMeasures: "top-k overlap, and rank shift",
+  },
+};
+
+const formatIntermediates = (intermediates: Record<string, number | string> | null | undefined, keys: string[]) =>
+  intermediates ? keys.map((k) => Number(intermediates[k] ?? 0).toFixed(3)).join(" | ") : "-";
+
+// The fields both methods' comparison rows share
+export interface ComparisonRowLike {
+  id: string;
+  context: string;
+  score_ahp: number;
+  rank_ahp: number;
+  score_fahp: number;
+  rank_fahp: number;
+  rank_diff: number;
+  score_diff: number;
+}
 
 interface CompromiseCardProps {
   title: string;
@@ -140,6 +184,7 @@ const sortVikorRows = (rows: NormalizedVikorRow[], sortCol: VikorSortColumn, sor
 };
 
 interface PanelProps {
+  method: RankingMethod;
   variant: "ahp" | "fahp";
   rows: NormalizedVikorRow[];
   weightsMap: Record<string, number>;
@@ -157,6 +202,7 @@ interface PanelProps {
 }
 
 const VikorSinglePanel: React.FC<PanelProps> = ({
+  method,
   variant,
   rows,
   weightsMap,
@@ -177,7 +223,8 @@ const VikorSinglePanel: React.FC<PanelProps> = ({
   const gridColor = chartGridColor(theme);
 
   const isAhp = variant === "ahp";
-  const methodLabel = isAhp ? "VIKOR · Crisp AHP" : "VIKOR · Fuzzy AHP";
+  const text = METHOD_TEXT[method];
+  const methodLabel = isAhp ? `${method} · Crisp AHP` : `${method} · Fuzzy AHP`;
 
   const displayedRows = useMemo(() => sortVikorRows(rows, sortCol, sortDir), [rows, sortCol, sortDir]);
   const podiumRows = useMemo(
@@ -207,7 +254,7 @@ const VikorSinglePanel: React.FC<PanelProps> = ({
     },
     series: [
       {
-        name: isAhp ? "VIKOR Score (Crisp AHP)" : "VIKOR Score (Fuzzy AHP)",
+        name: isAhp ? `${text.scoreName} (Crisp AHP)` : `${text.scoreName} (Fuzzy AHP)`,
         type: "bar",
         data: sortedForBar.map((r) => r.score),
         itemStyle: {
@@ -256,12 +303,12 @@ const VikorSinglePanel: React.FC<PanelProps> = ({
             {isAhp ? "Traditional Crisp AHP Weights" : "Fuzzy AHP Weights"}
           </span>
           <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1">
-            {isAhp ? "VIKOR Ranking with Crisp AHP" : "VIKOR Ranking with Fuzzy AHP"}
+            {isAhp ? `${method} Ranking with Crisp AHP` : `${method} Ranking with Fuzzy AHP`}
           </h3>
           <p className="text-[11px] text-slate-500">
             {isAhp
-              ? `Principal eigenvector criteria weights · Compromise v = ${vikorV.toFixed(2)}`
-              : `Buckley TFN centroid defuzzified weights · Compromise v = ${vikorV.toFixed(2)}`}
+              ? `Principal eigenvector criteria weights · ${text.weightNote(vikorV)}`
+              : `Buckley TFN centroid defuzzified weights · ${text.weightNote(vikorV)}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -306,7 +353,7 @@ const VikorSinglePanel: React.FC<PanelProps> = ({
                 isAhp ? "text-blue-700 dark:text-blue-300" : "text-emerald-700 dark:text-emerald-300"
               }`}
             >
-              1−Q: {r.score.toFixed(4)}
+              {text.scoreSymbol}: {r.score.toFixed(4)}
             </div>
           </div>
         ))}
@@ -335,10 +382,10 @@ const VikorSinglePanel: React.FC<PanelProps> = ({
                     onClick={() => onToggleSort("score")}
                     className="inline-flex items-center justify-end"
                   >
-                    Score (1−Q){renderSortIcon("score")}
+                    {text.scoreHeader}{renderSortIcon("score")}
                   </button>
                 </th>
-                <th className="p-2.5 text-right font-bold text-slate-700 dark:text-slate-300">S | R | Q</th>
+                <th className="p-2.5 text-right font-bold text-slate-700 dark:text-slate-300">{text.metricHeader}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -362,9 +409,7 @@ const VikorSinglePanel: React.FC<PanelProps> = ({
                     {r.score.toFixed(4)}
                   </td>
                   <td className="p-2.5 text-[10px] text-right font-mono text-slate-500 whitespace-nowrap">
-                    {r.intermediates
-                      ? `${Number(r.intermediates.S ?? 0).toFixed(3)} | ${Number(r.intermediates.R ?? 0).toFixed(3)} | ${Number(r.intermediates.Q ?? 0).toFixed(3)}`
-                      : "-"}
+                    {formatIntermediates(r.intermediates, text.metricKeys)}
                   </td>
                 </tr>
               ))}
@@ -388,18 +433,21 @@ const VikorSinglePanel: React.FC<PanelProps> = ({
         </div>
       </div>
 
-      {/* Compromise Acceptance Check (C1 & C2) */}
+      {/* Compromise Acceptance Check (C1 & C2), VIKOR only */}
+      {method === "VIKOR" && (
       <VikorCompromiseCard
         title={isAhp ? "Crisp AHP Compromise Check (C1 & C2)" : "Fuzzy AHP Compromise Check (C1 & C2)"}
         contextLabel={compromiseContextLabel}
         data={compromiseData}
         isAhp={isAhp}
       />
+      )}
     </div>
   );
 };
 
 export interface VikorCompareSectionProps {
+  method?: RankingMethod;
   viewTab: VikorViewTab;
   isSupplier: boolean;
   vikorV: number;
@@ -409,7 +457,7 @@ export interface VikorCompareSectionProps {
   weightsAhp: Record<string, number>;
   weightsFahp: Record<string, number>;
   weightComparison: VikorCompareWeightRow[];
-  comparisonRows: VikorComparisonRow[];
+  comparisonRows: ComparisonRowLike[];
   contextMetrics: VikorContextCompareMetric[];
   summary: VikorCompareSummary;
   sortCol: VikorSortColumn;
@@ -421,6 +469,7 @@ export interface VikorCompareSectionProps {
 }
 
 export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
+  method = "VIKOR",
   viewTab,
   isSupplier,
   vikorV,
@@ -444,6 +493,10 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
   const axisColor = chartAxisColor(theme);
   const gridColor = chartGridColor(theme);
 
+  const text = METHOD_TEXT[method];
+  // Each row's own intermediates (S, R, Q or d+, d-), looked up by alternative
+  const ahpById = useMemo(() => new Map(ahpRows.map((r) => [r.id, r])), [ahpRows]);
+  const fahpById = useMemo(() => new Map(fahpRows.map((r) => [r.id, r])), [fahpRows]);
   const [cmpSortCol, setCmpSortCol] = useState<CompareSortCol>("rank_fahp");
   const [cmpSortDir, setCmpSortDir] = useState<SortDirection>("asc");
 
@@ -510,7 +563,7 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
       },
     },
     legend: {
-      data: ["VIKOR Score (Crisp AHP)", "VIKOR Score (Fuzzy AHP)"],
+      data: [`${text.scoreName} (Crisp AHP)`, `${text.scoreName} (Fuzzy AHP)`],
       bottom: 0,
       textStyle: { color: axisColor, fontSize: 11, fontWeight: 600 },
     },
@@ -534,13 +587,13 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
     },
     series: [
       {
-        name: "VIKOR Score (Crisp AHP)",
+        name: `${text.scoreName} (Crisp AHP)`,
         type: "bar",
         data: [...topChartRows].reverse().map((r) => r.score_ahp),
         itemStyle: { color: "#3b82f6", borderRadius: [0, 3, 3, 0] },
       },
       {
-        name: "VIKOR Score (Fuzzy AHP)",
+        name: `${text.scoreName} (Fuzzy AHP)`,
         type: "bar",
         data: [...topChartRows].reverse().map((r) => r.score_fahp),
         itemStyle: { color: "#10b981", borderRadius: [0, 3, 3, 0] },
@@ -555,6 +608,7 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
   if (viewTab === "crisp_ahp") {
     return (
       <VikorSinglePanel
+        method={method}
         variant="ahp"
         rows={ahpRows}
         weightsMap={weightsAhp}
@@ -576,6 +630,7 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
   if (viewTab === "fuzzy_ahp") {
     return (
       <VikorSinglePanel
+        method={method}
         variant="fahp"
         rows={fahpRows}
         weightsMap={weightsFahp}
@@ -601,11 +656,11 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <GitCompare className="w-5 h-5 text-brand-600" />
-              <span>Combined Comparison: VIKOR (Crisp AHP) vs. VIKOR (Fuzzy AHP)</span>
+              <span>Combined Comparison: {method} (Crisp AHP) vs. {method} (Fuzzy AHP)</span>
             </h3>
             <p className="text-xs text-slate-500">
               Compares identical alternatives under Crisp AHP weights vs. Fuzzy AHP weights using Spearman{" "}
-              <MathSym>ρ</MathSym>, Kendall <MathSym>τ</MathSym>, top-k overlap, compromise acceptance sets (C1 &amp; C2), and rank shift <MathSym>Δ</MathSym>.
+              <MathSym>ρ</MathSym>, Kendall <MathSym>τ</MathSym>, {text.comparisonMeasures} <MathSym>Δ</MathSym>.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -692,7 +747,7 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
           </div>
         </div>
 
-        {/* Criteria Weights Diff + Side-by-Side VIKOR Score Bar Chart */}
+        {/* Criteria Weights Diff + Side-by-Side Score Bar Chart */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-5 space-y-2.5">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -739,7 +794,9 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
           <div className="lg:col-span-7 space-y-2.5">
             <div className="flex items-center gap-2 text-xs font-bold text-slate-800 dark:text-slate-200">
               <Activity className="w-4 h-4 text-brand-600" />
-              <span>Side-by-Side VIKOR Score (1 − Q)</span>
+              <span>
+                Side-by-Side {text.scoreName} ({text.scoreSymbol})
+              </span>
             </div>
             <div className="h-[310px] border border-slate-100 dark:border-slate-800 rounded-xl p-2">
               <ReactECharts
@@ -752,8 +809,8 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
           </div>
         </div>
 
-        {/* Compromise Check (C1 & C2) Side by Side */}
-        {activeMetric && (
+        {/* Compromise Check (C1 & C2) Side by Side, VIKOR only */}
+        {method === "VIKOR" && activeMetric && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <VikorCompromiseCard
               title="Crisp AHP Compromise Check (C1 & C2)"
@@ -775,7 +832,7 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-                Side-by-Side VIKOR Comparison Table (Crisp AHP vs. Fuzzy AHP)
+                Side-by-Side {method} Comparison Table (Crisp AHP vs. Fuzzy AHP)
               </h4>
               <p className="text-[11px] text-slate-500 flex items-center gap-1">
                 <Info className="w-3 h-3 text-brand-500 inline" /> Positive Rank Δ (Rank_AHP − Rank_FAHP &gt; 0) means Fuzzy AHP moved the entity higher.
@@ -800,13 +857,13 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
                     colSpan={3}
                     className="p-2 text-center font-bold text-blue-800 bg-blue-50/80 border-l border-slate-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-slate-700"
                   >
-                    VIKOR · Crisp AHP
+                    {method} · Crisp AHP
                   </th>
                   <th
                     colSpan={3}
                     className="p-2 text-center font-bold text-emerald-800 bg-emerald-50/80 border-l border-slate-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-slate-700"
                   >
-                    VIKOR · Fuzzy AHP
+                    {method} · Fuzzy AHP
                   </th>
                   <th
                     colSpan={2}
@@ -826,7 +883,7 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
                       Score{renderCmpSortIcon("score_ahp")}
                     </button>
                   </th>
-                  <th className="p-2 text-right">S | R | Q</th>
+                  <th className="p-2 text-right">{text.metricHeader}</th>
 
                   <th className="p-2 text-center border-l border-slate-200 dark:border-slate-700">
                     <button type="button" onClick={() => handleToggleCmpSort("rank_fahp")} className="inline-flex items-center">
@@ -838,7 +895,7 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
                       Score{renderCmpSortIcon("score_fahp")}
                     </button>
                   </th>
-                  <th className="p-2 text-right">S | R | Q</th>
+                  <th className="p-2 text-right">{text.metricHeader}</th>
 
                   <th className="p-2 text-center border-l border-slate-200 dark:border-slate-700">
                     <button type="button" onClick={() => handleToggleCmpSort("rank_diff")} className="inline-flex items-center">
@@ -868,7 +925,7 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
                       {row.score_ahp.toFixed(4)}
                     </td>
                     <td className="p-2 text-right font-mono text-[10px] text-slate-500 whitespace-nowrap">
-                      {row.s_ahp.toFixed(3)} | {row.r_ahp.toFixed(3)} | {row.q_ahp.toFixed(3)}
+                      {formatIntermediates(ahpById.get(row.id)?.intermediates, text.metricKeys)}
                     </td>
 
                     <td className="p-2 text-center border-l border-slate-100 dark:border-slate-800">
@@ -878,7 +935,7 @@ export const VikorCompareSection: React.FC<VikorCompareSectionProps> = ({
                       {row.score_fahp.toFixed(4)}
                     </td>
                     <td className="p-2 text-right font-mono text-[10px] text-slate-500 whitespace-nowrap">
-                      {row.s_fahp.toFixed(3)} | {row.r_fahp.toFixed(3)} | {row.q_fahp.toFixed(3)}
+                      {formatIntermediates(fahpById.get(row.id)?.intermediates, text.metricKeys)}
                     </td>
 
                     <td className="p-2 text-center border-l border-slate-100 dark:border-slate-800">

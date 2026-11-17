@@ -25,6 +25,7 @@ import {
   WeightsResponse,
   WorkbookOverviewResponse,
   WorkspaceVikorCompareRequest,
+  WorkspaceTopsisCompareResponse,
   WorkspaceVikorCompareResponse,
 } from "../types/api";
 
@@ -87,6 +88,18 @@ export const api = {
       body: JSON.stringify(data),
     });
     return handleResponse<DatasetSolveResponse>(res);
+  },
+
+  // Takes the same inputs as the VIKOR comparison; vikor_v is not used
+  solveWorkspaceTopsisCompare: async (
+    data: Omit<WorkspaceVikorCompareRequest, "vikor_v">
+  ): Promise<WorkspaceTopsisCompareResponse> => {
+    const res = await fetch(`${API_BASE}/solve/topsis-compare`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<WorkspaceTopsisCompareResponse>(res);
   },
 
   solveWorkspaceVikorCompare: async (

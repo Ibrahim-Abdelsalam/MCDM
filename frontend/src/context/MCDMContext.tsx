@@ -121,6 +121,36 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pairwiseMatrix.every((r) => r.length === criteria.length);
     if (!validCrisp) return;
 
+    // A response for an earlier matrix must not overwrite the weights of the current one
+    let cancelled = false;
+
+    // A loaded scenario's matrix is one of its experts': the scenario's weights are the average of
+    // every expert's own weights, not the weights of the expert shown
+    const panelActive =
+      expertPanel !== null &&
+      expertPanel.criteria.length === critNames.length &&
+      expertPanel.criteria.every((name, i) => name === critNames[i]);
+    if (panelActive) {
+      setCrispWeights(expertPanel.crispAverage);
+      Promise.all(
+        expertPanel.experts.map((expert) =>
+          api.computeWeights({ method: "FUZZY_AHP", criteria: critNames, matrix: expert.pairwise_matrix, tfn_delta: tfnDelta })
+        )
+      )
+        .then((results) => {
+          if (cancelled) return;
+          const average: Record<string, number> = {};
+          critNames.forEach((name) => {
+            average[name] = results.reduce((sum, r) => sum + (r.weights[name] ?? 0), 0) / results.length;
+          });
+          setFuzzyAhpWeights(average);
+        })
+        .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
+    }
+
     api
       .computeWeights({
         method: "FUZZY_AHP",
@@ -129,6 +159,7 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         tfn_delta: tfnDelta,
       })
       .then((res) => {
+        if (cancelled) return;
         if (res.weights) setFuzzyAhpWeights(res.weights);
         if (res.crisp_weights && Object.keys(res.crisp_weights).length > 0) {
           setCrispWeights(res.crisp_weights);
@@ -140,13 +171,16 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
               matrix: pairwiseMatrix,
             })
             .then((ahpRes) => {
-              if (ahpRes.weights) setCrispWeights(ahpRes.weights);
+              if (!cancelled && ahpRes.weights) setCrispWeights(ahpRes.weights);
             })
             .catch(() => {});
         }
       })
       .catch(() => {});
-  }, [criteria, pairwiseMatrix, tfnDelta]);
+    return () => {
+      cancelled = true;
+    };
+  }, [criteria, pairwiseMatrix, tfnDelta, expertPanel]);
 
   // Any hand-made change means the table is no longer the demo or generated data it started as
   const markCustomMatrix = () => {

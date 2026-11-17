@@ -27,10 +27,13 @@ from backend.schemas import (
     SkippedContextInfo,
     SolveRequest,
     SolveResponse,
+    TopsisComparisonRow,
     VikorCompareSummary,
     VikorCompareWeightRow,
     VikorComparisonRow,
     VikorContextCompareMetric,
+    WorkspaceTopsisCompareRequest,
+    WorkspaceTopsisCompareResponse,
     WorkspaceVikorCompareRequest,
     WorkspaceVikorCompareResponse,
 )
@@ -424,6 +427,60 @@ def _build_weight_comparison(
     ]
 
 
+def _agreement_metric(
+    ctx_label: str,
+    entity_ids: list[str],
+    ahp_rows: list[dict[str, Any]],
+    fahp_rows: list[dict[str, Any]],
+    rank_diffs: list[int],
+    compromise_ahp: dict[str, Any] | None = None,
+    compromise_fahp: dict[str, Any] | None = None,
+) -> VikorContextCompareMetric:
+    """How closely two rankings of the same alternatives agree: rank correlations, top-k overlap and rank shifts."""
+    ahp_by_id = {row["id"]: row for row in ahp_rows}
+    fahp_by_id = {row["id"]: row for row in fahp_rows}
+    ranks_a = np.array([ahp_by_id[eid]["rank"] for eid in entity_ids], dtype=float)
+    ranks_f = np.array([fahp_by_id[eid]["rank"] for eid in entity_ids], dtype=float)
+    if np.ptp(ranks_a) == 0 and np.ptp(ranks_f) == 0:
+        rho, tau = 1.0, 1.0
+    elif np.ptp(ranks_a) == 0 or np.ptp(ranks_f) == 0:
+        rho, tau = 0.0, 0.0
+    else:
+        rho_val = float(spearmanr(ranks_a, ranks_f).statistic)
+        tau_val = float(kendalltau(ranks_a, ranks_f).statistic)
+        rho = 1.0 if np.isnan(rho_val) else rho_val
+        tau = 1.0 if np.isnan(tau_val) else tau_val
+
+    m_cnt = len(entity_ids)
+    top1_ahp = [row["id"] for row in ahp_rows if row["rank"] == 1]
+    top1_fahp = [row["id"] for row in fahp_rows if row["rank"] == 1]
+
+    k3 = min(3, m_cnt)
+    k5 = min(5, m_cnt)
+    top3_a = {row["id"] for row in sorted(ahp_rows, key=lambda r: (r["rank"], r["id"]))[:k3]}
+    top3_f = {row["id"] for row in sorted(fahp_rows, key=lambda r: (r["rank"], r["id"]))[:k3]}
+    top5_a = {row["id"] for row in sorted(ahp_rows, key=lambda r: (r["rank"], r["id"]))[:k5]}
+    top5_f = {row["id"] for row in sorted(fahp_rows, key=lambda r: (r["rank"], r["id"]))[:k5]}
+
+    abs_diffs = [abs(d) for d in rank_diffs]
+    return VikorContextCompareMetric(
+        context=ctx_label,
+        m=m_cnt,
+        spearman_rho=round(rho, 4),
+        kendall_tau=round(tau, 4),
+        same_top1=set(top1_ahp) == set(top1_fahp),
+        top1_ahp=top1_ahp,
+        top1_fahp=top1_fahp,
+        top3_overlap=round(len(top3_a & top3_f) / float(k3), 4) if k3 > 0 else 1.0,
+        top5_overlap=round(len(top5_a & top5_f) / float(k5), 4) if k5 > 0 else 1.0,
+        mean_abs_rank_diff=round(float(np.mean(abs_diffs)), 3) if abs_diffs else 0.0,
+        max_abs_rank_diff=int(max(abs_diffs)) if abs_diffs else 0,
+        rank_changes_count=sum(1 for d in rank_diffs if d != 0),
+        compromise_ahp=compromise_ahp or {},
+        compromise_fahp=compromise_fahp or {},
+    )
+
+
 def _compare_vikor_context(
     *,
     ctx_label: str,
@@ -501,46 +558,14 @@ def _compare_vikor_context(
 
     comp_rows.sort(key=lambda r: (r.rank_ahp, r.rank_fahp, r.id))
 
-    ranks_a = np.array([ahp_by_id[eid]["rank"] for eid in entity_ids], dtype=float)
-    ranks_f = np.array([fahp_by_id[eid]["rank"] for eid in entity_ids], dtype=float)
-    if np.ptp(ranks_a) == 0 and np.ptp(ranks_f) == 0:
-        rho, tau = 1.0, 1.0
-    elif np.ptp(ranks_a) == 0 or np.ptp(ranks_f) == 0:
-        rho, tau = 0.0, 0.0
-    else:
-        rho_val = float(spearmanr(ranks_a, ranks_f).statistic)
-        tau_val = float(kendalltau(ranks_a, ranks_f).statistic)
-        rho = 1.0 if np.isnan(rho_val) else rho_val
-        tau = 1.0 if np.isnan(tau_val) else tau_val
-
-    m_cnt = len(entity_ids)
-    top1_ahp = [row["id"] for row in ahp_rows if row["rank"] == 1]
-    top1_fahp = [row["id"] for row in fahp_rows if row["rank"] == 1]
-    same_top1 = set(top1_ahp) == set(top1_fahp)
-
-    k3 = min(3, m_cnt)
-    k5 = min(5, m_cnt)
-    top3_a = {row["id"] for row in sorted(ahp_rows, key=lambda r: (r["rank"], r["id"]))[:k3]}
-    top3_f = {row["id"] for row in sorted(fahp_rows, key=lambda r: (r["rank"], r["id"]))[:k3]}
-    top5_a = {row["id"] for row in sorted(ahp_rows, key=lambda r: (r["rank"], r["id"]))[:k5]}
-    top5_f = {row["id"] for row in sorted(fahp_rows, key=lambda r: (r["rank"], r["id"]))[:k5]}
-
-    abs_diffs = [abs(r.rank_diff) for r in comp_rows]
-    ctx_metric = VikorContextCompareMetric(
-        context=ctx_label,
-        m=m_cnt,
-        spearman_rho=round(rho, 4),
-        kendall_tau=round(tau, 4),
-        same_top1=same_top1,
-        top1_ahp=top1_ahp,
-        top1_fahp=top1_fahp,
-        top3_overlap=round(len(top3_a & top3_f) / float(k3), 4) if k3 > 0 else 1.0,
-        top5_overlap=round(len(top5_a & top5_f) / float(k5), 4) if k5 > 0 else 1.0,
-        mean_abs_rank_diff=round(float(np.mean(abs_diffs)), 3) if abs_diffs else 0.0,
-        max_abs_rank_diff=int(max(abs_diffs)) if abs_diffs else 0,
-        rank_changes_count=sum(1 for r in comp_rows if r.rank_diff != 0),
-        compromise_ahp=ahp_meta.get("compromise_solution", {}),
-        compromise_fahp=fahp_meta.get("compromise_solution", {}),
+    ctx_metric = _agreement_metric(
+        ctx_label,
+        entity_ids,
+        ahp_rows,
+        fahp_rows,
+        [r.rank_diff for r in comp_rows],
+        ahp_meta.get("compromise_solution", {}),
+        fahp_meta.get("compromise_solution", {}),
     )
     return ahp_rows, fahp_rows, ahp_meta, fahp_meta, comp_rows, ctx_metric
 
@@ -681,6 +706,78 @@ def solve_workspace_vikor_compare(request: WorkspaceVikorCompareRequest) -> Work
             fahp_intermediates=fahp_meta,
             weights_ahp=rounded_ahp,
             weights_fahp=rounded_fahp,
+            weight_comparison=_build_weight_comparison(criteria_names, weights_ahp, weights_fahp),
+            comparison_rows=comp_rows,
+            context_metrics=[ctx_metric],
+            summary=_build_vikor_summary([ctx_metric], comp_rows),
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/topsis-compare", response_model=WorkspaceTopsisCompareResponse)
+def solve_workspace_topsis_compare(request: WorkspaceTopsisCompareRequest) -> WorkspaceTopsisCompareResponse:
+    """Run TOPSIS on the workspace matrix under both Crisp AHP and Fuzzy AHP weights side by side."""
+    criteria_names = [c.name for c in request.criteria]
+    criteria_types = {c.name: c.type for c in request.criteria}
+    scores_df = pd.DataFrame(
+        [
+            {"ID": alt.id, **{c: float(v[1] if isinstance(v := alt.scores[c], (list, tuple)) else v) for c in criteria_names}}
+            for alt in request.alternatives
+        ]
+    )
+
+    try:
+        weights_ahp, weights_fahp, weight_origin = _resolve_workspace_vikor_weights(request, criteria_names)
+        runs = [
+            _solve_scores_df(
+                method="TOPSIS",
+                scores_df=scores_df,
+                criteria_names=criteria_names,
+                criteria_types=criteria_types,
+                weights=w,
+                vikor_v=0.5,
+                include_fuzzy_raw_scores=True,
+            )[0]
+            for w in (weights_ahp, weights_fahp)
+        ]
+        ahp_rows, fahp_rows = runs
+        ahp_by_id = {row["id"]: row for row in ahp_rows}
+        fahp_by_id = {row["id"]: row for row in fahp_rows}
+        entity_ids = [str(x) for x in scores_df["ID"].tolist()]
+
+        comp_rows = []
+        for eid in entity_ids:
+            ra, rf = ahp_by_id[eid], fahp_by_id[eid]
+            comp_rows.append(
+                TopsisComparisonRow(
+                    id=eid,
+                    context="Workspace Matrix",
+                    score_ahp=ra["score"],
+                    rank_ahp=ra["rank"],
+                    d_plus_ahp=float(ra["intermediates"]["d_plus"]),
+                    d_minus_ahp=float(ra["intermediates"]["d_minus"]),
+                    score_fahp=rf["score"],
+                    rank_fahp=rf["rank"],
+                    d_plus_fahp=float(rf["intermediates"]["d_plus"]),
+                    d_minus_fahp=float(rf["intermediates"]["d_minus"]),
+                    rank_diff=int(ra["rank"] - rf["rank"]),
+                    score_diff=round(float(rf["score"] - ra["score"]), 6),
+                    raw_scores=ra["raw_scores"],
+                )
+            )
+        comp_rows.sort(key=lambda r: (r.rank_ahp, r.rank_fahp, r.id))
+        ctx_metric = _agreement_metric("Workspace Matrix", entity_ids, ahp_rows, fahp_rows, [r.rank_diff for r in comp_rows])
+
+        return WorkspaceTopsisCompareResponse(
+            weight_origin=weight_origin,
+            criteria=request.criteria,
+            ahp_rankings=[RankedAlternative(**r) for r in ahp_rows],
+            fahp_rankings=[RankedAlternative(**r) for r in fahp_rows],
+            weights_ahp={c: round(float(weights_ahp[c]), 6) for c in criteria_names},
+            weights_fahp={c: round(float(weights_fahp[c]), 6) for c in criteria_names},
             weight_comparison=_build_weight_comparison(criteria_names, weights_ahp, weights_fahp),
             comparison_rows=comp_rows,
             context_metrics=[ctx_metric],

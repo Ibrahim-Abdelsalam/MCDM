@@ -38,6 +38,8 @@ export const WeightsPage: React.FC = () => {
     setExpertPanel,
     tfnDelta,
     setTfnDelta,
+    setCrispWeights: setAppliedCrispWeights,
+    setFuzzyAhpWeights: setAppliedFuzzyWeights,
   } = useMCDM();
   const { theme } = useTheme();
   const axisColor = chartAxisColor(theme);
@@ -228,13 +230,18 @@ export const WeightsPage: React.FC = () => {
       return;
     }
 
+    // Both weight sets go to the system: crisp AHP for the Traditional AHP rankings, Fuzzy AHP as the final weights
     if (panel) {
       if (!panelConsistent || Object.keys(panelAverage).length === 0) {
         setErrorMsg("Calculate the weights of every expert in the panel before applying their average.");
         return;
       }
+      setAppliedCrispWeights(panel.crispAverage);
+      setAppliedFuzzyWeights(panelAverage);
       setWeights(panelAverage);
     } else {
+      setAppliedCrispWeights(crispWeights);
+      setAppliedFuzzyWeights(calculatedWeights);
       setWeights(calculatedWeights);
     }
     setAppliedNotice(true);
@@ -421,11 +428,12 @@ export const WeightsPage: React.FC = () => {
       {/* ===================================================================== */}
       {/* INDEPENDENT PANELS: PANEL A (CRISP AHP) & PANEL B (FUZZY AHP)         */}
       {/* ===================================================================== */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+      {/* Both panels take the taller one's height, so each panel's expert table can sit at its bottom, side by side */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
         {/* ----------------------------------------------------------------- */}
         {/* PANEL A: INDEPENDENT CRISP AHP PANEL                              */}
         {/* ----------------------------------------------------------------- */}
-        <div className="p-5 bg-white border-2 border-blue-200/80 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-blue-900/60 space-y-5">
+        <div className="flex flex-col p-5 bg-white border-2 border-blue-200/80 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-blue-900/60 space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
             <div>
               <div className="flex items-center gap-2">
@@ -657,6 +665,12 @@ export const WeightsPage: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* Crisp AHP Output 3: each expert's AHP weights and their average, at the panel's bottom beside the
+              Fuzzy AHP panel average */}
+          <div className="mt-auto">
+            <ExpertAverageWeights />
+          </div>
         </div>
 
         {/* ----------------------------------------------------------------- */}
@@ -822,27 +836,47 @@ export const WeightsPage: React.FC = () => {
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
                 Expert Panel Average · Final Weights Applied to the System
               </h4>
+              <p className="text-[11px] text-slate-500">
+                Each expert&apos;s <strong>Fuzzy AHP</strong> weight (columns are expert IDs, EXP-…) and their average,
+                highest first. This average is what gets applied. The comparison with the crisp AHP average is at the
+                bottom of the page.
+              </p>
               <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
                 <table className="w-full text-xs border-collapse">
                   <thead>
                     <tr className="bg-emerald-50/60 border-b border-slate-200 dark:bg-emerald-950/30 dark:border-slate-700 text-slate-700 dark:text-slate-300">
-                      <th className="p-2 text-left font-bold">Criterion</th>
+                      <th rowSpan={2} className="p-2 text-left font-bold">
+                        Criterion
+                      </th>
+                      <th colSpan={panel.experts.length} className="p-2 text-center font-bold text-emerald-800 dark:text-emerald-300">
+                        Each Expert&apos;s Fuzzy AHP Weight
+                      </th>
+                      <th className="p-2 text-center font-bold border-l border-slate-200 dark:border-slate-700">
+                        Panel Average
+                      </th>
+                    </tr>
+                    <tr className="bg-emerald-50/30 border-b border-slate-200 dark:bg-emerald-950/20 dark:border-slate-700 text-slate-700 dark:text-slate-300">
                       {panel.experts.map((expert, index) => (
                         <th
                           key={expert.expert_id}
+                          title={`${expert.expert_id} · ${expert.role}`}
                           className={`p-2 text-right font-bold font-mono whitespace-nowrap ${index === selectedExpert ? "text-blue-700 dark:text-blue-300" : ""}`}
                         >
                           {expert.expert_id.replace("EXP-", "")}
                         </th>
                       ))}
-                      <th className="p-2 text-right font-bold">Fuzzy AHP Avg</th>
-                      <th className="p-2 text-right font-bold" title="Average of the experts' crisp AHP weights">
-                        AHP_Weights_Avg
+                      <th
+                        className="p-2 text-right font-bold border-l border-slate-200 dark:border-slate-700"
+                        title="Average of the experts' Fuzzy AHP weights: the weights applied to the system"
+                      >
+                        Fuzzy AHP
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {critNamesList.map((cName) => (
+                    {[...critNamesList]
+                      .sort((a, b) => (panelAverage[b] ?? 0) - (panelAverage[a] ?? 0))
+                      .map((cName) => (
                       <tr key={cName} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                         <td className="p-2 font-semibold text-slate-800 dark:text-slate-200">{cName}</td>
                         {panelResults.map((result, index) => (
@@ -850,11 +884,8 @@ export const WeightsPage: React.FC = () => {
                             {(result.weights[cName] ?? 0).toFixed(4)}
                           </td>
                         ))}
-                        <td className="p-2 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30">
+                        <td className="p-2 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30 border-l border-slate-200 dark:border-slate-700">
                           {(panelAverage[cName] ?? 0).toFixed(4)}
-                        </td>
-                        <td className="p-2 text-right font-mono text-blue-700 dark:text-blue-300">
-                          {(panel.crispAverage[cName] ?? 0).toFixed(5)}
                         </td>
                       </tr>
                     ))}
@@ -863,49 +894,71 @@ export const WeightsPage: React.FC = () => {
               </div>
             </div>
           )}
-
-          {/* Apply Button Guard */}
-          {isDirty ? (
-            <button
-              disabled
-              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-amber-700 bg-amber-100 border border-amber-300 rounded-xl cursor-not-allowed dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
-            >
-              <AlertTriangle className="w-4 h-4" />
-              <span>Matrix Modified — Calculate Weights First</span>
-            </button>
-          ) : !consistency ? (
-            <button
-              disabled
-              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-slate-400 bg-slate-100 border border-slate-200 rounded-xl cursor-not-allowed dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700"
-            >
-              <span>Calculate Weights Before Applying</span>
-            </button>
-          ) : !consistency.is_consistent ? (
-            <button
-              disabled
-              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-rose-600 bg-rose-100 border border-rose-300 rounded-xl cursor-not-allowed dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900 shadow-sm"
-            >
-              <Lock className="w-4 h-4" />
-              <span>Cannot Apply: Inconsistent Matrix (CR &gt; 0.10)</span>
-            </button>
-          ) : (
-            <button
-              onClick={handleApplyWeights}
-              disabled={Object.keys(calculatedWeights).length === 0}
-              className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-md shadow-brand-600/20 disabled:opacity-50"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              <span>{panel ? "Apply Panel Average Weights to System" : "Apply Consistent Weights to System"}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          )}
-
-          {appliedNotice && (
-            <p className="text-xs text-center text-emerald-600 font-semibold animate-pulse">
-              ✓ Consistent system weights updated successfully!
-            </p>
-          )}
         </div>
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-xs text-center text-slate-500">
+          {panel ? (
+            <>
+              Applies both averages: the <strong className="text-blue-700 dark:text-blue-300">Crisp AHP</strong> one from
+              the AHP panel for the Traditional AHP rankings, and the{" "}
+              <strong className="text-emerald-700 dark:text-emerald-300">Fuzzy AHP</strong> one from the Fuzzy AHP panel as
+              the final weights.
+            </>
+          ) : (
+            <>
+              Applies both weight sets: <strong className="text-blue-700 dark:text-blue-300">Crisp AHP</strong> for the
+              Traditional AHP rankings and <strong className="text-emerald-700 dark:text-emerald-300">Fuzzy AHP</strong> as
+              the final weights.
+            </>
+          )}
+        </p>
+        {/* Apply Button Guard: applies the AHP panel's and the Fuzzy AHP panel's weights together */}
+        {isDirty ? (
+          <button
+            disabled
+            className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-amber-700 bg-amber-100 border border-amber-300 rounded-xl cursor-not-allowed dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800"
+          >
+            <AlertTriangle className="w-4 h-4" />
+            <span>Matrix Modified — Calculate Weights First</span>
+          </button>
+        ) : !consistency ? (
+          <button
+            disabled
+            className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-slate-400 bg-slate-100 border border-slate-200 rounded-xl cursor-not-allowed dark:bg-slate-800 dark:text-slate-500 dark:border-slate-700"
+          >
+            <span>Calculate Weights Before Applying</span>
+          </button>
+        ) : !consistency.is_consistent ? (
+          <button
+            disabled
+            className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-rose-600 bg-rose-100 border border-rose-300 rounded-xl cursor-not-allowed dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-900 shadow-sm"
+          >
+            <Lock className="w-4 h-4" />
+            <span>Cannot Apply: Inconsistent Matrix (CR &gt; 0.10)</span>
+          </button>
+        ) : (
+          <button
+            onClick={handleApplyWeights}
+            disabled={Object.keys(calculatedWeights).length === 0}
+            className="flex items-center justify-center gap-2 w-full py-2.5 px-4 text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 rounded-xl transition-all shadow-md shadow-brand-600/20 disabled:opacity-50"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>
+          {panel
+            ? "Apply Both Panel Averages to System (Crisp AHP & Fuzzy AHP)"
+            : "Apply Both Weight Sets to System (Crisp AHP & Fuzzy AHP)"}
+        </span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        )}
+
+        {appliedNotice && (
+          <p className="text-xs text-center text-emerald-600 font-semibold animate-pulse">
+            ✓ Crisp AHP and Fuzzy AHP weights applied to the system
+          </p>
+        )}
       </div>
 
       {/* ===================================================================== */}
@@ -1090,7 +1143,104 @@ export const WeightsPage: React.FC = () => {
         )}
       </div>
 
-      <ExpertAverageWeights />
+      {/* The two expert panel averages compared: crisp AHP (AHP panel) vs. Fuzzy AHP (Fuzzy panel, applied) */}
+      {panel && Object.keys(panelAverage).length > 0 && (
+        <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Layers className="w-5 h-5 text-brand-600" />
+                <span>Expert Panel Averages Compared: Crisp AHP vs. Fuzzy AHP</span>
+              </h3>
+              <p className="text-xs text-slate-500">
+                The average of the {panel.experts.length} {panel.industry} experts&apos; weights in scenario {panel.scenarioId}:
+                crisp AHP from the AHP panel (AHP_Weights_Avg) and Fuzzy AHP from the Fuzzy AHP panel, which is applied
+                to the system. Highest crisp average first.
+              </p>
+            </div>
+          </div>
+          <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-200 dark:bg-slate-800 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                  <th className="p-2.5 text-left font-bold">Criterion</th>
+                  <th className="p-2.5 text-right font-bold text-blue-800 bg-blue-50/80 dark:bg-blue-950/40 dark:text-blue-300">
+                    Crisp AHP Average
+                  </th>
+                  <th className="p-2.5 text-center font-bold text-blue-800 bg-blue-50/80 dark:bg-blue-950/40 dark:text-blue-300">
+                    Rank
+                  </th>
+                  <th className="p-2.5 text-right font-bold text-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    Fuzzy AHP Average (applied)
+                  </th>
+                  <th className="p-2.5 text-center font-bold text-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    Rank
+                  </th>
+                  <th className="p-2.5 text-right font-bold" title="Fuzzy AHP average minus crisp AHP average">
+                    Δ (Fuzzy − Crisp)
+                  </th>
+                  <th className="p-2.5 text-center font-bold" title="Crisp rank minus Fuzzy rank: positive means Fuzzy AHP ranks it higher">
+                    Rank Shift
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {(() => {
+                  const byCrisp = [...critNamesList].sort((a, b) => (panel.crispAverage[b] ?? 0) - (panel.crispAverage[a] ?? 0));
+                  const byFuzzy = [...critNamesList].sort((a, b) => (panelAverage[b] ?? 0) - (panelAverage[a] ?? 0));
+                  return byCrisp.map((cName, index) => {
+                    const crisp = panel.crispAverage[cName] ?? 0;
+                    const fuzzy = panelAverage[cName] ?? 0;
+                    const diff = fuzzy - crisp;
+                    const crispRank = index + 1;
+                    const fuzzyRank = byFuzzy.indexOf(cName) + 1;
+                    const shift = crispRank - fuzzyRank;
+                    return (
+                      <tr key={cName} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                        <td className="p-2.5 font-semibold text-slate-800 dark:text-slate-200">{cName}</td>
+                        <td className="p-2.5 text-right font-mono font-bold text-blue-700 dark:text-blue-300">{crisp.toFixed(5)}</td>
+                        <td className="p-2.5 text-center font-mono text-blue-700 dark:text-blue-300">#{crispRank}</td>
+                        <td className="p-2.5 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300">{fuzzy.toFixed(5)}</td>
+                        <td className="p-2.5 text-center font-mono text-emerald-700 dark:text-emerald-300">#{fuzzyRank}</td>
+                        <td
+                          className={`p-2.5 text-right font-mono font-semibold ${
+                            Math.abs(diff) < 1e-4 ? "text-slate-400" : diff > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"
+                          }`}
+                        >
+                          {diff >= 0 ? "+" : ""}
+                          {diff.toFixed(5)}
+                        </td>
+                        <td className="p-2.5 text-center font-mono font-bold">
+                          {shift === 0 ? (
+                            <span className="text-slate-400">0</span>
+                          ) : shift > 0 ? (
+                            <span className="text-emerald-600">+{shift}</span>
+                          ) : (
+                            <span className="text-rose-600">{shift}</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  });
+                })()}
+              </tbody>
+              <tfoot>
+                <tr className="border-t border-slate-200 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-300">
+                  <td className="p-2.5">Total</td>
+                  <td className="p-2.5 text-right font-mono text-blue-700 dark:text-blue-300">
+                    {Object.values(panel.crispAverage).reduce((a, b) => a + b, 0).toFixed(5)}
+                  </td>
+                  <td />
+                  <td className="p-2.5 text-right font-mono text-emerald-700 dark:text-emerald-300">
+                    {Object.values(panelAverage).reduce((a, b) => a + b, 0).toFixed(5)}
+                  </td>
+                  <td colSpan={3} />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
