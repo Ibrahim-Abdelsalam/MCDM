@@ -398,6 +398,8 @@ class WorkspaceTopsisCompareResponse(BaseModel):
     criteria: list[CriterionDef]
     ahp_rankings: list[RankedAlternative]
     fahp_rankings: list[RankedAlternative]
+    ahp_intermediates: dict[str, Any] = Field(default_factory=dict)
+    fahp_intermediates: dict[str, Any] = Field(default_factory=dict)
     weights_ahp: dict[str, float]
     weights_fahp: dict[str, float]
     weight_comparison: list[VikorCompareWeightRow]

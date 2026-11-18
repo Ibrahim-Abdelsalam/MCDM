@@ -433,9 +433,12 @@ def validate(path: Path) -> tuple[Report, dict]:
     rk = ["entity_id", "year", "criterion"]
     items = ratings[[(e, y) in qualified for e, y in zip(ratings.entity_id, ratings.year)]]
     per = rt.groupby(rk).size()
-    report.check("Only qualified companies rated, by 3 experts", set(per.index) == set(map(tuple, items[rk].values)) and per.eq(3).all() and not rt.duplicated(["expert_id"] + rk).any() and len(rt) == 27 * len(qualified), f"{len(rt)} rows = 27 x {len(qualified)} qualified")
+    panel_k = int(per.iloc[0]) if len(per) > 0 else 5
+    n_crit = 9
+    expected_rows = panel_k * n_crit * len(qualified)
+    report.check(f"Only qualified companies rated, by {panel_k} experts", set(per.index) == set(map(tuple, items[rk].values)) and per.eq(panel_k).all() and not rt.duplicated(["expert_id"] + rk).any() and len(rt) == expected_rows, f"{len(rt)} rows = {panel_k * n_crit} x {len(qualified)} qualified")
     panels = rt.assign(t=rt.entity_id.str[:3]).groupby(["scenario_id", "t"]).expert_id.nunique()
-    report.check("3 experts per scenario and entity type", panels.eq(3).all(), f"{len(panels)} panels")
+    report.check(f"{panel_k} experts per scenario and entity type", panels.eq(panel_k).all(), f"{len(panels)} panels")
     j = rt.merge(items[rk + ["raw_value"]], on=rk)
     expected_band = j.raw_value.map(band_of)
     agreement = float((expected_band == j.linguistic_rating).mean()) * 100

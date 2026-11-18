@@ -7,6 +7,7 @@ import {
   Info,
   Play,
   Scale,
+  Sparkles,
   Trophy,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
@@ -22,6 +23,7 @@ import {
 import { PageHeader } from "../components/PageHeader";
 import { MathSym } from "../components/MathSym";
 import { MatrixStatusBar } from "../components/MatrixManager";
+import { FuzzyTopsisStepsCard } from "../components/FuzzyTopsisStepsCard";
 import {
   NormalizedVikorRow,
   VikorCompareSection,
@@ -71,11 +73,12 @@ export const RankingPage: React.FC = () => {
     pairwiseMatrix,
     tfnDelta,
     alternatives,
+    expertPanel,
   } = useMCDM();
 
   const isSupplier = role === "supplier";
 
-  // Solver and weighting view selection; TOPSIS and VIKOR share the same three views
+  // Solver and weighting view selection; TOPSIS and VIKOR share the split view
   const [selectedMethod, setSelectedMethod] = useState<SolverMethod>("TOPSIS");
   const [vikorV, setVikorV] = useState(0.5);
   const [weightViewTab, setWeightViewTab] = useState<VikorViewTab>("comparison");
@@ -89,10 +92,15 @@ export const RankingPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [workspaceResults, setWorkspaceResults] = useState<RankedAlternative[]>([]);
+  const [fuzzyIntermediates, setFuzzyIntermediates] = useState<Record<string, any> | null>(null);
   const [topsisCompareResult, setTopsisCompareResult] = useState<WorkspaceTopsisCompareResponse | null>(null);
   const [vikorCompareResult, setVikorCompareResult] = useState<WorkspaceVikorCompareResponse | null>(null);
   const compareResult =
-    selectedMethod === "TOPSIS" ? topsisCompareResult : selectedMethod === "VIKOR" ? vikorCompareResult : null;
+    selectedMethod === "TOPSIS"
+      ? topsisCompareResult
+      : selectedMethod === "VIKOR"
+      ? vikorCompareResult
+      : null;
 
   // Resolved criteria weights
   const resolvedAhpWeights =
@@ -100,7 +108,7 @@ export const RankingPage: React.FC = () => {
   const resolvedFuzzyWeights =
     Object.keys(fuzzyAhpWeights).length > 0 ? fuzzyAhpWeights : weights;
   const activeWorkspaceWeights = !isSplitMethod
-    ? weights
+    ? resolvedFuzzyWeights
     : weightViewTab === "crisp_ahp"
     ? resolvedAhpWeights
     : resolvedFuzzyWeights;
@@ -119,6 +127,7 @@ export const RankingPage: React.FC = () => {
       setWorkspaceResults([]);
       setTopsisCompareResult(null);
       setVikorCompareResult(null);
+      setFuzzyIntermediates(null);
       setErrorMsg(
         "No companies to rank. Add or import some with Manage Decision Matrix & Entities, or load a scenario from Data Generation."
       );
@@ -128,6 +137,7 @@ export const RankingPage: React.FC = () => {
       setWorkspaceResults([]);
       setTopsisCompareResult(null);
       setVikorCompareResult(null);
+      setFuzzyIntermediates(null);
       setErrorMsg("MCDM ranking requires at least 2 alternatives to evaluate.");
       return;
     }
@@ -135,6 +145,7 @@ export const RankingPage: React.FC = () => {
       setWorkspaceResults([]);
       setTopsisCompareResult(null);
       setVikorCompareResult(null);
+      setFuzzyIntermediates(null);
       setErrorMsg("MCDM ranking requires at least 2 criteria.");
       return;
     }
@@ -167,6 +178,7 @@ export const RankingPage: React.FC = () => {
 
         setTopsisCompareResult(res);
         setVikorCompareResult(null);
+        setFuzzyIntermediates(null);
         setWorkspaceResults(res.fahp_rankings);
         const topList = weightViewTab === "crisp_ahp" ? res.ahp_rankings : res.fahp_rankings;
         setSelectedRadarKeys(topList.slice(0, 3).map((r) => r.id));
@@ -184,9 +196,25 @@ export const RankingPage: React.FC = () => {
 
         setVikorCompareResult(res);
         setTopsisCompareResult(null);
+        setFuzzyIntermediates(null);
         setWorkspaceResults(res.fahp_rankings);
         const topList = weightViewTab === "crisp_ahp" ? res.ahp_rankings : res.fahp_rankings;
         setSelectedRadarKeys(topList.slice(0, 3).map((r) => r.id));
+      } else if (selectedMethod === "FUZZY_TOPSIS") {
+        // Strictly uses Fuzzy AHP weights per Manoj Mathew's video (Chen 2000 formulation)
+        const res = await api.solve({
+          method: "FUZZY_TOPSIS",
+          criteria,
+          weights: resolvedFuzzyWeights,
+          alternatives,
+        });
+        if (run !== latestRun.current) return;
+
+        setTopsisCompareResult(null);
+        setVikorCompareResult(null);
+        setFuzzyIntermediates(res.intermediates || null);
+        setWorkspaceResults(res.rankings);
+        setSelectedRadarKeys(res.rankings.slice(0, 3).map((r) => r.id));
       } else {
         const res = await api.solve({
           method: selectedMethod,
@@ -555,7 +583,18 @@ export const RankingPage: React.FC = () => {
             ))}
           </div>
 
-          {isSplitMethod && (
+          {selectedMethod === "FUZZY_TOPSIS" ? (
+            <div className="flex flex-col items-center justify-center gap-2 px-4 py-3 bg-emerald-50/60 border border-emerald-200 rounded-xl dark:bg-emerald-950/20 dark:border-emerald-800 text-xs w-full max-w-4xl text-center">
+              <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold">
+                <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Fuzzy TOPSIS Pipeline (Manoj Mathew / Chen 2000 Formulation)</span>
+              </div>
+              <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                Strictly evaluated using <strong>Fuzzy AHP Weights</strong> (Triangular Fuzzy Numbers). Crisp weights are omitted per the mathematical formulation.
+              </p>
+              {renderCriteriaWeightsLine("FUZZY_AHP", {}, resolvedFuzzyWeights)}
+            </div>
+          ) : isSplitMethod && (
             <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl dark:bg-slate-800/40 dark:border-slate-800 text-xs w-full max-w-4xl">
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
@@ -608,24 +647,24 @@ export const RankingPage: React.FC = () => {
               </div>
 
               {selectedMethod === "VIKOR" && (
-              <div className="flex flex-wrap items-center justify-center gap-4 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 w-full text-xs">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                  Compromise Parameter (<MathSym>v</MathSym>): {vikorV.toFixed(2)}
-                </span>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={vikorV}
-                  onChange={(e) => setVikorV(parseFloat(e.target.value))}
-                  className="w-44 accent-brand-600 cursor-pointer"
-                />
-                <span className="text-[11px] text-slate-500">
-                  <MathSym>v</MathSym> = 0.5 (Balanced Compromise), <MathSym>v</MathSym> &gt; 0.5 (Group Utility{" "}
-                  <MathSym>S</MathSym>), <MathSym>v</MathSym> &lt; 0.5 (Individual Regret <MathSym>R</MathSym>)
-                </span>
-              </div>
+                <div className="flex flex-wrap items-center justify-center gap-4 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 w-full text-xs">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    Compromise Parameter (<MathSym>v</MathSym>): {vikorV.toFixed(2)}
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={vikorV}
+                    onChange={(e) => setVikorV(parseFloat(e.target.value))}
+                    className="w-44 accent-brand-600 cursor-pointer"
+                  />
+                  <span className="text-[11px] text-slate-500">
+                    <MathSym>v</MathSym> = 0.5 (Balanced Compromise), <MathSym>v</MathSym> &gt; 0.5 (Group Utility{" "}
+                    <MathSym>S</MathSym>), <MathSym>v</MathSym> &lt; 0.5 (Individual Regret <MathSym>R</MathSym>)
+                  </span>
+                </div>
               )}
 
               {/* Criteria weights of the view shown */}
@@ -642,7 +681,7 @@ export const RankingPage: React.FC = () => {
       {/* TOPSIS and VIKOR Split View: Crisp AHP vs. Fuzzy AHP vs. Combined Comparison */}
       {isSplitMethod && compareResult && (
         <VikorCompareSection
-          method={selectedMethod === "TOPSIS" ? "TOPSIS" : "VIKOR"}
+          method={selectedMethod}
           viewTab={weightViewTab}
           isSupplier={isSupplier}
           vikorV={vikorV}
@@ -672,170 +711,199 @@ export const RankingPage: React.FC = () => {
         />
       )}
 
-      {/* Results View: Podium + Table + Bar Chart for Fuzzy TOPSIS; the radar for every method */}
+      {/* Results View: Podium + Table + Bar Chart for non-split methods; the radar for every method */}
       {allRows.length > 0 && (
         <div className="space-y-6">
-          {selectedMethod === "FUZZY_TOPSIS" && (
+          {!isSplitMethod && (
             <>
               {/* Podium (Top 3) */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {allRows.slice(0, 3).map((r, idx) => {
-              const medals = [
-                {
-                  title: "Rank #1 Winner",
-                  bg: "bg-amber-500/10 border-amber-300 dark:border-amber-700",
-                },
-                {
-                  title: "Rank #2 Runner-Up",
-                  bg: "bg-slate-500/10 border-slate-300 dark:border-slate-700",
-                },
-                {
-                  title: "Rank #3 Finalist",
-                  bg: "bg-amber-900/10 border-amber-800 dark:border-amber-800",
-                },
-              ][idx];
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {allRows.slice(0, 3).map((r, idx) => {
+                  const medals = [
+                    {
+                      title: "Rank #1 Winner",
+                      bg: "bg-amber-500/10 border-amber-300 dark:border-amber-700",
+                    },
+                    {
+                      title: "Rank #2 Runner-Up",
+                      bg: "bg-slate-500/10 border-slate-300 dark:border-slate-700",
+                    },
+                    {
+                      title: "Rank #3 Finalist",
+                      bg: "bg-amber-900/10 border-amber-800 dark:border-amber-800",
+                    },
+                  ][idx];
 
-              return (
-                <div
-                  key={r.rowKey}
-                  onMouseEnter={(e) => openHoverForRow(r, e)}
-                  onMouseMove={(e) =>
-                    setHoveredAltData((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null))
-                  }
-                  onMouseLeave={() => setHoveredAltData(null)}
-                  className={`p-5 rounded-2xl border flex items-center justify-between shadow-sm cursor-pointer transition-all duration-200 hover:shadow-lg hover:scale-[1.01] hover:ring-2 hover:ring-brand-500/40 ${medals.bg}`}
-                >
-                  <div className="space-y-1 min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      {medals.title}
-                    </span>
-                    <h4 className="text-base font-bold text-slate-900 dark:text-white truncate">
-                      {r.id}
-                    </h4>
-                    <p className="text-xs font-mono font-bold text-brand-600 dark:text-brand-400">
-                      Score: {r.score.toFixed(4)}
-                    </p>
-                  </div>
-                  <div className="w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-xs flex-shrink-0">
-                    <Trophy className="w-5 h-5 text-amber-500" />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Grid: Full Ranked Table & Score Bar Chart */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Table (Left column) */}
-            <div className="lg:col-span-6 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div className="space-y-0.5">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    Ranked Alternatives
-                  </h3>
-                  <p className="text-[11px] text-slate-500 flex items-center gap-1">
-                    <Info className="w-3 h-3 text-brand-500 inline" /> Hover over any row to inspect full scores &amp; metrics
-                  </p>
-                </div>
-                <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                  {displayedRows.length} total
-                </span>
-              </div>
-
-              <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-[540px] overflow-y-auto dark:border-slate-800">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800">
-                    <tr className="bg-slate-100/90 border-b border-slate-200 dark:bg-slate-800/80 dark:border-slate-700">
-                      <th className="p-3 w-16 text-center font-bold text-slate-700 dark:text-slate-300">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort("rank")}
-                          className="inline-flex items-center hover:text-brand-600"
-                        >
-                          Rank{renderSortIcon("rank")}
-                        </button>
-                      </th>
-                      <th className="p-3 font-bold text-slate-700 dark:text-slate-300">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort("id")}
-                          className="inline-flex items-center hover:text-brand-600"
-                        >
-                          {isSupplier ? "Supplier" : "Alternative"}
-                          {renderSortIcon("id")}
-                        </button>
-                      </th>
-                      <th className="p-3 text-right font-bold text-slate-700 dark:text-slate-300">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSort("score")}
-                          className="inline-flex items-center justify-end hover:text-brand-600"
-                        >
-                          Score
-                          {renderSortIcon("score")}
-                        </button>
-                      </th>
-                      <th className="p-3 text-right font-bold text-slate-700 dark:text-slate-300">Intermediates</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {displayedRows.map((r) => (
-                      <tr
-                        key={r.rowKey}
-                        onMouseEnter={(e) => openHoverForRow(r, e)}
-                        onMouseMove={(e) =>
-                          setHoveredAltData((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null))
-                        }
-                        onMouseLeave={() => setHoveredAltData(null)}
-                        className="hover:bg-brand-50/50 dark:hover:bg-slate-800/70 cursor-pointer transition-colors"
-                      >
-                        <td className="p-3 text-center">
-                          <span
-                            className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
-                              r.rank === 1
-                                ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
-                                : r.rank === 2
-                                ? "bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-300"
-                                : r.rank === 3
-                                ? "bg-amber-50 text-amber-900 dark:bg-amber-950/60 dark:text-amber-400"
-                                : "text-slate-600 dark:text-slate-400"
-                            }`}
-                          >
-                            {r.rank}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <div className="font-semibold text-slate-800 dark:text-slate-200">{r.id}</div>
-                        </td>
-                        <td className="p-3 font-mono font-bold text-right text-brand-700 dark:text-brand-300">
+                  return (
+                    <div
+                      key={r.rowKey}
+                      onMouseEnter={(e) => openHoverForRow(r, e)}
+                      onMouseMove={(e) =>
+                        setHoveredAltData((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null))
+                      }
+                      onMouseLeave={() => setHoveredAltData(null)}
+                      className={`p-5 rounded-2xl border flex items-center justify-between shadow-sm cursor-pointer transition-all duration-200 hover:shadow-lg hover:scale-[1.01] hover:ring-2 hover:ring-brand-500/40 ${medals.bg}`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          {medals.title}
+                        </span>
+                        <h4 className="text-base font-bold text-slate-900 dark:text-white truncate">
+                          {r.id}
+                        </h4>
+                        <p className="text-xs font-mono font-bold text-brand-600 dark:text-brand-400">
+                          {selectedMethod === "FUZZY_TOPSIS" ? "Closeness (CC): " : "Score: "}
                           {r.score.toFixed(4)}
-                        </td>
-                        <td className="p-3 text-[11px] text-right font-mono text-slate-500 whitespace-nowrap">
-                          {r.intermediates
-                            ? Object.entries(r.intermediates)
-                                .map(([k, v]) => `${k.replace("_", "")}: ${typeof v === "number" ? v.toFixed(3) : v}`)
-                                .join(" | ")
-                            : "-"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                        </p>
+                      </div>
+                      <div className="w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-xs flex-shrink-0">
+                        <Trophy className="w-5 h-5 text-amber-500" />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            </div>
 
-            {/* Score Hierarchy (Bar Chart - Right column) */}
-            <div className="lg:col-span-6 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div className="space-y-0.5">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                    Score Hierarchy (Top {Math.min(BAR_CHART_LIMIT, allRows.length)} of {allRows.length})
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    Highest-ranking {isSupplier ? "suppliers" : "buyers"} by relative closeness score
-                  </p>
+              {/* Fuzzy TOPSIS Step-by-Step Calculation Matrices (Manoj Mathew / Chen 2000) */}
+              {selectedMethod === "FUZZY_TOPSIS" && (
+                <FuzzyTopsisStepsCard
+                  intermediates={fuzzyIntermediates}
+                  criteriaNames={criteria.map((c) => c.name)}
+                  expertPanel={expertPanel}
+                  alternatives={alternatives}
+                />
+              )}
+
+              {/* Grid: Full Ranked Table & Score Bar Chart */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Table (Left column) */}
+                <div className="lg:col-span-6 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div className="space-y-0.5">
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                        Ranked Alternatives
+                      </h3>
+                      <p className="text-[11px] text-slate-500 flex items-center gap-1">
+                        <Info className="w-3 h-3 text-brand-500 inline" /> Hover over any row to inspect full scores &amp; metrics
+                      </p>
+                    </div>
+                    <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      {displayedRows.length} total
+                    </span>
+                  </div>
+
+                  <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-[540px] overflow-y-auto dark:border-slate-800">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800">
+                        <tr className="bg-slate-100/90 border-b border-slate-200 dark:bg-slate-800/80 dark:border-slate-700">
+                          <th className="p-3 w-16 text-center font-bold text-slate-700 dark:text-slate-300">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSort("rank")}
+                              className="inline-flex items-center hover:text-brand-600"
+                            >
+                              Rank{renderSortIcon("rank")}
+                            </button>
+                          </th>
+                          <th className="p-3 font-bold text-slate-700 dark:text-slate-300">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSort("id")}
+                              className="inline-flex items-center hover:text-brand-600"
+                            >
+                              {isSupplier ? "Supplier" : "Alternative"}
+                              {renderSortIcon("id")}
+                            </button>
+                          </th>
+                          <th className="p-3 text-right font-bold text-slate-700 dark:text-slate-300">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleSort("score")}
+                              className="inline-flex items-center justify-end hover:text-brand-600"
+                            >
+                              {selectedMethod === "FUZZY_TOPSIS" ? "Closeness (CC)" : "Score"}
+                              {renderSortIcon("score")}
+                            </button>
+                          </th>
+                          <th className="p-3 text-right font-bold text-slate-700 dark:text-slate-300">
+                            {selectedMethod === "FUZZY_TOPSIS" ? "d⁺ | d⁻" : "Intermediates"}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {displayedRows.map((r) => (
+                          <tr
+                            key={r.rowKey}
+                            onMouseEnter={(e) => openHoverForRow(r, e)}
+                            onMouseMove={(e) =>
+                              setHoveredAltData((prev) => (prev ? { ...prev, x: e.clientX, y: e.clientY } : null))
+                            }
+                            onMouseLeave={() => setHoveredAltData(null)}
+                            className="hover:bg-brand-50/50 dark:hover:bg-slate-800/70 cursor-pointer transition-colors"
+                          >
+                            <td className="p-3 text-center">
+                              <span
+                                className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
+                                  r.rank === 1
+                                    ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300"
+                                    : r.rank === 2
+                                    ? "bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-300"
+                                    : r.rank === 3
+                                    ? "bg-amber-50 text-amber-900 dark:bg-amber-950/60 dark:text-amber-400"
+                                    : "text-slate-600 dark:text-slate-400"
+                                }`}
+                              >
+                                {r.rank}
+                              </span>
+                            </td>
+                            <td className="p-3">
+                              <div className="font-semibold text-slate-800 dark:text-slate-200">{r.id}</div>
+                            </td>
+                            <td className="p-3 font-mono font-bold text-right text-brand-700 dark:text-brand-300">
+                              {r.score.toFixed(4)}
+                            </td>
+                            <td className="p-3 text-[11px] text-right font-mono text-slate-500 whitespace-nowrap">
+                              {selectedMethod === "FUZZY_TOPSIS" && r.intermediates ? (
+                                <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                    d⁺: {Number(r.intermediates.d_plus ?? 0).toFixed(3)}
+                                  </span>
+                                  {" | "}
+                                  <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                                    d⁻: {Number(r.intermediates.d_minus ?? 0).toFixed(3)}
+                                  </span>
+                                </span>
+                              ) : r.intermediates ? (
+                                Object.entries(r.intermediates)
+                                  .map(([k, v]) => `${k.replace("_", "")}: ${typeof v === "number" ? v.toFixed(3) : v}`)
+                                  .join(" | ")
+                              ) : (
+                                "-"
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
+
+                {/* Score Hierarchy (Bar Chart - Right column) */}
+                <div className="lg:col-span-6 p-5 bg-white border border-slate-200 rounded-2xl shadow-sm dark:bg-slate-900 dark:border-slate-800 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div className="space-y-0.5">
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                        {selectedMethod === "FUZZY_TOPSIS"
+                          ? `Closeness Coefficient (CC) Hierarchy (Top ${Math.min(BAR_CHART_LIMIT, allRows.length)} of ${allRows.length})`
+                          : `Score Hierarchy (Top ${Math.min(BAR_CHART_LIMIT, allRows.length)} of ${allRows.length})`}
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        {selectedMethod === "FUZZY_TOPSIS"
+                          ? `Highest-ranking ${isSupplier ? "suppliers" : "buyers"} by Fuzzy TOPSIS closeness coefficient (CC)`
+                          : `Highest-ranking ${isSupplier ? "suppliers" : "buyers"} by relative closeness score`}
+                      </p>
+                    </div>
+                  </div>
 
               <div className="h-[540px]">
                 <ReactECharts

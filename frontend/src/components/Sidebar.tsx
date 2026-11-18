@@ -29,7 +29,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   setIsOpen,
 }) => {
-  const { role, switchRole, loadDemoData } = useMCDM();
+  const { role, switchRole, loadDemoData, loadGeneratedWorkbookScenario } = useMCDM();
 
   const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
     { id: "criteria", label: "Criteria Definitions", icon: <Sliders className="w-5 h-5" /> },
@@ -146,8 +146,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
 
           <button
-            onClick={() => {
-              switchRole("supplier");
+            onClick={async () => {
+              try {
+                await loadGeneratedWorkbookScenario({
+                  seed: 42,
+                  tfn_delta: 1,
+                  n_suppliers: 100,
+                  n_buyers: 25,
+                  entity_type: "supplier",
+                  year: 2023,
+                  industry: "FMCG",
+                  count: 5,
+                  qualified_only: true,
+                  persist_companies: false,
+                });
+              } catch {
+                await switchRole("supplier");
+              }
               setActiveTab("ranking");
               setIsOpen(false);
             }}
@@ -158,8 +173,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
 
           <button
-            onClick={() => {
-              switchRole("buyer");
+            onClick={async () => {
+              try {
+                await loadGeneratedWorkbookScenario({
+                  seed: 42,
+                  tfn_delta: 1,
+                  n_suppliers: 100,
+                  n_buyers: 25,
+                  entity_type: "buyer",
+                  year: 2023,
+                  industry: "FMCG",
+                  count: 5,
+                  qualified_only: true,
+                  persist_companies: false,
+                });
+              } catch {
+                await switchRole("buyer");
+              }
               setActiveTab("ranking");
               setIsOpen(false);
             }}

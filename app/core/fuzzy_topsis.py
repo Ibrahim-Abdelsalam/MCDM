@@ -1,25 +1,62 @@
 """Fuzzy TOPSIS (Fuzzy Technique for Order of Preference by Similarity to Ideal Solution) solver.
 
-Implements Section 5 of the mathematical specification (`Methods.tex`):
-1. 5-Point Linguistic Scale (Table 20) & Group Decision Aggregation (Eq. 1153-1163):
-   - VL = (1, 1, 3), L = (1, 3, 5), A = (3, 5, 7), H = (5, 7, 9), VH = (7, 9, 9)
-   - Group ratings across K decision-makers:
-     a_{ij} = min_k a_{ijk}, b_{ij} = (1 / K) * sum_{k=1}^K b_{ijk}, c_{ij} = max_k c_{ijk}
-   - Group weights across K decision-makers:
-     w_{j1} = min_k w_{jk1}, w_{j2} = (1 / K) * sum_{k=1}^K w_{jk2}, w_{j3} = max_k w_{jk3}
-2. Linear Fuzzy Normalization (Eq. 1168-1171):
-   - Beneficial criteria: r~_{ij} = (a_{ij} / c_j^*, b_{ij} / c_j^*, c_{ij} / c_j^*), c_j^* = max_i c_{ij}
-   - Non-beneficial (cost) criteria: r~_{ij} = (a_j^- / c_{ij}, a_j^- / b_{ij}, a_j^- / a_{ij}), a_j^- = min_i a_{ij}
-3. Weighted Normalized Fuzzy Decision Matrix (Eq. 1177):
-   - v~_{ij} = r~_{ij} (x) w~_j = (r_{ij1} * w_{j1}, r_{ij2} * w_{j2}, r_{ij3} * w_{j3})
-4. Fuzzy Positive Ideal Solution (FPIS, A*) and Fuzzy Negative Ideal Solution (FNIS, A-) (Eq. 1183-1186):
-   - v~_j^* = argmax_{v~_{ij}} (v_{ij3}, v_{ij2}, v_{ij1})
-   - v~_j^- = argmin_{v~_{ij}} (v_{ij1}, v_{ij2}, v_{ij3})
-5. Chen's Vertex Distance (Eq. 1192-1196):
-   - d(A~, B~) = sqrt((1 / 3) * [(a_1 - a_2)^2 + (b_1 - b_2)^2 + (c_1 - c_2)^2])
-   - d_i^* = sum_{j=1}^n d(v~_{ij}, v~_j^*), d_i^- = sum_{j=1}^n d(v~_{ij}, v~_j^-)
-6. Closeness Coefficient and Ranking (Eq. 1202):
-   - CC_i = d_i^- / (d_i^* + d_i^-), ranked in descending order (highest CC_i = Rank 1).
+This module implements the Fuzzy TOPSIS methodology for multi-criteria decision making
+with group decision making, linguistic variables, and Chen's Vertex Distance method,
+as formulated by Chen (2000) and explained in Manoj Mathew's tutorial.
+
+Mathematical Pipeline:
+----------------------
+1. 5-Point Linguistic Scale & Group Decision Making Aggregation:
+   Linguistic terms are converted to Triangular Fuzzy Numbers (TFN) (a, b, c):
+     - Very Low  (VL): (1, 1, 3)
+     - Low       (L) : (1, 3, 5)
+     - Average   (A) : (3, 5, 7)
+     - High      (H) : (5, 7, 9)
+     - Very High (VH): (7, 9, 9)
+
+   When K decision-makers (evaluators / interviewers) assess alternative i on criterion j:
+     a_ij = min_k (a_ijk)
+     b_ij = (1 / K) * sum_{k=1}^K (b_ijk)
+     c_ij = max_k (c_ijk)
+
+   Similarly, for criteria weights across K decision-makers:
+     w_j1 = min_k (w_jk1)
+     w_j2 = (1 / K) * sum_{k=1}^K (w_jk2)
+     w_j3 = max_k (w_jk3)
+
+2. Linear Fuzzy Normalization:
+   Given aggregated decision matrix X~ = [x~_ij] = [(a_ij, b_ij, c_ij)]:
+     - Beneficial criteria (B):
+         c_j^* = max_i (c_ij)
+         r~_ij = ( a_ij / c_j^*,  b_ij / c_j^*,  c_ij / c_j^* )
+     - Non-beneficial / Cost criteria (C):
+         a_j^- = min_i (a_ij)
+         r~_ij = ( a_j^- / c_ij,  a_j^- / b_ij,  a_j^- / a_ij )
+       (Note: the c-component appears first in the denominator and the a-component
+        appears last to preserve monotonic ordering r_ij1 <= r_ij2 <= r_ij3).
+
+3. Weighted Normalized Fuzzy Decision Matrix:
+   Given criteria fuzzy weights w~_j = (w_j1, w_j2, w_j3):
+     v~_ij = r~_ij (x) w~_j = ( r_ij1 * w_j1,  r_ij2 * w_j2,  r_ij3 * w_j3 )
+
+4. Fuzzy Positive Ideal Solution (FPIS, A*) and Fuzzy Negative Ideal Solution (FNIS, A-):
+   For each criterion j:
+     - FPIS (v~_j^*): Best weighted fuzzy rating, chosen by maximizing the c-component
+       v_ij3 (tie-breaking by maximizing v_ij2, then v_ij1).
+     - FNIS (v~_j^-): Worst weighted fuzzy rating, chosen by minimizing the a-component
+       v_ij1 (tie-breaking by minimizing v_ij2, then v_ij3).
+
+5. Distance Measurement (Chen's Vertex Method):
+   The distance between two TFNs A~ = (a1, b1, c1) and B~ = (a2, b2, c2) is:
+     d(A~, B~) = sqrt( (1 / 3) * [ (a1 - a2)^2 + (b1 - b2)^2 + (c1 - c2)^2 ] )
+
+   For each alternative i:
+     d_i^* = sum_{j=1}^n d(v~_ij, v~_j^*)  (Distance to FPIS)
+     d_i^- = sum_{j=1}^n d(v~_ij, v~_j^-)  (Distance to FNIS)
+
+6. Closeness Coefficient (CC_i) and Final Ranking:
+     CC_i = d_i^- / (d_i^* + d_i^-)
+   Alternatives are ranked in descending order of CC_i (highest CC_i = Rank 1).
 """
 
 from __future__ import annotations
@@ -30,13 +67,14 @@ import warnings
 
 import numpy as np
 import pandas as pd
+from scipy.stats import rankdata
 
 from .criteria import CriteriaConfig
 from .exceptions import FuzzyTOPSISValidationError
 
 _EPS = 1e-12
 
-# Table 20: 5-Point Linguistic Scale and Corresponding Triangular Fuzzy Numbers (a, b, c)
+# Standard 5-Point Linguistic Scale and Corresponding Triangular Fuzzy Numbers (a, b, c)
 LINGUISTIC_SCALE_5PT: dict[str, tuple[float, float, float]] = {
     "VL": (1.0, 1.0, 3.0),
     "VERY LOW": (1.0, 1.0, 3.0),
@@ -58,12 +96,12 @@ LINGUISTIC_SCALE_5PT: dict[str, tuple[float, float, float]] = {
 
 def map_score_to_standard_linguistic(score: float) -> tuple[float, float, float]:
     """
-    Map a numerical score on a 1-10 scale into Table 20 5-Point Linguistic TFN:
-    - [1.0, 3.0)  -> VL = (1.0, 1.0, 3.0)
-    - [3.0, 5.0)  -> L  = (1.0, 3.0, 5.0)
-    - [5.0, 7.0)  -> A  = (3.0, 5.0, 7.0)
-    - [7.0, 8.5)  -> H  = (5.0, 7.0, 9.0)
-    - [8.5, 10.0] -> VH = (7.0, 9.0, 9.0)
+    Map a numerical performance score (e.g. 1-10 scale) to the 5-point linguistic TFN:
+    - [1.0, 3.0)  -> Very Low  (VL): (1.0, 1.0, 3.0)
+    - [3.0, 5.0)  -> Low       (L) : (1.0, 3.0, 5.0)
+    - [5.0, 7.0)  -> Average   (A) : (3.0, 5.0, 7.0)
+    - [7.0, 8.5)  -> High      (H) : (5.0, 7.0, 9.0)
+    - [8.5, 10.0] -> Very High (VH): (7.0, 9.0, 9.0)
     """
     val = float(score)
     if val < 3.0:
@@ -79,23 +117,23 @@ def map_score_to_standard_linguistic(score: float) -> tuple[float, float, float]
 
 @dataclass(frozen=True)
 class FuzzyTOPSISResult:
-    """Container for complete Fuzzy TOPSIS intermediate and final outputs."""
+    """Container holding all intermediate and final calculation matrices for Fuzzy TOPSIS."""
 
     alternative_ids: list[Any]
     criteria_names: list[str]
-    fuzzy_decision_matrix: np.ndarray
-    fuzzy_weights: np.ndarray
-    normalized_fuzzy_matrix: np.ndarray
-    weighted_normalized_matrix: np.ndarray
-    fpis: np.ndarray
-    fnis: np.ndarray
-    distance_to_fpis_matrix: np.ndarray
-    distance_to_fnis_matrix: np.ndarray
-    d_plus: np.ndarray
-    d_minus: np.ndarray
-    closeness_coefficients: np.ndarray
-    ranks: np.ndarray
-    result_df: pd.DataFrame
+    fuzzy_decision_matrix: np.ndarray        # Shape (m, n, d)
+    fuzzy_weights: np.ndarray                # Shape (n, d)
+    normalized_fuzzy_matrix: np.ndarray      # Shape (m, n, d)
+    weighted_normalized_matrix: np.ndarray   # Shape (m, n, d)
+    fpis: np.ndarray                         # Shape (n, d)
+    fnis: np.ndarray                         # Shape (n, d)
+    distance_to_fpis_matrix: np.ndarray      # Shape (m, n)
+    distance_to_fnis_matrix: np.ndarray      # Shape (m, n)
+    d_plus: np.ndarray                       # Shape (m,)
+    d_minus: np.ndarray                      # Shape (m,)
+    closeness_coefficients: np.ndarray       # Shape (m,)
+    ranks: np.ndarray                        # Shape (m,)
+    result_df: pd.DataFrame                  # Complete summary DataFrame
 
 
 def parse_fuzzy_number(
@@ -105,13 +143,15 @@ def parse_fuzzy_number(
     context: str = "fuzzy value",
 ) -> tuple[float, ...]:
     """
-    Parse and validate a single fuzzy number (Triangular (a, b, c) or Trapezoidal (a, b, c, d)),
-    a linguistic term from LINGUISTIC_SCALE_5PT, or a crisp scalar x -> (x, x, x).
+    Parse and validate a fuzzy number from:
+    - A linguistic string (e.g. "H", "VH", "Average"),
+    - A crisp numerical scalar x -> (x, x, x),
+    - A sequence/tuple of numbers representing a TFN (a, b, c) or TrFN (a, b, c, d).
 
     Validates:
-    - Numeric, finite components.
+    - Finite, numerical values.
+    - Non-negativity (unless allow_negative is True).
     - Monotonic ordering: a <= b <= c (or a <= b <= c <= d).
-    - Non-negativity when allow_negative=False.
     """
     if isinstance(value, str):
         key = value.strip().upper()
@@ -136,8 +176,7 @@ def parse_fuzzy_number(
         return (scalar, scalar, scalar)
 
     if isinstance(value, (tuple, list, np.ndarray)):
-        arr = np.asarray(value, dtype= object)
-        # Check if this is actually a sequence of fuzzy numbers or linguistic strings (handled by caller)
+        arr = np.asarray(value, dtype=object)
         if arr.ndim != 1 or len(arr) not in (3, 4):
             raise FuzzyTOPSISValidationError(
                 f"Fuzzy number for {context} must have 3 (TFN) or 4 (TrFN) components, got {value!r}."
@@ -161,7 +200,7 @@ def parse_fuzzy_number(
 
         coords = tuple(0.0 if abs(c) <= _EPS else c for c in coords)
 
-        # Enforce ordering a <= b <= c (<= d)
+        # Enforce monotonic ordering: a <= b <= c (<= d)
         for idx in range(len(coords) - 1):
             if coords[idx] > coords[idx + 1] + _EPS:
                 raise FuzzyTOPSISValidationError(
@@ -181,9 +220,11 @@ def aggregate_fuzzy_group(
     context: str = "group fuzzy value",
 ) -> tuple[float, ...]:
     """
-    Aggregate K decision-makers' fuzzy numbers using Methods.tex Eq. 1153-1163:
-      a = min_k a_k, b = (1/K) * sum_k b_k, c = max_k c_k
-    (and for 4-tuple trapezoidal numbers: min_k a_k, mean_k b_k, mean_k c_k, max_k d_k).
+    Aggregate ratings or weights across K decision-makers (Manoj Mathew / Chen 2000):
+      a = min_k a_k
+      b = (1 / K) * sum_k b_k
+      c = max_k c_k
+    (For trapezoidal numbers: min_k a_k, mean_k b_k, mean_k c_k, max_k d_k).
     """
     if not dm_values or len(dm_values) == 0:
         raise FuzzyTOPSISValidationError(
@@ -194,7 +235,7 @@ def aggregate_fuzzy_group(
     lengths = {len(p) for p in parsed}
     if len(lengths) != 1:
         raise FuzzyTOPSISValidationError(
-            f"All fuzzy numbers in {context} must have the same tuple length (3 or 4), got {lengths}."
+            f"All fuzzy numbers in {context} must have matching tuple length (3 or 4), got {lengths}."
         )
 
     dim = lengths.pop()
@@ -219,27 +260,27 @@ def parse_cell_or_group_fuzzy(
     context: str = "cell",
 ) -> tuple[float, ...]:
     """
-    Parse a DataFrame cell that may be:
-    - A linguistic string (e.g. "H", "VH")
-    - A crisp number (e.g. 7.5 -> (7.5, 7.5, 7.5))
-    - A single TFN/TrFN tuple/list of numbers (e.g. (3, 5.667, 9))
-    - A sequence of K decision-maker ratings (e.g. ["A", "H", "A"] or [(3,5,7), (5,7,9), (3,5,7)])
+    Parse a table cell that may be:
+    - A linguistic term string ("H", "VH"),
+    - A crisp scalar (e.g. 7.5 -> (7.5, 7.5, 7.5)),
+    - A single TFN/TrFN tuple (e.g. (3.0, 5.0, 7.0)),
+    - A sequence of K decision-maker ratings (e.g. ["A", "H", "A"]).
     """
     if isinstance(cell, (list, tuple, np.ndarray)):
         if len(cell) == 0:
             raise FuzzyTOPSISValidationError(f"Empty sequence in {context}.")
         first = cell[0]
-        # If elements are strings or nested sequences, treat as K decision-maker ratings
+        # Sequence of multiple decision-maker ratings
         if isinstance(first, (str, list, tuple, np.ndarray)):
             return aggregate_fuzzy_group(cell, context=context)
-        # Otherwise it is a single numeric tuple (a, b, c) or (a, b, c, d)
+        # Single numerical tuple
         return parse_fuzzy_number(cell, context=context)
 
     return parse_fuzzy_number(cell, context=context)
 
 
 class FuzzyTOPSISSolver:
-    """Solve multi-criteria ranking problems using Fuzzy TOPSIS and Chen's Vertex Method."""
+    """Complete, step-by-step Fuzzy TOPSIS Solver using Chen's Vertex Method."""
 
     def __init__(self) -> None:
         """Initialize the Fuzzy TOPSIS solver."""
@@ -249,19 +290,18 @@ class FuzzyTOPSISSolver:
         dm_ratings: Sequence[Sequence[Sequence[Any]]],
     ) -> np.ndarray:
         """
-        Aggregate group ratings from K decision-makers into a single fuzzy decision matrix X~.
+        Step 1: Aggregate ratings from K decision-makers into a single fuzzy decision matrix X~.
 
-        Accepts either:
-        - Shape (m, n, K) where entry [i][j] is a list of K linguistic terms or TFNs (as in Table 21), OR
-        - Shape (K, m, n) / (K, m, n, 3) where the outer dimension indexes K decision-makers.
+        Supports:
+        - 4D array of shape (K, m, n, d) where K is decision-makers,
+        - 2D grid of shape (m, n) where each cell is a sequence of K ratings.
 
         Returns:
-            3D numpy array of shape (m, n, d) where d in {3, 4}.
+            3D numpy array of shape (m, n, d) with d in {3, 4}.
         """
-        if not dm_ratings or len(dm_ratings) == 0:
+        if dm_ratings is None or len(dm_ratings) == 0:
             raise FuzzyTOPSISValidationError("dm_ratings cannot be empty.")
 
-        # Case 1: 4D numeric array of shape (K, m, n, d)
         arr_obj = np.asarray(dm_ratings, dtype=object)
         if arr_obj.ndim == 4 and arr_obj.shape[-1] in (3, 4):
             try:
@@ -273,7 +313,6 @@ class FuzzyTOPSISSolver:
             k_count, m, n, d = arr_num.shape
             if k_count < 1 or m < 1 or n < 1:
                 raise FuzzyTOPSISValidationError("dm_ratings dimensions must be >= 1.")
-            # Validate each TFN
             for k in range(k_count):
                 for i in range(m):
                     for j in range(n):
@@ -288,7 +327,6 @@ class FuzzyTOPSISSolver:
                 out[:, :, mid_idx] = np.mean(arr_num[:, :, :, mid_idx], axis=0)
             return out
 
-        # Case 2: Table 21 layout: m alternatives x n criteria, each cell is a sequence of K ratings
         m = len(dm_ratings)
         if m < 1 or not isinstance(dm_ratings[0], (list, tuple, np.ndarray)) or len(dm_ratings[0]) < 1:
             raise FuzzyTOPSISValidationError(
@@ -326,14 +364,16 @@ class FuzzyTOPSISSolver:
         is_benefit: Sequence[bool],
     ) -> np.ndarray:
         """
-        Step 2: Linear Fuzzy Normalization (Methods.tex Eq. 1168 & 1171).
+        Step 2: Linear Fuzzy Normalization.
 
         - Beneficial criteria (is_benefit[j] == True):
-            c_j^* = max_i c_{ij}
-            r~_{ij} = (a_{ij} / c_j^*, b_{ij} / c_j^*, c_{ij} / c_j^*)
-        - Non-beneficial / cost criteria (is_benefit[j] == False):
-            a_j^- = min_i a_{ij}
-            r~_{ij} = (a_j^- / c_{ij}, a_j^- / b_{ij}, a_j^- / a_{ij})
+            c_j^* = max_i c_ij
+            r~_ij = ( a_ij / c_j^*,  b_ij / c_j^*,  c_ij / c_j^* )
+
+        - Non-beneficial / Cost criteria (is_benefit[j] == False):
+            a_j^- = min_i a_ij
+            r~_ij = ( a_j^- / c_ij,  a_j^- / b_ij,  a_j^- / a_ij )
+            (Note: c_ij is in the first denominator; a_ij is in the last).
         """
         if fuzzy_matrix.ndim != 3 or fuzzy_matrix.shape[2] not in (3, 4):
             raise FuzzyTOPSISValidationError(
@@ -362,9 +402,8 @@ class FuzzyTOPSISSolver:
                     bad_val = float(np.min(col))
                     raise FuzzyTOPSISValidationError(
                         f"Cost criterion at column {j} contains non-positive fuzzy component ({bad_val}); "
-                        "cost normalization a_j^- / x_{ij} requires strictly positive fuzzy components."
+                        "cost normalization a_j^- / x_ij requires strictly positive fuzzy components."
                     )
-                # Reverse component order: (a_j^- / c_{ij}, a_j^- / b_{ij}, a_j^- / a_{ij})
                 for comp_idx in range(d):
                     rev_idx = d - 1 - comp_idx
                     normalized[:, j, comp_idx] = min_lower / col[:, rev_idx]
@@ -377,9 +416,10 @@ class FuzzyTOPSISSolver:
         fuzzy_weights: np.ndarray,
     ) -> np.ndarray:
         """
-        Step 3: Compute Weighted Normalized Fuzzy Decision Matrix V~ = [v~_{ij}] (Eq. 1177).
+        Step 3: Compute Weighted Normalized Fuzzy Decision Matrix V~ = [v~_ij].
 
-        v~_{ij} = r~_{ij} (x) w~_j = (r_{ij1} * w_{j1}, r_{ij2} * w_{j2}, r_{ij3} * w_{j3})
+        Component-wise fuzzy multiplication:
+          v~_ij = r~_ij (x) w~_j = ( r_ij1 * w_j1,  r_ij2 * w_j2,  r_ij3 * w_j3 )
         """
         if normalized_matrix.ndim != 3:
             raise FuzzyTOPSISValidationError("normalized_matrix must be 3D.")
@@ -395,13 +435,13 @@ class FuzzyTOPSISSolver:
         weighted_matrix: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray]:
         """
-        Step 4: Determine FPIS (A*) and FNIS (A-) (Methods.tex Eq. 1183-1186).
+        Step 4: Determine FPIS (A*) and FNIS (A-).
 
-        Per Methods.tex lines 1182-1188 & Table 23:
-        - FPIS v~_j^* is the best weighted fuzzy number in column j, selected by maximum upper
-          bound v_{ij3} (tie-breaking by maximum middle bound v_{ij2}, then v_{ij1}).
-        - FNIS v~_j^- is the worst weighted fuzzy number in column j, selected by minimum lower
-          bound v_{ij1} (tie-breaking by minimum middle bound v_{ij2}, then v_{ij3}).
+        Per Chen (2000) and Manoj Mathew's tutorial:
+        - FPIS v~_j^* is the best weighted fuzzy rating in column j, maximizing
+          the c-component v_ij3 (tie-breaking on v_ij2, then v_ij1).
+        - FNIS v~_j^- is the worst weighted fuzzy rating in column j, minimizing
+          the a-component v_ij1 (tie-breaking on v_ij2, then v_ij3).
         """
         m, n, d = weighted_matrix.shape
         fpis = np.zeros((n, d), dtype=float)
@@ -409,12 +449,12 @@ class FuzzyTOPSISSolver:
 
         for j in range(n):
             col = weighted_matrix[:, j, :]
-            # FPIS: sort key = (v_{ij, d-1}, v_{ij, d-2}, ..., v_{ij, 0})
+            # FPIS: prioritize maximizing c-component, then b, then a
             best_idx = max(
                 range(m),
                 key=lambda i: tuple(float(col[i, k]) for k in range(d - 1, -1, -1)),
             )
-            # FNIS: sort key = (v_{ij, 0}, v_{ij, 1}, ..., v_{ij, d-1})
+            # FNIS: prioritize minimizing a-component, then b, then c
             worst_idx = min(
                 range(m),
                 key=lambda i: tuple(float(col[i, k]) for k in range(d)),
@@ -430,9 +470,8 @@ class FuzzyTOPSISSolver:
         fuzzy_b: np.ndarray | Sequence[float],
     ) -> float:
         """
-        Step 5 (Pairwise): Chen's Vertex Method distance between two fuzzy numbers (Eq. 1192):
-            d(A~, B~) = sqrt((1 / d) * sum_{k=1}^d (a_k - b_k)^2)
-        where d = 3 for Triangular Fuzzy Numbers.
+        Chen's Vertex Method distance between two triangular fuzzy numbers A~ and B~:
+          d(A~, B~) = sqrt( (1 / 3) * [ (a1 - a2)^2 + (b1 - b2)^2 + (c1 - c2)^2 ] )
         """
         a_arr = np.asarray(fuzzy_a, dtype=float)
         b_arr = np.asarray(fuzzy_b, dtype=float)
@@ -450,11 +489,8 @@ class FuzzyTOPSISSolver:
         fnis: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """
-        Steps 5 & 6: Compute vertex distance matrices, row sums d_i^* and d_i^-,
-        and Closeness Coefficients CC_i = d_i^- / (d_i^* + d_i^-) (Eq. 1195-1202).
-
-        Guards against division by zero when d_i^* + d_i^- == 0 (e.g., degenerate single
-        alternative or identical alternatives), setting CC_i = 0.0 safely.
+        Steps 5 & 6: Compute distance matrices to FPIS and FNIS, row sums d_i^* and d_i^-,
+        and Closeness Coefficients CC_i = d_i^- / (d_i^* + d_i^-).
         """
         d_plus_matrix = np.sqrt(
             np.mean((weighted_matrix - fpis[np.newaxis, :, :]) ** 2, axis=2)
@@ -486,9 +522,9 @@ class FuzzyTOPSISSolver:
     ) -> FuzzyTOPSISResult:
         """
         Execute the full Fuzzy TOPSIS pipeline on a fuzzy decision matrix (or group ratings)
-        and return a detailed FuzzyTOPSISResult object.
+        and return a detailed FuzzyTOPSISResult container with all intermediate tables.
         """
-        # Parse / aggregate decision matrix
+        # Step 1: Parse and aggregate decision matrix
         x_matrix = self.aggregate_group_ratings(fuzzy_matrix)  # type: ignore[arg-type]
         m, n, d = x_matrix.shape
 
@@ -516,7 +552,7 @@ class FuzzyTOPSISSolver:
         else:
             alt_ids = [f"A{i + 1}" for i in range(m)]
 
-        # Resolve weights into shape (n, d)
+        # Parse fuzzy weights into shape (n, d)
         w_list: list[tuple[float, ...]] = []
         if isinstance(weights, Mapping):
             for name in c_names:
@@ -531,7 +567,7 @@ class FuzzyTOPSISSolver:
                     w_tfn = (w_tfn[0], w_tfn[1], w_tfn[1], w_tfn[2])
                 elif len(w_tfn) != d:
                     raise FuzzyTOPSISValidationError(
-                        f"Weight dimension ({len(w_tfn)}) for '{name}' does not match matrix fuzzy dimension ({d})."
+                        f"Weight dimension ({len(w_tfn)}) for '{name}' does not match matrix dimension ({d})."
                     )
                 w_list.append(w_tfn)
         else:
@@ -545,85 +581,74 @@ class FuzzyTOPSISSolver:
                     w_tfn = (w_tfn[0], w_tfn[1], w_tfn[1], w_tfn[2])
                 elif len(w_tfn) != d:
                     raise FuzzyTOPSISValidationError(
-                        f"Weight dimension ({len(w_tfn)}) at index {j} does not match matrix fuzzy dimension ({d})."
+                        f"Weight dimension ({len(w_tfn)}) at index {j} does not match matrix dimension ({d})."
                     )
                 w_list.append(w_tfn)
 
-        w_matrix = np.asarray(w_list, dtype=float)
-        if np.all(w_matrix <= _EPS):
-            raise FuzzyTOPSISValidationError(
-                "Weights must have a positive sum; all criteria weights cannot be zero."
-            )
+        fuzzy_weights = np.asarray(w_list, dtype=float)
+        if np.all(np.max(fuzzy_weights, axis=1) <= _EPS):
+            raise FuzzyTOPSISValidationError("Fuzzy weights cannot all be zero.")
 
-        # Resolve criteria types (benefit vs cost)
-        all_criteria = {
-            **CriteriaConfig.get_all_criteria("supplier"),
-            **CriteriaConfig.get_all_criteria("buyer"),
-        }
+        # Determine criteria types (benefit vs. cost)
+        all_criteria: dict[str, dict[str, object]] = {}
+        try:
+            all_criteria = {
+                **CriteriaConfig.get_all_criteria("supplier"),
+                **CriteriaConfig.get_all_criteria("buyer"),
+            }
+        except Exception:
+            pass
+
         is_benefit: list[bool] = []
-        if criteria_types is None:
-            for name in c_names:
-                ctype = str(all_criteria.get(name, {}).get("type", "benefit")).strip().lower()
-                if ctype not in ("benefit", "cost"):
-                    raise FuzzyTOPSISValidationError(
-                        f"Criterion '{name}' has unknown type '{ctype}'. Expected 'benefit' or 'cost'."
-                    )
-                is_benefit.append(ctype == "benefit")
-        elif isinstance(criteria_types, Mapping):
-            for name in c_names:
-                ctype = str(
-                    criteria_types.get(
-                        name, all_criteria.get(name, {}).get("type", "benefit")
-                    )
-                ).strip().lower()
-                if ctype not in ("benefit", "cost"):
-                    raise FuzzyTOPSISValidationError(
-                        f"Criterion '{name}' has unknown type '{ctype}'. Expected 'benefit' or 'cost'."
-                    )
-                is_benefit.append(ctype == "benefit")
-        else:
-            if len(criteria_types) != n:
-                raise FuzzyTOPSISValidationError(
-                    f"criteria_types length ({len(criteria_types)}) must match number of criteria ({n})."
-                )
-            for j, ctype_raw in enumerate(criteria_types):
-                ctype = str(ctype_raw).strip().lower()
-                if ctype not in ("benefit", "cost"):
-                    raise FuzzyTOPSISValidationError(
-                        f"Criterion at index {j} has unknown type '{ctype_raw}'. Expected 'benefit' or 'cost'."
-                    )
-                is_benefit.append(ctype == "benefit")
+        for j, name in enumerate(c_names):
+            if criteria_types is not None:
+                if isinstance(criteria_types, Mapping):
+                    t_str = str(criteria_types.get(name, "benefit")).strip().lower()
+                else:
+                    t_str = str(criteria_types[j]).strip().lower()
+                is_benefit.append("cost" not in t_str)
+            elif name in all_criteria:
+                t_str = str(all_criteria[name].get("type", "benefit")).strip().lower()
+                is_benefit.append("cost" not in t_str)
+            else:
+                is_benefit.append(True)
 
+        # Step 2: Normalization
         r_matrix = self.normalize_fuzzy_matrix(x_matrix, is_benefit)
-        v_matrix = self.compute_weighted_matrix(r_matrix, w_matrix)
-        fpis, fnis = self.determine_ideal_solutions(v_matrix)
-        d_plus_mat, d_minus_mat, d_plus, d_minus, cc = (
-            self.compute_distances_and_closeness(v_matrix, fpis, fnis)
-        )
 
-        ranks = (
-            pd.Series(np.round(cc, 12))
-            .rank(method="min", ascending=False)
-            .astype(int)
-            .to_numpy()
-        )
+        # Step 3: Weighted Normalized Matrix
+        v_matrix = self.compute_weighted_matrix(r_matrix, fuzzy_weights)
+
+        # Step 4: FPIS and FNIS
+        fpis, fnis = self.determine_ideal_solutions(v_matrix)
+
+        # Steps 5 & 6: Vertex Distances, Closeness Coefficients, and Ranking
+        (
+            d_plus_mat,
+            d_minus_mat,
+            d_plus,
+            d_minus,
+            closeness_coefficients,
+        ) = self.compute_distances_and_closeness(v_matrix, fpis, fnis)
+
+        ranks = rankdata(-closeness_coefficients, method="min").astype(int)
 
         result_df = pd.DataFrame(
             {
                 "ID": alt_ids,
-                "Fuzzy_TOPSIS_Score": cc,
+                "Fuzzy_TOPSIS_Score": closeness_coefficients,
                 "Fuzzy_TOPSIS_Rank": ranks,
                 "Fuzzy_TOPSIS_D_Plus": d_plus,
                 "Fuzzy_TOPSIS_D_Minus": d_minus,
-                "Fuzzy_TOPSIS_CC": cc,
+                "Fuzzy_TOPSIS_CC": closeness_coefficients,
             }
-        ).sort_values("Fuzzy_TOPSIS_Rank", kind="stable")
+        ).sort_values("Fuzzy_TOPSIS_Rank")
 
         return FuzzyTOPSISResult(
             alternative_ids=alt_ids,
             criteria_names=c_names,
             fuzzy_decision_matrix=x_matrix,
-            fuzzy_weights=w_matrix,
+            fuzzy_weights=fuzzy_weights,
             normalized_fuzzy_matrix=r_matrix,
             weighted_normalized_matrix=v_matrix,
             fpis=fpis,
@@ -632,7 +657,7 @@ class FuzzyTOPSISSolver:
             distance_to_fnis_matrix=d_minus_mat,
             d_plus=d_plus,
             d_minus=d_minus,
-            closeness_coefficients=cc,
+            closeness_coefficients=closeness_coefficients,
             ranks=ranks,
             result_df=result_df,
         )
@@ -642,39 +667,36 @@ class FuzzyTOPSISSolver:
         scores_df: pd.DataFrame,
         weights: Mapping[str, Any],
         criteria_types: Mapping[str, str] | None = None,
+        *,
         fuzzify_scalars: bool = False,
     ) -> FuzzyTOPSISResult:
         """
-        Execute Fuzzy TOPSIS on a DataFrame and return the complete FuzzyTOPSISResult object
-        containing FPIS, FNIS, distance matrices, closeness coefficients, and result_df.
+        Execute Fuzzy TOPSIS on a pandas DataFrame and return a complete FuzzyTOPSISResult.
 
         Args:
-            scores_df: DataFrame with 'ID' and criterion columns.
-            weights: Mapping of criterion names to weights.
-            criteria_types: Optional mapping of criterion types.
-            fuzzify_scalars: If True, numerical scalars on a 1-10 scale are mapped to
-                the Table 20 5-Point Linguistic Scale TFNs ((1,1,3) to (7,9,9)).
-                If False, scalars are treated as crisp singleton TFNs (x, x, x).
+            scores_df: DataFrame with 'ID' column and criterion columns.
+            weights: Mapping of criterion name -> crisp float, fuzzy tuple, or linguistic string.
+            criteria_types: Optional mapping of criterion name -> "benefit" | "cost".
+            fuzzify_scalars: If True, numerical scalar ratings are mapped to 5-point linguistic TFNs.
         """
         if not isinstance(scores_df, pd.DataFrame):
-            raise FuzzyTOPSISValidationError("scores_df must be a pandas DataFrame.")
+            raise FuzzyTOPSISValidationError(
+                f"scores_df must be a pandas DataFrame, got {type(scores_df).__name__}."
+            )
         if "ID" not in scores_df.columns:
             raise FuzzyTOPSISValidationError("scores_df must contain an 'ID' column.")
-        if scores_df.empty:
+        if len(scores_df) < 1:
             raise FuzzyTOPSISValidationError(
-                "scores_df must contain at least one alternative."
+                "Decision matrix must contain at least 1 alternative."
             )
-        if not weights:
-            raise FuzzyTOPSISValidationError("weight_vector cannot be empty.")
+        if not weights or len(weights) == 0:
+            raise FuzzyTOPSISValidationError("weights dictionary cannot be empty.")
 
-        # Validate all provided weights upfront (even if a column is missing in scores_df)
         parsed_weights: dict[str, tuple[float, ...]] = {}
-        for name, w_val in weights.items():
-            parsed_weights[name] = parse_cell_or_group_fuzzy(
-                w_val, context=f"weight['{name}']"
-            )
+        for k, v in weights.items():
+            parsed_weights[k] = parse_cell_or_group_fuzzy(v, context=f"weight['{k}']")
 
-        criteria_names = [k for k in weights if k in scores_df.columns]
+        criteria_names = [k for k in weights.keys() if k in scores_df.columns]
         if not criteria_names:
             raise FuzzyTOPSISValidationError(
                 "None of the weighted criteria exist in scores_df."
@@ -694,13 +716,16 @@ class FuzzyTOPSISSolver:
         if all(max(w) <= _EPS for w in active_weights.values()):
             raise FuzzyTOPSISValidationError("Weights must have a positive sum.")
 
-        # Build 2D grid of cell values from scores_df[criteria_names]
         grid: list[list[Any]] = []
         for row_idx in range(len(scores_df)):
             row_cells = []
             for col_name in criteria_names:
                 val = scores_df.iloc[row_idx][col_name]
-                if fuzzify_scalars and isinstance(val, (int, float, np.number)) and not isinstance(val, bool):
+                if (
+                    fuzzify_scalars
+                    and isinstance(val, (int, float, np.number))
+                    and not isinstance(val, bool)
+                ):
                     val = map_score_to_standard_linguistic(float(val))
                 row_cells.append(val)
             grid.append(row_cells)
@@ -721,21 +746,12 @@ class FuzzyTOPSISSolver:
         fuzzify_scalars: bool = False,
     ) -> pd.DataFrame:
         """
-        Solve using Fuzzy TOPSIS aligned with the existing MCDMSolverEngine DataFrame interface.
-
-        Args:
-            weight_vector: Mapping of criterion names to crisp weights (e.g., from AHP, Fuzzy AHP
-                or DEMATEL), fuzzy weights (a, b, c), linguistic strings ("H", "VH"), or group weight lists.
-            scores_df: DataFrame with 'ID' column and criterion columns containing fuzzy tuples (a, b, c),
-                linguistic rating strings ("VL".."VH"), lists of K decision-maker ratings (["A", "H", "A"]),
-                or crisp numbers.
-            criteria_types: Optional mapping {criterion_name: "benefit" | "cost"} overriding CriteriaConfig.
-            fuzzify_scalars: If True, numerical scalars are converted to standard 5-point linguistic TFNs.
+        Solve using Fuzzy TOPSIS aligned with the standard MCDM solver DataFrame interface.
 
         Returns:
             DataFrame with columns:
             [ID, Fuzzy_TOPSIS_Score, Fuzzy_TOPSIS_Rank, Fuzzy_TOPSIS_D_Plus, Fuzzy_TOPSIS_D_Minus, Fuzzy_TOPSIS_CC]
-            sorted by Fuzzy_TOPSIS_Rank (preserving the input DataFrame index).
+            sorted by rank, preserving original index.
         """
         analysis = self.solve_detailed(
             scores_df=scores_df,

@@ -202,9 +202,23 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
-  // Load default supplier data on first start
+  // Load default supplier data on first start with 5-expert scenario
   useEffect(() => {
-    loadDemoData("supplier");
+    loadGeneratedWorkbookScenario({
+      seed: 42,
+      tfn_delta: 1,
+      n_suppliers: 100,
+      n_buyers: 25,
+      entity_type: "supplier",
+      year: 2023,
+      industry: "FMCG",
+      count: 5,
+      qualified_only: true,
+      persist_companies: false,
+    }).catch((err) => {
+      console.warn("Falling back to demo data on start:", err);
+      loadDemoData("supplier");
+    });
     refreshCompanies();
   }, []);
 

@@ -10,8 +10,9 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.routers import companies, compare, criteria, dematel, demo, generator, solve, weights
@@ -60,4 +61,13 @@ def health_check() -> HealthResponse:
 # Serve static built frontend in production if dist directory exists
 _FRONTEND_DIST = _REPO_ROOT / "frontend" / "dist"
 if _FRONTEND_DIST.exists():
+    @app.exception_handler(404)
+    async def spa_404_handler(request: Request, exc: Exception):
+        """Serve SPA index.html for client-side routes (non-API 404s)."""
+        if not request.url.path.startswith("/api"):
+            index_path = _FRONTEND_DIST / "index.html"
+            if index_path.exists():
+                return FileResponse(index_path)
+        return JSONResponse(status_code=404, content={"detail": "Not Found"})
+
     app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="frontend")

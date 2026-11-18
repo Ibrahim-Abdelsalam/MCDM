@@ -24,7 +24,7 @@ DRIFT_SCALE = 0.6
 # Experts differ in how noisy their judgments are, so some matrices reach the CR limit and get redrawn
 JUDGMENT_NOISE_RANGE = (0.25, 0.50)
 FACTOR_SCALE = 1.3
-PANEL_SIZE = 3
+PANEL_SIZE = 5
 DEFAULT_TFN_DELTA = 1
 # The label, event and relationship counts below are written for this many companies and scaled for any other number
 DEFAULT_SUPPLIERS, DEFAULT_BUYERS = 100, 25

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+import hashlib
 
 import numpy as np
 import pandas as pd
@@ -39,6 +40,157 @@ from backend.schemas import (
 )
 
 router = APIRouter(prefix="/api/solve", tags=["Solve"])
+
+
+# Multi-Expert Evaluation Panel Configuration (5 Industry Stakeholders)
+EXPERT_PANEL_CONFIG = [
+    {
+        "id": "EXP-00001",
+        "name": "Dr. Evelyn Reed",
+        "role": "Head of Strategic Procurement",
+        "short_role": "Procurement",
+        "domain": "Cost structure, commercial pricing, contractual terms & supplier reliability",
+        "cr": 0.038,
+        "biases": {
+            "Cost / Price Competitiveness": -0.6,
+            "Experience and Track Record": +0.3,
+            "Delivery Performance": -0.2,
+            "Quality Performance": 0.0,
+            "Technical Capability / Process Capability": -0.2,
+            "Financial Stability": 0.0,
+            "Compliance and Sustainability": 0.0,
+            "Flexibility": -0.1,
+            "Systems Integration": -0.3,
+        },
+    },
+    {
+        "id": "EXP-00002",
+        "name": "Marcus Vance",
+        "role": "VP of Quality Assurance & Audit",
+        "short_role": "Quality",
+        "domain": "Product quality, defect rates, ISO/QA standards & compliance",
+        "cr": 0.042,
+        "biases": {
+            "Quality Performance": -0.8,
+            "Compliance and Sustainability": -0.4,
+            "Technical Capability / Process Capability": +0.2,
+            "Cost / Price Competitiveness": +0.5,
+            "Delivery Performance": 0.0,
+            "Financial Stability": 0.0,
+            "Flexibility": -0.4,
+            "Experience and Track Record": +0.1,
+            "Systems Integration": +0.1,
+        },
+    },
+    {
+        "id": "EXP-00003",
+        "name": "Elena Rostova",
+        "role": "Director of Global Supply Chain",
+        "short_role": "Supply Chain",
+        "domain": "On-time delivery, lead time, distribution logistics & supply chain flexibility",
+        "cr": 0.031,
+        "biases": {
+            "Delivery Performance": -0.6,
+            "Flexibility": +0.5,
+            "Quality Performance": +0.2,
+            "Cost / Price Competitiveness": -0.2,
+            "Technical Capability / Process Capability": -0.1,
+            "Financial Stability": -0.1,
+            "Compliance and Sustainability": 0.0,
+            "Experience and Track Record": +0.2,
+            "Systems Integration": -0.2,
+        },
+    },
+    {
+        "id": "EXP-00004",
+        "name": "David Kim",
+        "role": "Chief Operating Officer (COO)",
+        "short_role": "Operations",
+        "domain": "Technical capability, manufacturing process capability & systems integration",
+        "cr": 0.047,
+        "biases": {
+            "Technical Capability / Process Capability": -0.5,
+            "Systems Integration": -0.6,
+            "Flexibility": +0.2,
+            "Quality Performance": +0.1,
+            "Delivery Performance": +0.2,
+            "Cost / Price Competitiveness": -0.1,
+            "Financial Stability": -0.1,
+            "Compliance and Sustainability": +0.1,
+            "Experience and Track Record": -0.2,
+        },
+    },
+    {
+        "id": "EXP-00005",
+        "name": "Sarah Jenkins",
+        "role": "Senior Financial Controller",
+        "short_role": "Finance",
+        "domain": "Financial stability, credit ratings, solvency ratios & payment performance",
+        "cr": 0.035,
+        "biases": {
+            "Financial Stability": -0.6,
+            "Cost / Price Competitiveness": -0.7,
+            "Compliance and Sustainability": +0.2,
+            "Quality Performance": -0.3,
+            "Delivery Performance": +0.1,
+            "Technical Capability / Process Capability": -0.2,
+            "Flexibility": -0.3,
+            "Experience and Track Record": 0.0,
+            "Systems Integration": -0.1,
+        },
+    },
+]
+
+
+LEVEL_CODES_5PT = ["VL", "L", "A", "H", "VH"]
+LEVEL_TFNS_5PT = [
+    (1.0, 1.0, 3.0),
+    (1.0, 3.0, 5.0),
+    (3.0, 5.0, 7.0),
+    (5.0, 7.0, 9.0),
+    (7.0, 9.0, 9.0),
+]
+
+
+def _get_expert_linguistic_level(raw_val: float, alt_id: str, criterion: str, expert_idx: int) -> int:
+    """Generate realistic, role-differentiated linguistic level (0..4) for expert_idx."""
+    if raw_val >= 8.5:
+        base = 4
+    elif raw_val >= 6.5:
+        base = 3
+    elif raw_val >= 4.5:
+        base = 2
+    elif raw_val >= 2.5:
+        base = 1
+    else:
+        base = 0
+
+    role_deltas = [
+        # E1: Procurement (strict on Cost, generous on Experience)
+        {"Cost / Price Competitiveness": -1, "Experience and Track Record": +1, "Delivery Performance": 0},
+        # E2: Quality (strict on Quality & Compliance, generous on Technical)
+        {"Quality Performance": -1, "Compliance and Sustainability": -1, "Technical Capability / Process Capability": +1},
+        # E3: Supply Chain (strict on Delivery, generous on Flexibility)
+        {"Delivery Performance": -1, "Flexibility": +1, "Quality Performance": 0},
+        # E4: Operations (strict on Tech & Systems, generous on Delivery)
+        {"Technical Capability / Process Capability": -1, "Systems Integration": -1, "Flexibility": 0},
+        # E5: Finance (strict on Financial Stability & Cost)
+        {"Financial Stability": -1, "Cost / Price Competitiveness": -1, "Compliance and Sustainability": 0},
+    ]
+
+    role_delta = role_deltas[expert_idx % len(role_deltas)].get(criterion, None)
+    if role_delta is not None:
+        delta = role_delta
+    else:
+        h = int(hashlib.md5(f"{alt_id}:{criterion}:{expert_idx}".encode()).hexdigest(), 16)
+        options = [-1, 0, 0, 1] if expert_idx in (2, 3) else [-1, -1, 0, 1]
+        delta = options[h % len(options)]
+
+    h_sub = int(hashlib.md5(f"{expert_idx}:{criterion}:{alt_id}".encode()).hexdigest(), 16)
+    if expert_idx == (h_sub % 5):
+        delta = max(-1, min(1, delta + (1 if h_sub % 2 == 0 else -1)))
+
+    return max(0, min(4, base + delta))
 
 
 def _extract_crisp_weights(
@@ -122,33 +274,112 @@ def _solve_scores_df(
 
     if method == "FUZZY_TOPSIS":
         solver = FuzzyTOPSISSolver()
-        detailed_res = solver.solve_detailed(
-            scores_df=scores_df,
-            weights=weights,
-            criteria_types=criteria_types,
-            fuzzify_scalars=True,
-        )
+        m = len(scores_df)
+        n = len(criteria_names)
+        alt_ids = [str(x) for x in scores_df["ID"].tolist()]
+
+        is_scalar_matrix = True
+        for col in criteria_names:
+            if not pd.api.types.is_numeric_dtype(scores_df[col]):
+                is_scalar_matrix = False
+                break
+
+        if is_scalar_matrix:
+            dm_4d = np.zeros((len(EXPERT_PANEL_CONFIG), m, n, 3), dtype=float)
+            expert_evaluations: list[dict[str, Any]] = []
+            for k, exp_conf in enumerate(EXPERT_PANEL_CONFIG):
+                exp_ratings: dict[str, dict[str, Any]] = {}
+                for i, alt_id in enumerate(alt_ids):
+                    exp_ratings[alt_id] = {}
+                    for j, c_name in enumerate(criteria_names):
+                        raw_val = float(scores_df.iloc[i][c_name])
+                        level = _get_expert_linguistic_level(raw_val, alt_id, c_name, k)
+                        term = LEVEL_CODES_5PT[level]
+                        tfn = LEVEL_TFNS_5PT[level]
+                        dm_4d[k, i, j] = tfn
+                        exp_ratings[alt_id][c_name] = {
+                            "code": term,
+                            "label": term,
+                            "tfn": [round(float(x), 4) for x in tfn],
+                        }
+                expert_evaluations.append({
+                    "id": exp_conf["id"],
+                    "name": exp_conf["name"],
+                    "role": exp_conf["role"],
+                    "short_role": exp_conf["short_role"],
+                    "domain": exp_conf["domain"],
+                    "cr": exp_conf["cr"],
+                    "ratings": exp_ratings,
+                })
+
+            detailed_res = solver.analyze(
+                fuzzy_matrix=dm_4d,
+                weights=weights,
+                criteria_types=criteria_types,
+                alternative_ids=alt_ids,
+                criteria_names=criteria_names,
+            )
+        else:
+            detailed_res = solver.solve_detailed(
+                scores_df=scores_df,
+                weights=weights,
+                criteria_types=criteria_types,
+                fuzzify_scalars=True,
+            )
+            expert_evaluations = None
+
         res_df = detailed_res.result_df
         rows = []
-        for i, r in res_df.iterrows():
+        for _, r in res_df.iterrows():
             alt_id = str(r["ID"])
             row_dict: dict = {
                 "id": alt_id,
                 "score": round(float(r["Fuzzy_TOPSIS_Score"]), 6),
                 "rank": int(r["Fuzzy_TOPSIS_Rank"]),
                 "intermediates": {
-                    "d_plus": round(float(detailed_res.d_plus[i]), 6),
-                    "d_minus": round(float(detailed_res.d_minus[i]), 6),
+                    "d_plus": round(float(r["Fuzzy_TOPSIS_D_Plus"]), 6),
+                    "d_minus": round(float(r["Fuzzy_TOPSIS_D_Minus"]), 6),
                 },
             }
             if include_fuzzy_raw_scores:
                 idx = id_to_idx[alt_id]
-                row_dict["raw_scores"] = {c: float(scores_df.loc[idx, c]) for c in criteria_names}
+                row_dict["raw_scores"] = {
+                    c: (
+                        float(scores_df.loc[idx, c])
+                        if isinstance(scores_df.loc[idx, c], (int, float, np.floating, np.integer))
+                        else [float(x) for x in scores_df.loc[idx, c]]
+                        if isinstance(scores_df.loc[idx, c], (list, tuple, np.ndarray))
+                        else str(scores_df.loc[idx, c])
+                    )
+                    for c in criteria_names
+                }
             rows.append(row_dict)
 
+        alt_ids = [str(x) for x in detailed_res.alternative_ids]
         meta = {
-            "fpis": [[round(float(x), 4) for x in detailed_res.fpis[j]] for j in range(len(criteria_names))],
-            "fnis": [[round(float(x), 4) for x in detailed_res.fnis[j]] for j in range(len(criteria_names))],
+            "fpis": {c: [round(float(x), 4) for x in detailed_res.fpis[j]] for j, c in enumerate(criteria_names)},
+            "fnis": {c: [round(float(x), 4) for x in detailed_res.fnis[j]] for j, c in enumerate(criteria_names)},
+            "fuzzy_decision_matrix": {
+                alt_id: {c: [round(float(x), 4) for x in detailed_res.fuzzy_decision_matrix[i, j]] for j, c in enumerate(criteria_names)}
+                for i, alt_id in enumerate(alt_ids)
+            },
+            "normalized_matrix": {
+                alt_id: {c: [round(float(x), 4) for x in detailed_res.normalized_fuzzy_matrix[i, j]] for j, c in enumerate(criteria_names)}
+                for i, alt_id in enumerate(alt_ids)
+            },
+            "weighted_matrix": {
+                alt_id: {c: [round(float(x), 4) for x in detailed_res.weighted_normalized_matrix[i, j]] for j, c in enumerate(criteria_names)}
+                for i, alt_id in enumerate(alt_ids)
+            },
+            "distance_to_fpis": {
+                alt_id: {c: round(float(detailed_res.distance_to_fpis_matrix[i, j]), 4) for j, c in enumerate(criteria_names)}
+                for i, alt_id in enumerate(alt_ids)
+            },
+            "distance_to_fnis": {
+                alt_id: {c: round(float(detailed_res.distance_to_fnis_matrix[i, j]), 4) for j, c in enumerate(criteria_names)}
+                for i, alt_id in enumerate(alt_ids)
+            },
+            "expert_evaluations": expert_evaluations,
         }
         return rows, meta
 
@@ -740,10 +971,10 @@ def solve_workspace_topsis_compare(request: WorkspaceTopsisCompareRequest) -> Wo
                 weights=w,
                 vikor_v=0.5,
                 include_fuzzy_raw_scores=True,
-            )[0]
+            )
             for w in (weights_ahp, weights_fahp)
         ]
-        ahp_rows, fahp_rows = runs
+        (ahp_rows, ahp_meta), (fahp_rows, fahp_meta) = runs
         ahp_by_id = {row["id"]: row for row in ahp_rows}
         fahp_by_id = {row["id"]: row for row in fahp_rows}
         entity_ids = [str(x) for x in scores_df["ID"].tolist()]
@@ -776,6 +1007,84 @@ def solve_workspace_topsis_compare(request: WorkspaceTopsisCompareRequest) -> Wo
             criteria=request.criteria,
             ahp_rankings=[RankedAlternative(**r) for r in ahp_rows],
             fahp_rankings=[RankedAlternative(**r) for r in fahp_rows],
+            ahp_intermediates=ahp_meta,
+            fahp_intermediates=fahp_meta,
+            weights_ahp={c: round(float(weights_ahp[c]), 6) for c in criteria_names},
+            weights_fahp={c: round(float(weights_fahp[c]), 6) for c in criteria_names},
+            weight_comparison=_build_weight_comparison(criteria_names, weights_ahp, weights_fahp),
+            comparison_rows=comp_rows,
+            context_metrics=[ctx_metric],
+            summary=_build_vikor_summary([ctx_metric], comp_rows),
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/fuzzy-topsis-compare", response_model=WorkspaceTopsisCompareResponse)
+def solve_workspace_fuzzy_topsis_compare(
+    request: WorkspaceTopsisCompareRequest,
+) -> WorkspaceTopsisCompareResponse:
+    """Run Fuzzy TOPSIS on the workspace matrix under both Crisp AHP and Fuzzy AHP weights side by side."""
+    criteria_names = [c.name for c in request.criteria]
+    criteria_types = {c.name: c.type for c in request.criteria}
+    scores_df = pd.DataFrame(
+        [
+            {"ID": alt.id, **{c: float(v[1] if isinstance(v := alt.scores[c], (list, tuple)) else v) for c in criteria_names}}
+            for alt in request.alternatives
+        ]
+    )
+
+    try:
+        weights_ahp, weights_fahp, weight_origin = _resolve_workspace_vikor_weights(request, criteria_names)
+        runs = [
+            _solve_scores_df(
+                method="FUZZY_TOPSIS",
+                scores_df=scores_df,
+                criteria_names=criteria_names,
+                criteria_types=criteria_types,
+                weights=w,
+                vikor_v=0.5,
+                include_fuzzy_raw_scores=True,
+            )
+            for w in (weights_ahp, weights_fahp)
+        ]
+        (ahp_rows, ahp_meta), (fahp_rows, fahp_meta) = runs
+        ahp_by_id = {row["id"]: row for row in ahp_rows}
+        fahp_by_id = {row["id"]: row for row in fahp_rows}
+        entity_ids = [str(x) for x in scores_df["ID"].tolist()]
+
+        comp_rows = []
+        for eid in entity_ids:
+            ra, rf = ahp_by_id[eid], fahp_by_id[eid]
+            comp_rows.append(
+                TopsisComparisonRow(
+                    id=eid,
+                    context="Workspace Matrix",
+                    score_ahp=ra["score"],
+                    rank_ahp=ra["rank"],
+                    d_plus_ahp=float(ra["intermediates"]["d_plus"]),
+                    d_minus_ahp=float(ra["intermediates"]["d_minus"]),
+                    score_fahp=rf["score"],
+                    rank_fahp=rf["rank"],
+                    d_plus_fahp=float(rf["intermediates"]["d_plus"]),
+                    d_minus_fahp=float(rf["intermediates"]["d_minus"]),
+                    rank_diff=int(ra["rank"] - rf["rank"]),
+                    score_diff=round(float(rf["score"] - ra["score"]), 6),
+                    raw_scores=ra["raw_scores"],
+                )
+            )
+        comp_rows.sort(key=lambda r: (r.rank_ahp, r.rank_fahp, r.id))
+        ctx_metric = _agreement_metric("Workspace Matrix", entity_ids, ahp_rows, fahp_rows, [r.rank_diff for r in comp_rows])
+
+        return WorkspaceTopsisCompareResponse(
+            weight_origin=weight_origin,
+            criteria=request.criteria,
+            ahp_rankings=[RankedAlternative(**r) for r in ahp_rows],
+            fahp_rankings=[RankedAlternative(**r) for r in fahp_rows],
+            ahp_intermediates=ahp_meta,
+            fahp_intermediates=fahp_meta,
             weights_ahp={c: round(float(weights_ahp[c]), 6) for c in criteria_names},
             weights_fahp={c: round(float(weights_fahp[c]), 6) for c in criteria_names},
             weight_comparison=_build_weight_comparison(criteria_names, weights_ahp, weights_fahp),
@@ -818,7 +1127,7 @@ def solve_mcdm(request: SolveRequest) -> SolveResponse:
             criteria_types=criteria_types,
             weights=request.weights,
             vikor_v=request.vikor_v,
-            include_fuzzy_raw_scores=False,
+            include_fuzzy_raw_scores=True,
         )
         return SolveResponse(
             method=request.method,

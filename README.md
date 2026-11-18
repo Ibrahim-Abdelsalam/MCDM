@@ -271,7 +271,7 @@ Sheets, in order: `Criteria`, `Suppliers`, `Buyers`, `Supplier_Ratings`, `Buyer_
 What the seed changes:
 - **Drawn at random**: which company gets which label (the number of companies per industry, country, size and segment stays fixed), creation years, raw values, events, AHP judgments, DEMATEL influences and expert noise.
 - **Computed from those inputs**: `linguistic_value`, the fuzzy `l`, `m`, `u`, `gate_status`, `Qualification`, `AHP_Weights`, `AHP_Weights_Avg`, `AHP_Consistency`, `Fuzzy_TOPSIS_Ratings`, the business variables and the relationship values.
-- **Row counts**: fixed for every sheet except `Fuzzy_TOPSIS_Ratings`, which has 3 experts x 9 criteria x the number of qualified company-years.
+- **Row counts**: fixed for every sheet except `Fuzzy_TOPSIS_Ratings`, which has 5 experts x 9 criteria x the number of qualified company-years.
 
 Rules the generator follows:
 - **Ratings**: 9 rows per company-year, `raw_value` from 1 to 10 with 2 decimals, year-to-year change at most 3 points. `gate_status` is `fail` exactly when a gated criterion is below 4.0, and blank for criteria without a gate. A company-year is qualified only if no gate fails.
@@ -281,7 +281,7 @@ Rules the generator follows:
 - **Averaged AHP weights**: `AHP_Weights_Avg` has one row per scenario, entity type and criterion. `avg_ahp_weight` is the plain average of that criterion's `ahp_weight` across the experts, and `expert_count` is how many experts it covers (always 5). The solvers don't read this sheet: `run_group_pipeline` combines the experts' judgment matrices first, so its weights differ slightly. The web app's Criteria Weights page and the Expert Averages tab of the desktop weight dialog show each expert's weight next to the average, for reference only.
 - **Fuzzy AHP**: 1 is (1, 1, 1), 9 is (9, 9, 9), and 2-8 are (k - `tfn_delta`, k, k + `tfn_delta`) limited to 1-9, with reciprocals (1/u, 1/m, 1/l). `l`, `m`, `u` are live formulas that read `tfn_delta` from the `Config` sheet.
 - **DEMATEL**: one full 9x9 matrix per expert and scenario, integers 0-4 with a zero diagonal, never symmetric. The typical influence levels are modelling assumptions, not expert findings.
-- **Fuzzy TOPSIS**: 3 experts per scenario and entity type rate each qualified company. Companies that fail a gate are not rated that year.
+- **Fuzzy TOPSIS**: 5 experts per scenario and entity type rate each qualified company. Companies that fail a gate are not rated that year.
 
 The web app and desktop GUI generate their decision matrices through `DatasetGenerator`, which uses the same raw value model.
 

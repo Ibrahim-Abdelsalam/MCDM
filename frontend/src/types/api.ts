@@ -249,6 +249,8 @@ export interface WorkspaceTopsisCompareResponse {
   criteria: CriterionDef[];
   ahp_rankings: RankedAlternative[];
   fahp_rankings: RankedAlternative[];
+  ahp_intermediates?: Record<string, any>;
+  fahp_intermediates?: Record<string, any>;
   weights_ahp: Record<string, number>;
   weights_fahp: Record<string, number>;
   weight_comparison: VikorCompareWeightRow[];

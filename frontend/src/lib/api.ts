@@ -102,6 +102,17 @@ export const api = {
     return handleResponse<WorkspaceTopsisCompareResponse>(res);
   },
 
+  solveWorkspaceFuzzyTopsisCompare: async (
+    data: Omit<WorkspaceVikorCompareRequest, "vikor_v">
+  ): Promise<WorkspaceTopsisCompareResponse> => {
+    const res = await fetch(`${API_BASE}/solve/fuzzy-topsis-compare`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<WorkspaceTopsisCompareResponse>(res);
+  },
+
   solveWorkspaceVikorCompare: async (
     data: WorkspaceVikorCompareRequest
   ): Promise<WorkspaceVikorCompareResponse> => {
