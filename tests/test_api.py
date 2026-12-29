@@ -430,14 +430,14 @@ def test_api_companies_seed_reproducibility():
 
 
 def test_api_generator_workbook_and_sheets_preview():
-    """Verify /api/generator/workbook and /api/generator/sheet/{name} return all 16 sheets."""
+    """Verify /api/generator/workbook and /api/generator/sheet/{name} return all 17 sheets."""
     res = client.get("/api/generator/workbook?seed=42&tfn_delta=1&initial_sheet=Criteria")
     assert res.status_code == 200
     data = res.json()
-    assert data["overview"]["total_sheets"] == 16
+    assert data["overview"]["total_sheets"] == 17
     assert data["overview"]["supplier_count"] == 100
     assert data["overview"]["buyer_count"] == 25
-    assert len(data["sheets"]) == 16
+    assert len(data["sheets"]) == 17
     assert data["initial_preview"]["sheet_name"] == "Criteria"
     assert len(data["initial_preview"]["rows"]) == 18
 
@@ -466,7 +466,8 @@ def test_api_generator_workbook_and_sheets_preview():
     loaded = res_load.json()
     assert loaded["entity_type"] == "supplier"
     assert len(loaded["criteria"]) == 9
-    assert len(loaded["alternatives"]) == 10
+    assert len(loaded["alternatives"]) == min(10, loaded["summary"]["total_qualified_in_year"])
+    assert len(loaded["alternatives"]) >= 2
     assert len(loaded["pairwise_matrix"]) == 9
     assert len(loaded["expert_panel"]) == 5
     dem = loaded["dematel_direct_matrix"]
@@ -483,7 +484,7 @@ def test_api_generator_workbook_and_sheets_preview():
 def test_api_generator_load_takes_only_the_industrys_qualified_companies(entity):
     """A scenario's experts judge their own industry, so only its companies that passed every gate are loaded."""
     workbook = client.get("/api/generator/workbook", params={"seed": 42, "tfn_delta": 1}).json()
-    assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 16
+    assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 17
 
     qualification = client.get(
         "/api/generator/sheet/Qualification", params={"seed": 42, "year": 2023, "page_size": 1000}
@@ -550,7 +551,7 @@ def test_api_generator_takes_the_number_of_suppliers_and_buyers():
     assert (loaded["n_suppliers"], loaded["n_buyers"]) == (30, 8)
     loaded_ids = {a["id"] for a in loaded["alternatives"]}
     excluded = set(loaded["summary"]["excluded_unqualified_ids"])
-    in_industry = {r["entity_id"] for r in suppliers if r["industry"] == industry}
+    in_industry = {r["entity_id"] for r in suppliers if r["industry"] == industry and r["active_status"] == "Active"}
     assert loaded_ids and loaded_ids | excluded == in_industry and not loaded_ids & excluded
 
     sheet_file = client.get("/api/generator/export-csv/Suppliers", params=sizes)

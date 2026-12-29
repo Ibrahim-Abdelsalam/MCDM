@@ -1,8 +1,8 @@
 """Seeded synthetic data generator for the MCDM platform.
 
-Only the inputs are drawn at random: entities, raw values, AHP judgments, DEMATEL influences and expert
-noise. Every other column is computed from those inputs. The same seed gives a byte-identical workbook.
-Each part of the data has its own random stream, so changing one part leaves the others as they are.
+Only the inputs are drawn at random: entities, raw values, events, AHP judgments, DEMATEL influences
+and expert noise. Every other column is computed from those inputs. The same seed gives a byte-identical
+workbook. Each part of the data has its own random stream, so changing one part leaves the others as they are.
 """
 
 from __future__ import annotations
@@ -26,13 +26,13 @@ JUDGMENT_NOISE_RANGE = (0.25, 0.50)
 FACTOR_SCALE = 1.3
 PANEL_SIZE = 5
 DEFAULT_TFN_DELTA = 1
-# The label counts below are written for this many companies and scaled for any other number
+# The label and event counts below are written for this many companies and scaled for any other number
 DEFAULT_SUPPLIERS, DEFAULT_BUYERS = 100, 25
 MIN_ENTITIES = 5
 MAX_SUPPLIERS, MAX_BUYERS = 500, 200
 
 SHEET_ORDER = [
-    "Criteria", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Qualification", "Experts",
+    "Criteria", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Qualification", "Events_Log", "Experts",
     "AHP_Pairwise", "AHP_Pairwise_Fuzzy", "AHP_Weights", "AHP_Weights_Avg", "AHP_Consistency", "Config",
     "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings",
 ]
@@ -42,7 +42,9 @@ SAATY_TERMS = {
     6: "Intermediate (6)", 7: "Very strong", 8: "Intermediate (8)", 9: "Extreme",
 }
 INFLUENCE_TERMS = {0: "No influence", 1: "Low", 2: "Medium", 3: "High", 4: "Very high"}
-STREAMS = {"entities": 1, "raw": 3, "ahp": 5, "dematel": 6, "ratings": 7, "matrix": 10}
+HARM_EVENTS = ("financial_downturn", "quality_incident", "regulatory_penalty", "supply_disruption")
+BENEFIT_EVENTS = ("capacity_expansion", "market_expansion", "new_certification", "technology_upgrade")
+STREAMS = {"entities": 1, "events": 2, "raw": 3, "ahp": 5, "dematel": 6, "ratings": 7, "matrix": 10}
 
 CRITERIA_ROWS = [['supplier', 'Compliance and Sustainability', 'benefit (higher raw is better)', 'yes (fail if raw < 4.0)'],
  ['supplier', 'Cost / Price Competitiveness', 'cost (lower raw is better)', 'no'],
@@ -84,6 +86,36 @@ ENTITY_COUNTS = {'supplier': {'industry': {'Automotive': 14,
                            'Industrial Manufacturing': 14,
                            'Packaging': 13,
                            'Pharmaceutical': 14},
+              'country': {'Brazil': 1,
+                          'Canada': 11,
+                          'Chile': 1,
+                          'China': 2,
+                          'Egypt': 2,
+                          'France': 1,
+                          'Germany': 6,
+                          'India': 2,
+                          'Italy': 1,
+                          'Japan': 5,
+                          'Jordan': 2,
+                          'Kenya': 1,
+                          'Mexico': 8,
+                          'Netherlands': 1,
+                          'Nigeria': 2,
+                          'Poland': 2,
+                          'Saudi Arabia': 1,
+                          'Singapore': 3,
+                          'South Africa': 1,
+                          'South Korea': 4,
+                          'Spain': 3,
+                          'Sweden': 3,
+                          'Switzerland': 4,
+                          'Taiwan': 9,
+                          'Thailand': 3,
+                          'Turkey': 2,
+                          'UAE': 4,
+                          'UK': 1,
+                          'USA': 9,
+                          'Vietnam': 5},
               'company_size': {'Enterprise': 15, 'Large': 33, 'Medium': 31, 'Small': 21}},
  'buyer': {'industry': {'Automotive': 4,
                         'Consumer Goods': 2,
@@ -92,7 +124,68 @@ ENTITY_COUNTS = {'supplier': {'industry': {'Automotive': 14,
                         'Industrial Manufacturing': 3,
                         'Packaging': 3,
                         'Pharmaceutical': 5},
+           'country': {'Brazil': 1,
+                       'Canada': 2,
+                       'Chile': 2,
+                       'France': 1,
+                       'India': 1,
+                       'Jordan': 2,
+                       'Mexico': 1,
+                       'Netherlands': 1,
+                       'Nigeria': 1,
+                       'Poland': 1,
+                       'Singapore': 1,
+                       'Switzerland': 2,
+                       'Thailand': 1,
+                       'Turkey': 1,
+                       'UK': 3,
+                       'USA': 2,
+                       'Vietnam': 2},
            'company_size': {'Enterprise': 4, 'Large': 7, 'Medium': 5, 'Small': 9}}}
+
+EVENT_COUNTS = {'buyer': {'capacity_expansion': 7,
+           'financial_downturn': 3,
+           'management_change': 3,
+           'market_expansion': 7,
+           'merger_acquisition': 8,
+           'new_certification': 3,
+           'quality_incident': 7,
+           'regulatory_penalty': 8,
+           'supply_disruption': 8,
+           'technology_upgrade': 6},
+ 'supplier': {'capacity_expansion': 20,
+              'financial_downturn': 19,
+              'management_change': 18,
+              'market_expansion': 20,
+              'merger_acquisition': 19,
+              'new_certification': 19,
+              'quality_incident': 22,
+              'regulatory_penalty': 18,
+              'supply_disruption': 22,
+              'technology_upgrade': 19}}
+
+# Criteria each event type can affect
+EVENT_CRITERIA = {'buyer': {'capacity_expansion': ['Demand Stability & Predictability', 'Long-Term Strategic Value', 'Order Volume & Growth Potential'],
+           'financial_downturn': ['Order Volume & Growth Potential', 'Payment Performance'],
+           'management_change': ['Long-Term Strategic Value', 'Responsiveness & Collaboration'],
+           'market_expansion': ['Long-Term Strategic Value', 'Market Reputation & Brand Impact', 'Order Volume & Growth Potential'],
+           'merger_acquisition': ['Financial Stability & Creditworthiness', 'Long-Term Strategic Value', 'Market Reputation & Brand Impact',
+                                  'Technical Sophistication (Systems)'],
+           'new_certification': ['Compliance & Regulatory Standards', 'Technical Sophistication (Systems)'],
+           'quality_incident': ['Compliance & Regulatory Standards', 'Market Reputation & Brand Impact'],
+           'regulatory_penalty': ['Financial Stability & Creditworthiness', 'Market Reputation & Brand Impact'],
+           'supply_disruption': ['Demand Stability & Predictability', 'Order Volume & Growth Potential', 'Responsiveness & Collaboration'],
+           'technology_upgrade': ['Responsiveness & Collaboration', 'Technical Sophistication (Systems)']},
+ 'supplier': {'capacity_expansion': ['Cost / Price Competitiveness', 'Delivery Performance', 'Flexibility'],
+              'financial_downturn': ['Cost / Price Competitiveness', 'Financial Stability', 'Flexibility'],
+              'management_change': ['Compliance and Sustainability', 'Flexibility', 'Systems Integration'],
+              'market_expansion': ['Cost / Price Competitiveness', 'Experience and Track Record', 'Financial Stability', 'Flexibility'],
+              'merger_acquisition': ['Cost / Price Competitiveness', 'Experience and Track Record', 'Financial Stability', 'Systems Integration'],
+              'new_certification': ['Compliance and Sustainability', 'Quality Performance'],
+              'quality_incident': ['Compliance and Sustainability', 'Quality Performance', 'Technical Capability / Process Capability'],
+              'regulatory_penalty': ['Compliance and Sustainability', 'Financial Stability'],
+              'supply_disruption': ['Cost / Price Competitiveness', 'Delivery Performance', 'Flexibility'],
+              'technology_upgrade': ['Quality Performance', 'Systems Integration', 'Technical Capability / Process Capability']}}
 
 # Typical importance of each criterion per industry, which experts' judgments vary around
 AHP_BASE_WEIGHTS = {'supplier': {'Automotive': {'Quality Performance': 0.1511,
@@ -434,6 +527,26 @@ TEMPORAL = {'Quality Performance': {'persistence': 0.92, 'drift_std': 0.25},
  'Responsiveness & Collaboration': {'persistence': 0.89, 'drift_std': 0.28},
  'Technical Sophistication (Systems)': {'persistence': 0.95, 'drift_std': 0.18}}
 
+# Range an event's impact is drawn from
+SHOCK_RANGE = {'Quality Performance': (-2.0, 1.5),
+ 'Compliance and Sustainability': (-1.5, 2.0),
+ 'Cost / Price Competitiveness': (-1.5, 1.5),
+ 'Delivery Performance': (-2.0, 1.0),
+ 'Experience and Track Record': (-1.0, 1.5),
+ 'Financial Stability': (-2.5, 1.0),
+ 'Flexibility': (-1.5, 1.5),
+ 'Systems Integration': (-0.5, 2.0),
+ 'Technical Capability / Process Capability': (-1.0, 2.0),
+ 'Compliance & Regulatory Standards': (-1.5, 2.0),
+ 'Demand Stability & Predictability': (-2.0, 1.5),
+ 'Financial Stability & Creditworthiness': (-2.5, 1.0),
+ 'Long-Term Strategic Value': (-1.0, 1.5),
+ 'Market Reputation & Brand Impact': (-1.5, 1.0),
+ 'Order Volume & Growth Potential': (-2.0, 2.0),
+ 'Payment Performance': (-2.0, 1.0),
+ 'Responsiveness & Collaboration': (-1.5, 1.5),
+ 'Technical Sophistication (Systems)': (-0.5, 2.0)}
+
 # Assumed typical influence of the row criterion on the column criterion; experts vary around it
 DEMATEL_PRIORS = {'supplier': {'Technical Capability / Process Capability': {'Quality Performance': 4,
                                                             'Delivery Performance': 3,
@@ -581,12 +694,13 @@ DEMATEL_PRIORS = {'supplier': {'Technical Capability / Process Capability': {'Qu
                                          'Payment Performance': 1}}}
 
 COLUMN_WIDTHS = {'Criteria': {'A': 13.0, 'B': 43.0, 'C': 32.0, 'D': 25.0},
- 'Suppliers': {'A': 11.0, 'B': 26.0, 'C': 14.0},
- 'Buyers': {'A': 11.0, 'B': 26.0, 'C': 14.0},
+ 'Suppliers': {'A': 11.0, 'B': 26.0, 'C': 14.0, 'D': 14.0, 'E': 15.0, 'F': 19.0},
+ 'Buyers': {'A': 11.0, 'B': 26.0, 'C': 13.0, 'D': 14.0, 'E': 15.0, 'F': 19.0},
  'Supplier_Ratings': {'A': 11.0, 'B': 10.0, 'C': 43.0, 'D': 14.0, 'E': 15.0, 'F': 13.0},
  'Buyer_Ratings': {'A': 11.0, 'B': 10.0, 'C': 40.0, 'D': 14.0, 'E': 11.0, 'F': 13.0},
  'Qualification': {'A': 11.0, 'B': 10.0, 'C': 14.0},
- 'Experts': {'A': 17.0, 'B': 26.0, 'C': 21.0, 'D': 13.0},
+ 'Events_Log': {'A': 11.0, 'B': 10.0, 'C': 20.0, 'D': 25.5, 'E': 43.0},
+ 'Experts': {'A': 17.0, 'B': 26.0, 'C': 19.0, 'D': 21.0, 'E': 13.0},
  'AHP_Pairwise': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 31.0, 'E': 43.0, 'F': 25.7, 'G': 32.0},
  'AHP_Pairwise_Fuzzy': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 31.0, 'E': 43.0, 'F': 10.0, 'G': 20.0, 'H': 10.0},
  'AHP_Weights': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 43.0, 'E': 12.0},
@@ -655,32 +769,84 @@ def _generate_entities(seed: int, entity: str, n: int) -> tuple[pd.DataFrame, di
         rng = rng.spawn(1)[0]
     counts = ENTITY_COUNTS[entity]
     prefix = "SUP" if entity == "supplier" else "BUY"
-    columns = {name: _shuffled(rng, _scaled(counts[name], n)) for name in ("industry", "company_size")}
+    columns = {name: _shuffled(rng, _scaled(counts[name], n)) for name in ("industry", "country", "company_size")}
+    deactivated: dict[int, int] = {}
+    if entity == "supplier":   # 3 of every 100 suppliers stop operating, in 2020, 2021 and 2022 in turn
+        stopped = round(3 * n / DEFAULT_SUPPLIERS)
+        for i, position in enumerate(rng.choice(n, size=stopped, replace=False)):
+            deactivated[int(position)] = (2020, 2021, 2022)[i % 3]
 
     rows, hidden = [], {}
     for i in range(n):
         entity_id = f"{prefix}-{i + 1:05d}"
         size = columns["company_size"][i]
-        rows.append({"entity_id": entity_id, "industry": columns["industry"][i], "company_size": size})
+        rows.append({
+            "entity_id": entity_id, "industry": columns["industry"][i], "country": columns["country"][i], "company_size": size,
+            "active_status": "Inactive" if i in deactivated else "Active",
+            "deactivation_year": deactivated.get(i),
+        })
         hidden[entity_id] = {"factors": _hidden_factors(rng, entity, size)}
     return pd.DataFrame(rows), hidden
 
 
-def _generate_ratings(seed: int, entity: str, entities: pd.DataFrame, hidden: dict[str, dict]) -> pd.DataFrame:
+def _company_years(entities: pd.DataFrame) -> list[tuple[str, int]]:
+    out = []
+    for row in entities.itertuples(index=False):
+        last = 2023 if pd.isna(row.deactivation_year) else int(row.deactivation_year)
+        out.extend((row.entity_id, year) for year in range(2018, last + 1))
+    return out
+
+
+def _generate_events(seed: int, suppliers: pd.DataFrame, buyers: pd.DataFrame) -> pd.DataFrame:
+    rng = _rng(seed, "events")
+    rows = []
+    for entity, frame, standard in (("supplier", suppliers, DEFAULT_SUPPLIERS), ("buyer", buyers, DEFAULT_BUYERS)):
+        pool = _company_years(frame)
+        counts = _scaled(EVENT_COUNTS[entity], round(sum(EVENT_COUNTS[entity].values()) * len(frame) / standard))
+        for event_type, targets in EVENT_CRITERIA[entity].items():
+            for _ in range(counts[event_type]):
+                entity_id, year = pool[int(rng.integers(len(pool)))]
+                criterion = targets[int(rng.integers(len(targets)))]
+                low, high = SHOCK_RANGE[criterion]
+                value = float(rng.uniform(low, high))
+                if event_type in HARM_EVENTS:
+                    value = -abs(value)
+                elif event_type in BENEFIT_EVENTS:
+                    value = abs(value)
+                impact = round(value, 2)
+                if impact == 0:
+                    impact = -0.01 if event_type in HARM_EVENTS else 0.01
+                rows.append({"entity_id": entity_id, "year": year, "event_type": event_type, "impact_magnitude": impact, "affected_criterion": criterion})
+    frame = pd.DataFrame(rows)
+    frame["_kind"] = frame.entity_id.str.startswith("BUY")
+    frame = frame.sort_values(["_kind", "entity_id", "year", "event_type", "affected_criterion"], kind="stable")
+    return frame.drop(columns="_kind").reset_index(drop=True)
+
+
+def _generate_ratings(seed: int, entity: str, entities: pd.DataFrame, hidden: dict[str, dict], events: pd.DataFrame) -> pd.DataFrame:
     rng = _rng(seed, "raw")
     if entity == "buyer":
         rng = rng.spawn(1)[0]
+    shifts: dict[tuple[str, int, str], float] = {}
+    for ev in events.itertuples(index=False):
+        # impact_magnitude is the effect on performance, so a positive impact lowers a cost criterion
+        shift = -ev.impact_magnitude if _is_cost(ev.affected_criterion) else ev.impact_magnitude
+        key = (ev.entity_id, int(ev.year), ev.affected_criterion)
+        shifts[key] = shifts.get(key, 0.0) + shift
+
     criteria = sorted(_criteria_of(entity))
     rows = []
     for row in entities.itertuples(index=False):
+        last = 2023 if pd.isna(row.deactivation_year) else int(row.deactivation_year)
         volatility = INDUSTRY_VOLATILITY[row.industry]
         for criterion in criteria:
             base = _base_score(entity, row.industry, criterion, hidden[row.entity_id]["factors"])
             params = TEMPORAL[criterion]
             state, previous = base, None
-            for year in YEARS:
+            for year in range(2018, last + 1):
                 state = state * params["persistence"] + base * (1 - params["persistence"])
                 state += float(rng.normal(0, params["drift_std"] * volatility * DRIFT_SCALE))
+                state += shifts.get((row.entity_id, year, criterion), 0.0)
                 state = float(np.clip(state, SCORE_MIN, SCORE_MAX))
                 value = round(float(np.clip(state + rng.normal(0, 0.05), SCORE_MIN, SCORE_MAX)), 2)
                 if previous is not None and abs(value - previous) > MAX_YEAR_CHANGE:
@@ -707,7 +873,8 @@ def _generate_experts() -> pd.DataFrame:
         for industry in EXPERT_INDUSTRIES:
             for role in EXPERT_ROLES[entity]:
                 rows.append({
-                    "expert_id": f"EXP-{number:05d}", "industry": industry, "role": role, "entity_type": entity,
+                    "expert_id": f"EXP-{number:05d}", "industry": industry, "organization_type": "Buyer" if entity == "supplier" else "Supplier",
+                    "role": role, "entity_type": entity,
                 })
                 number += 1
     return pd.DataFrame(rows)
@@ -874,14 +1041,15 @@ def generate_sheets(
     if (n_suppliers, n_buyers) != (DEFAULT_SUPPLIERS, DEFAULT_BUYERS):   # the standard workbook keeps its two rows
         config_rows += [
             {"parameter": "n_suppliers", "value": n_suppliers, "description": f"Number of suppliers generated (standard: {DEFAULT_SUPPLIERS}). The same seed and company numbers give an identical file."},
-            {"parameter": "n_buyers", "value": n_buyers, "description": f"Number of buyers generated (standard: {DEFAULT_BUYERS}). Label counts keep the standard proportions."},
+            {"parameter": "n_buyers", "value": n_buyers, "description": f"Number of buyers generated (standard: {DEFAULT_BUYERS}). Label and event counts keep the standard proportions."},
         ]
     config = pd.DataFrame(config_rows)
     suppliers, supplier_hidden = _generate_entities(seed, "supplier", n_suppliers)
     buyers, buyer_hidden = _generate_entities(seed, "buyer", n_buyers)
     hidden = {**supplier_hidden, **buyer_hidden}
-    supplier_ratings = _generate_ratings(seed, "supplier", suppliers, hidden)
-    buyer_ratings = _generate_ratings(seed, "buyer", buyers, hidden)
+    events = _generate_events(seed, suppliers, buyers)
+    supplier_ratings = _generate_ratings(seed, "supplier", suppliers, hidden, events)
+    buyer_ratings = _generate_ratings(seed, "buyer", buyers, hidden, events)
     qualification = _qualification(supplier_ratings, buyer_ratings)
     experts = _generate_experts()
     pairwise, weights, consistency = _generate_ahp(seed, experts)
@@ -892,6 +1060,7 @@ def generate_sheets(
         "Supplier_Ratings": supplier_ratings,
         "Buyer_Ratings": buyer_ratings,
         "Qualification": qualification,
+        "Events_Log": events,
         "Experts": experts,
         "AHP_Pairwise": pairwise,
         "AHP_Pairwise_Fuzzy": _fuzzy_pairwise(pairwise, config),

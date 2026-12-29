@@ -244,7 +244,7 @@ pipeline = engine.run_pipeline(pairwise_matrix, dataset, criteria_names)
 
 ### Data Generator
 
-`app/core/data_generator.py` is the project's only data generator. Generate the 16-sheet workbook for a seed, then check it with the separate validator:
+`app/core/data_generator.py` is the project's only data generator. Generate the 17-sheet workbook for a seed, then check it with the separate validator:
 
 ```bash
 # Writes datasets/syn_data_seed42.xlsx. The same seed gives a byte-identical file.
@@ -264,18 +264,19 @@ python scripts/validate_data.py --seeds 1 42 123 --suppliers 40 --buyers 10
 
 The validator imports nothing from the generator or the solvers. It reads the workbook and recomputes every derived value with its own copy of the rules.
 
-With other company numbers, the label counts keep the standard proportions, the experts and their judgments stay the same, and the `Config` sheet also records `n_suppliers` and `n_buyers`. The standard workbook is unchanged. The validator reads the numbers from the `Suppliers` and `Buyers` sheets. Its cost-direction limits are set for the standard workbook, so for other numbers it checks only the sign of those links.
+With other company numbers, the label and event counts keep the standard proportions, the experts and their judgments stay the same, and the `Config` sheet also records `n_suppliers` and `n_buyers`. The standard workbook is unchanged. The validator reads the numbers from the `Suppliers` and `Buyers` sheets. Its cost-direction limits are set for the standard workbook, so for other numbers it checks only the sign of those links.
 
-Sheets, in order: `Criteria`, `Suppliers`, `Buyers`, `Supplier_Ratings`, `Buyer_Ratings`, `Qualification`, `Experts`, `AHP_Pairwise`, `AHP_Pairwise_Fuzzy`, `AHP_Weights`, `AHP_Weights_Avg`, `AHP_Consistency`, `Config`, `DEMATEL_Direct`, `Fuzzy_TOPSIS_Scale`, `Fuzzy_TOPSIS_Ratings`.
+Sheets, in order: `Criteria`, `Suppliers`, `Buyers`, `Supplier_Ratings`, `Buyer_Ratings`, `Qualification`, `Events_Log`, `Experts`, `AHP_Pairwise`, `AHP_Pairwise_Fuzzy`, `AHP_Weights`, `AHP_Weights_Avg`, `AHP_Consistency`, `Config`, `DEMATEL_Direct`, `Fuzzy_TOPSIS_Scale`, `Fuzzy_TOPSIS_Ratings`.
 
 What the seed changes:
-- **Drawn at random**: which company gets which label (the number of companies per industry and size stays fixed), raw values, AHP judgments, DEMATEL influences and expert noise.
+- **Drawn at random**: which company gets which label (the number of companies per industry, country and size stays fixed), raw values, events, AHP judgments, DEMATEL influences and expert noise.
 - **Computed from those inputs**: `linguistic_value`, the fuzzy `l`, `m`, `u`, `gate_status`, `Qualification`, `AHP_Weights`, `AHP_Weights_Avg`, `AHP_Consistency`, and `Fuzzy_TOPSIS_Ratings`.
 - **Row counts**: fixed for every sheet except `Fuzzy_TOPSIS_Ratings`, which has 5 experts x 9 criteria x the number of qualified company-years.
 
 Rules the generator follows:
 - **Ratings**: 9 rows per company-year, `raw_value` from 1 to 10 with 2 decimals, year-to-year change at most 3 points. `gate_status` is `fail` exactly when a gated criterion is below 4.0, and blank for criteria without a gate. A company-year is qualified only if no gate fails.
-- **Direction**: `Cost / Price Competitiveness` is the only cost criterion, so a higher raw value is worse.
+- **Direction**: `Cost / Price Competitiveness` is the only cost criterion, so a higher raw value is worse. A positive event impact lowers it.
+- **Events**: harmful events have a negative impact, beneficial events a positive one, and each event type affects only certain criteria. The impact flows into that year's raw value.
 - **AHP**: 36 upper-triangle Saaty judgments per matrix. Experts differ in how noisy their judgments are, so some matrices reach the CR limit, and any matrix with CR > 0.10 is redrawn. `ahp_weight`, `lambda_max`, `CI` and `CR` are computed from the principal eigenvector of that matrix.
 - **Averaged AHP weights**: `AHP_Weights_Avg` has one row per scenario, entity type and criterion. `avg_ahp_weight` is the plain average of that criterion's `ahp_weight` across the experts, and `expert_count` is how many experts it covers (always 5). The solvers don't read this sheet: `run_group_pipeline` combines the experts' judgment matrices first, so its weights differ slightly. The web app's Criteria Weights page and the Expert Averages tab of the desktop weight dialog show each expert's weight next to the average, for reference only.
 - **Fuzzy AHP**: 1 is (1, 1, 1), 9 is (9, 9, 9), and 2-8 are (k - `tfn_delta`, k, k + `tfn_delta`) limited to 1-9, with reciprocals (1/u, 1/m, 1/l). `l`, `m`, `u` are live formulas that read `tfn_delta` from the `Config` sheet.

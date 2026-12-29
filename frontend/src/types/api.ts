@@ -106,6 +106,7 @@ export interface DatasetRankedRow {
   year: number;
   industry: string;
   context: string;
+  country?: string | null;
   company_size?: string | null;
   score: number;
   rank: number;
@@ -154,6 +155,7 @@ export interface VikorComparisonRow {
   year?: number | null;
   industry?: string | null;
   context: string;
+  country?: string | null;
   company_size?: string | null;
   score_ahp: number;
   rank_ahp: number;
@@ -430,6 +432,7 @@ export interface WorkbookOverview {
   };
   expert_industries: string[];
   expert_count: number;
+  event_count: number;
   mean_expert_cr: number;
   max_expert_cr: number;
   qualified_suppliers_2023: number;

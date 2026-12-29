@@ -442,7 +442,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 Workbook Generator Parameters
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                6 independent RNG streams guarantee 100% byte-identical, reproducible workbook output for any given seed and company numbers
+                7 independent RNG streams guarantee 100% byte-identical, reproducible workbook output for any given seed and company numbers
               </p>
             </div>
           </div>
@@ -579,7 +579,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 </span>
               </button>
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                Suppliers {sizeLimits.min}–{sizeLimits.max_suppliers}, buyers {sizeLimits.min}–{sizeLimits.max_buyers}. Industry and company-size proportions are preserved. Click Generate Workbook to apply.
+                Suppliers {sizeLimits.min}–{sizeLimits.max_suppliers}, buyers {sizeLimits.min}–{sizeLimits.max_buyers}. Industry, country, company-size, and event counts scale with the numbers. Click Generate Workbook to apply.
               </span>
             </div>
           </div>
@@ -612,13 +612,13 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
             </div>
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Generated Entities
+                Entities & Events
               </div>
               <div className="text-lg font-extrabold text-slate-900 dark:text-white font-mono">
                 {overview.supplier_count} SUP / {overview.buyer_count} BUY
               </div>
               <div className="text-xs text-slate-500 font-mono">
-                {overview.years[0]}–{overview.years[overview.years.length - 1]} ({overview.years.length} years)
+                {overview.event_count} events • {overview.years[0]}–{overview.years[overview.years.length - 1]}
               </div>
             </div>
           </div>

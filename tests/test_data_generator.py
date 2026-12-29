@@ -36,7 +36,7 @@ def test_generated_workbook_passes_every_validator_check(workbook):
     report, _ = validate_data.validate(workbook)
     failed = [row for row in report.rows if not row[1]]
     assert not failed, failed
-    assert len(report.rows) >= 24
+    assert len(report.rows) >= 26
 
 
 def test_same_seed_gives_identical_data_and_file(platform_sheets, workbook, tmp_path):
@@ -60,8 +60,9 @@ def test_different_seed_changes_values_but_not_structure(platform_sheets):
 
 
 def test_standard_workbook_has_100_suppliers_and_25_buyers(platform_sheets):
-    assert len(platform_sheets) == 16
+    assert len(platform_sheets) == 17
     assert (len(platform_sheets["Suppliers"]), len(platform_sheets["Buyers"])) == (100, 25)
+    assert len(platform_sheets["Events_Log"]) == 256
     assert list(platform_sheets["Config"]["parameter"]) == ["tfn_delta", "seed"]
 
 
@@ -81,7 +82,10 @@ def test_company_numbers_can_be_chosen(small_sheets, platform_sheets):
         assert set(small_sheets[name]["entity_id"]) == set(companies["entity_id"]), name
     everyone = set(suppliers["entity_id"]) | set(buyers["entity_id"])
     assert set(small_sheets["Qualification"]["entity_id"]) == everyone
+    assert set(small_sheets["Events_Log"]["entity_id"]) <= everyone
     assert set(small_sheets["Fuzzy_TOPSIS_Ratings"]["entity_id"]) <= everyone
+    # Fewer companies give fewer events
+    assert 0 < len(small_sheets["Events_Log"]) < len(platform_sheets["Events_Log"])
 
     # The experts and their judgments do not depend on the number of companies
     for name in ("Experts", "AHP_Pairwise", "AHP_Weights", "AHP_Weights_Avg", "AHP_Consistency", "DEMATEL_Direct"):
@@ -92,7 +96,7 @@ def test_chosen_company_numbers_pass_every_validator_check(small_sheets, tmp_pat
     report, _ = validate_data.validate(write_workbook(small_sheets, tmp_path / "small.xlsx"))
     failed = [row for row in report.rows if not row[1]]
     assert not failed, failed
-    assert len(report.rows) >= 24
+    assert len(report.rows) >= 26
 
 
 def test_same_seed_and_company_numbers_give_identical_data(small_sheets):

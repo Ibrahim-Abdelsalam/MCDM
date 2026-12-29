@@ -223,6 +223,7 @@ class DatasetRankedRow(BaseModel):
     year: int
     industry: str
     context: str
+    country: str | None = None
     company_size: str | None = None
     score: float
     rank: int
@@ -271,6 +272,7 @@ class VikorComparisonRow(BaseModel):
     year: int | None = None
     industry: str | None = None
     context: str
+    country: str | None = None
     company_size: str | None = None
     score_ahp: float
     rank_ahp: int

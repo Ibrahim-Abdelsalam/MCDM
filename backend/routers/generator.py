@@ -49,11 +49,11 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Suppliers": {
         "category": "Entities & Criteria",
-        "description": "Master directory of {suppliers} industrial supplier entities with industry and company size.",
+        "description": "Master directory of {suppliers} industrial supplier entities with industry, country, company size, and lifecycle status.",
     },
     "Buyers": {
         "category": "Entities & Criteria",
-        "description": "Master directory of {buyers} enterprise buyer entities with industry and company size.",
+        "description": "Master directory of {buyers} enterprise buyer entities with industry, country, company size, and lifecycle status.",
     },
     "Supplier_Ratings": {
         "category": "Ratings & Qualification",
@@ -67,9 +67,13 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
         "category": "Ratings & Qualification",
         "description": "Annual qualification gate summary (is_qualified) per entity across 2018–2023 based on mandatory gate thresholds.",
     },
+    "Events_Log": {
+        "category": "Ratings & Qualification",
+        "description": "Exogenous positive and negative shock events (2018–2023) with impact magnitudes and affected criteria.",
+    },
     "Experts": {
         "category": "Expert Panel & AHP",
-        "description": "Panel of 70 domain experts across industries, functional roles, and entity types.",
+        "description": "Panel of 70 domain experts across industries, organization types, functional roles, and entity types.",
     },
     "AHP_Pairwise": {
         "category": "Expert Panel & AHP",
@@ -113,9 +117,12 @@ FILTERABLE_CANDIDATES = (
     "entity_type",
     "year",
     "industry",
+    "country",
     "company_size",
+    "active_status",
     "gate_status",
     "is_qualified",
+    "event_type",
     "expert_id",
     "entity_id",
     "criterion",
@@ -313,6 +320,7 @@ def get_generated_workbook_overview(
             "default_buyers": DEFAULT_BUYERS,
         },
         "expert_count": len(sheets["Experts"]),
+        "event_count": len(sheets["Events_Log"]),
         "mean_expert_cr": round(float(consistency["CR"].mean()), 4),
         "max_expert_cr": round(float(consistency["CR"].max()), 4),
         "qualified_suppliers_2023": int(sup_qual_2023["is_qualified"].sum()),
