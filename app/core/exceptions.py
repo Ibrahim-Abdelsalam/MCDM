@@ -17,3 +17,7 @@ class SingularMatrixError(DEMATELValidationError):
 
 class FuzzyTOPSISValidationError(MCDMValidationError):
     """Raised when Fuzzy TOPSIS inputs, fuzzy numbers, or weights fail validation."""
+
+
+class OptimizationSolverError(RuntimeError):
+    """Raised when an optimization solver (e.g., Gurobi) is unavailable or unlicensed."""

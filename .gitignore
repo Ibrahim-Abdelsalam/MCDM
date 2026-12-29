@@ -45,4 +45,9 @@ frontend/dist/
 .env.local
 .env.*.local
 
+# Optimization / Gurobi
+gurobi.lic
+gurobi.log
+
+
 
