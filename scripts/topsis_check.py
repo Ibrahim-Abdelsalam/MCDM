@@ -8,6 +8,7 @@ Exit 1 on any assertion failure.
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +18,7 @@ from scipy import stats as scipy_stats
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.core.criteria import CriteriaConfig
+from app.core.data_generator import generate_sheets
 from app.core.topsis import (
     _load_csv,
     _resolve_criterion_types,
@@ -33,25 +35,20 @@ print(f"Random seed: {SEED}")
 rng = np.random.default_rng(SEED)
 
 # ---------------------------------------------------------------------------
-# Dataset path discovery
+# Materialize generated workbook sheets into a temporary directory of CSVs
 # ---------------------------------------------------------------------------
-CANDIDATE_DIRS = [
-    Path(__file__).resolve().parent.parent / "datasets" / "dataset_10k_500_v4",
-    Path(__file__).resolve().parent.parent / "datasets" / "dataset_10k_500_v3",
-    Path(__file__).resolve().parent.parent / "datasets" / "dataset_10k_500",
-]
+_TMP_DIR = tempfile.TemporaryDirectory()
+DATASET_DIR = Path(_TMP_DIR.name)
+_SHEETS = generate_sheets(seed=SEED)
+_QUAL = _SHEETS["Qualification"]
+for _name in ("Criteria", "Suppliers", "Buyers"):
+    _SHEETS[_name].to_csv(DATASET_DIR / f"{_name}.csv", index=False)
+for _name in ("Supplier_Ratings", "Buyer_Ratings"):
+    _SHEETS[_name].merge(_QUAL, on=["entity_id", "year"], how="left").to_csv(
+        DATASET_DIR / f"{_name}.csv", index=False
+    )
 
-DATASET_DIR: Path | None = None
-for d in CANDIDATE_DIRS:
-    if (d / "Supplier_Ratings.csv").exists():
-        DATASET_DIR = d
-        break
-
-if DATASET_DIR is None:
-    print(f"Dataset directory not found among candidates: {[str(p) for p in CANDIDATE_DIRS]}")
-    sys.exit(1)
-
-print(f"Dataset directory: {DATASET_DIR}")
+print(f"Dataset directory (generated seed={SEED}): {DATASET_DIR}")
 print()
 
 

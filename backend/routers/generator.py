@@ -49,11 +49,11 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Suppliers": {
         "category": "Entities & Criteria",
-        "description": "Master directory of {suppliers} industrial supplier entities with industry, country, size, strategic & risk segments, and lifecycle status.",
+        "description": "Master directory of {suppliers} industrial supplier entities with industry and company size.",
     },
     "Buyers": {
         "category": "Entities & Criteria",
-        "description": "Master directory of {buyers} enterprise buyer entities with industry, country, size, strategic & risk segments, and lifecycle status.",
+        "description": "Master directory of {buyers} enterprise buyer entities with industry and company size.",
     },
     "Supplier_Ratings": {
         "category": "Ratings & Qualification",
@@ -67,13 +67,9 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
         "category": "Ratings & Qualification",
         "description": "Annual qualification gate summary (is_qualified) per entity across 2018–2023 based on mandatory gate thresholds.",
     },
-    "Events_Log": {
-        "category": "Ratings & Qualification",
-        "description": "Exogenous positive and negative shock events (2018–2023) with impact magnitudes and affected criteria.",
-    },
     "Experts": {
         "category": "Expert Panel & AHP",
-        "description": "Panel of 70 domain experts across industries, organization types, functional roles, and years of experience.",
+        "description": "Panel of 70 domain experts across industries, functional roles, and entity types.",
     },
     "AHP_Pairwise": {
         "category": "Expert Panel & AHP",
@@ -94,18 +90,6 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     "AHP_Consistency": {
         "category": "Expert Panel & AHP",
         "description": "Eigenvalue consistency metrics (lambda_max, CI, RI, CR <= 0.10) for each expert's pairwise matrix.",
-    },
-    "Supplier_Business_Vars": {
-        "category": "Business & Relationships",
-        "description": "18 operational & financial KPIs for suppliers across 2018–2023 (defect rate, OTD, lead time, Cpk, ESG/HSE, etc.).",
-    },
-    "Buyer_Business_Vars": {
-        "category": "Business & Relationships",
-        "description": "16 commercial & credit KPIs for buyers across 2018–2023 (order volume, forecast accuracy, payment delay, credit limit, etc.).",
-    },
-    "Relationships": {
-        "category": "Business & Relationships",
-        "description": "{relationships} buyer–supplier relationship contracts with lead times, delivery/quality performance, disputes, collaboration, and risk.",
     },
     "Config": {
         "category": "Configuration",
@@ -129,21 +113,14 @@ FILTERABLE_CANDIDATES = (
     "entity_type",
     "year",
     "industry",
-    "country",
     "company_size",
-    "strategic_segment",
-    "risk_segment",
-    "active_status",
     "gate_status",
     "is_qualified",
-    "event_type",
     "expert_id",
     "entity_id",
     "criterion",
     "criterion_i",
     "criterion_j",
-    "relationship_quality",
-    "relationship_status",
     "linguistic_rating",
 )
 
@@ -181,7 +158,7 @@ def _get_cached_sheets(
 def _sheet_meta(sheet_name: str, sheets: dict[str, pd.DataFrame]) -> dict[str, str]:
     """Category and description of a sheet, with the company and relationship numbers of this workbook."""
     meta = SHEET_METADATA.get(sheet_name, {"category": "Data", "description": sheet_name})
-    numbers = {"suppliers": len(sheets["Suppliers"]), "buyers": len(sheets["Buyers"]), "relationships": len(sheets["Relationships"])}
+    numbers = {"suppliers": len(sheets["Suppliers"]), "buyers": len(sheets["Buyers"])}
     return {"category": meta["category"], "description": meta["description"].format(**numbers)}
 
 
@@ -336,8 +313,6 @@ def get_generated_workbook_overview(
             "default_buyers": DEFAULT_BUYERS,
         },
         "expert_count": len(sheets["Experts"]),
-        "relationship_count": len(sheets["Relationships"]),
-        "event_count": len(sheets["Events_Log"]),
         "mean_expert_cr": round(float(consistency["CR"].mean()), 4),
         "max_expert_cr": round(float(consistency["CR"].max()), 4),
         "qualified_suppliers_2023": int(sup_qual_2023["is_qualified"].sum()),

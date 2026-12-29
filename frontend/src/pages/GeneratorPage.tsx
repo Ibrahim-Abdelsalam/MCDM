@@ -43,8 +43,6 @@ const CATEGORY_COLORS: Record<string, string> = {
     "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800",
   "Expert Panel & AHP":
     "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800",
-  "Business & Relationships":
-    "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
   "DEMATEL & Fuzzy TOPSIS":
     "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800",
   Configuration:
@@ -444,7 +442,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 Workbook Generator Parameters
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                10 independent RNG streams guarantee 100% byte-identical, reproducible workbook output for any given seed and company numbers
+                6 independent RNG streams guarantee 100% byte-identical, reproducible workbook output for any given seed and company numbers
               </p>
             </div>
           </div>
@@ -581,7 +579,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 </span>
               </button>
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                Suppliers {sizeLimits.min}–{sizeLimits.max_suppliers}, buyers {sizeLimits.min}–{sizeLimits.max_buyers}. Events and relationships scale with the numbers. Click Generate Workbook to apply.
+                Suppliers {sizeLimits.min}–{sizeLimits.max_suppliers}, buyers {sizeLimits.min}–{sizeLimits.max_buyers}. Industry and company-size proportions are preserved. Click Generate Workbook to apply.
               </span>
             </div>
           </div>
@@ -614,13 +612,13 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
             </div>
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Entities & Contracts
+                Generated Entities
               </div>
               <div className="text-lg font-extrabold text-slate-900 dark:text-white font-mono">
                 {overview.supplier_count} SUP / {overview.buyer_count} BUY
               </div>
               <div className="text-xs text-slate-500 font-mono">
-                {overview.relationship_count} relationships • {overview.event_count} events
+                {overview.years[0]}–{overview.years[overview.years.length - 1]} ({overview.years.length} years)
               </div>
             </div>
           </div>

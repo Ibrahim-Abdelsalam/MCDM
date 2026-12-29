@@ -507,7 +507,6 @@ def _prepare_dataset_contexts(
     entity_meta = {
         str(r.entity_id): {
             "industry": str(r.industry),
-            "country": str(r.country),
             "company_size": str(r.company_size),
         }
         for r in entity_sheet.itertuples(index=False)
@@ -769,7 +768,6 @@ def _compare_vikor_context(
                 year=year,
                 industry=meta.get("industry", default_industry) if entity_meta else default_industry,
                 context=ctx_label,
-                country=meta.get("country") if entity_meta else None,
                 company_size=meta.get("company_size") if entity_meta else None,
                 score_ahp=ra["score"],
                 rank_ahp=ra["rank"],
@@ -1157,7 +1155,6 @@ def _to_dataset_ranked_rows(
                 year=year,
                 industry=meta.get("industry", ctx_industry or "Unknown"),
                 context=ctx_label,
-                country=meta.get("country"),
                 company_size=meta.get("company_size"),
                 score=row["score"],
                 rank=row["rank"],

@@ -36,7 +36,7 @@ def test_generated_workbook_passes_every_validator_check(workbook):
     report, _ = validate_data.validate(workbook)
     failed = [row for row in report.rows if not row[1]]
     assert not failed, failed
-    assert len(report.rows) >= 30
+    assert len(report.rows) >= 24
 
 
 def test_same_seed_gives_identical_data_and_file(platform_sheets, workbook, tmp_path):
@@ -60,8 +60,8 @@ def test_different_seed_changes_values_but_not_structure(platform_sheets):
 
 
 def test_standard_workbook_has_100_suppliers_and_25_buyers(platform_sheets):
+    assert len(platform_sheets) == 16
     assert (len(platform_sheets["Suppliers"]), len(platform_sheets["Buyers"])) == (100, 25)
-    assert (len(platform_sheets["Events_Log"]), len(platform_sheets["Relationships"])) == (256, 345)
     assert list(platform_sheets["Config"]["parameter"]) == ["tfn_delta", "seed"]
 
 
@@ -77,17 +77,11 @@ def test_company_numbers_can_be_chosen(small_sheets, platform_sheets):
     config = small_sheets["Config"].set_index("parameter")["value"]
     assert (config["n_suppliers"], config["n_buyers"], config["seed"]) == (30, 8, 42)
 
-    for name, companies in (("Supplier_Ratings", suppliers), ("Supplier_Business_Vars", suppliers), ("Buyer_Ratings", buyers), ("Buyer_Business_Vars", buyers)):
+    for name, companies in (("Supplier_Ratings", suppliers), ("Buyer_Ratings", buyers)):
         assert set(small_sheets[name]["entity_id"]) == set(companies["entity_id"]), name
     everyone = set(suppliers["entity_id"]) | set(buyers["entity_id"])
     assert set(small_sheets["Qualification"]["entity_id"]) == everyone
-    assert set(small_sheets["Events_Log"]["entity_id"]) <= everyone
     assert set(small_sheets["Fuzzy_TOPSIS_Ratings"]["entity_id"]) <= everyone
-    relationships = small_sheets["Relationships"]
-    assert set(relationships["supplier_id"]) <= set(suppliers["entity_id"]) and set(relationships["buyer_id"]) == set(buyers["entity_id"])
-    # Fewer companies give fewer events and relationships
-    assert 0 < len(small_sheets["Events_Log"]) < len(platform_sheets["Events_Log"])
-    assert 0 < len(relationships) < len(platform_sheets["Relationships"])
 
     # The experts and their judgments do not depend on the number of companies
     for name in ("Experts", "AHP_Pairwise", "AHP_Weights", "AHP_Weights_Avg", "AHP_Consistency", "DEMATEL_Direct"):
@@ -98,7 +92,7 @@ def test_chosen_company_numbers_pass_every_validator_check(small_sheets, tmp_pat
     report, _ = validate_data.validate(write_workbook(small_sheets, tmp_path / "small.xlsx"))
     failed = [row for row in report.rows if not row[1]]
     assert not failed, failed
-    assert len(report.rows) >= 30
+    assert len(report.rows) >= 24
 
 
 def test_same_seed_and_company_numbers_give_identical_data(small_sheets):
@@ -143,7 +137,7 @@ def test_data_reaches_the_cr_limit_and_regenerates_matrices(platform_sheets, mon
         return result
 
     monkeypatch.setattr(data_generator, "eigen_metrics", counted)
-    pairwise, _, stored = data_generator._generate_ahp(42, data_generator._generate_experts(42))
+    pairwise, _, stored = data_generator._generate_ahp(42, data_generator._generate_experts())
     assert sum(cr > data_generator.MAX_CR for cr in attempts) > 0
     assert len(attempts) > len(stored) == 420
     assert stored["CR"].max() <= data_generator.MAX_CR

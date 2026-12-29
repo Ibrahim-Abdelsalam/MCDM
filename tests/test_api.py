@@ -430,14 +430,14 @@ def test_api_companies_seed_reproducibility():
 
 
 def test_api_generator_workbook_and_sheets_preview():
-    """Verify /api/generator/workbook and /api/generator/sheet/{name} return all 20 sheets."""
+    """Verify /api/generator/workbook and /api/generator/sheet/{name} return all 16 sheets."""
     res = client.get("/api/generator/workbook?seed=42&tfn_delta=1&initial_sheet=Criteria")
     assert res.status_code == 200
     data = res.json()
-    assert data["overview"]["total_sheets"] == 20
+    assert data["overview"]["total_sheets"] == 16
     assert data["overview"]["supplier_count"] == 100
     assert data["overview"]["buyer_count"] == 25
-    assert len(data["sheets"]) == 20
+    assert len(data["sheets"]) == 16
     assert data["initial_preview"]["sheet_name"] == "Criteria"
     assert len(data["initial_preview"]["rows"]) == 18
 
@@ -483,7 +483,7 @@ def test_api_generator_workbook_and_sheets_preview():
 def test_api_generator_load_takes_only_the_industrys_qualified_companies(entity):
     """A scenario's experts judge their own industry, so only its companies that passed every gate are loaded."""
     workbook = client.get("/api/generator/workbook", params={"seed": 42, "tfn_delta": 1}).json()
-    assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 20
+    assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 16
 
     qualification = client.get(
         "/api/generator/sheet/Qualification", params={"seed": 42, "year": 2023, "page_size": 1000}
@@ -522,11 +522,11 @@ def test_api_generator_load_takes_only_the_industrys_qualified_companies(entity)
 
 
 def test_api_generator_load_refuses_an_industry_with_too_few_qualified_companies():
-    # Seed 42 has a single Consumer Goods buyer that passed every gate in 2023
-    scenario = {"seed": 42, "tfn_delta": 1, "entity_type": "buyer", "year": 2023, "industry": "Consumer Goods"}
+    # With 8 buyers, Consumer Goods has at most 1 buyer
+    scenario = {"seed": 42, "tfn_delta": 1, "n_buyers": 8, "entity_type": "buyer", "year": 2023, "industry": "Consumer Goods"}
     res = client.post("/api/generator/load-into-pipeline", json=scenario)
     assert res.status_code == 422
-    assert res.json()["detail"].startswith("Only 1 Consumer Goods buyer(s) passed every qualification gate in 2023")
+    assert "Consumer Goods buyer(s) passed every qualification gate in 2023" in res.json()["detail"]
 
 
 def test_api_generator_takes_the_number_of_suppliers_and_buyers():
@@ -539,7 +539,6 @@ def test_api_generator_takes_the_number_of_suppliers_and_buyers():
     assert (sheets["Suppliers"]["row_count"], sheets["Buyers"]["row_count"], sheets["Config"]["row_count"]) == (30, 8, 4)
     assert "30 industrial supplier" in sheets["Suppliers"]["description"]
     assert "8 enterprise buyer" in sheets["Buyers"]["description"]
-    assert f"{overview['relationship_count']} buyer" in sheets["Relationships"]["description"]
 
     buyers = client.get("/api/generator/sheet/Buyers", params={**sizes, "page_size": 100}).json()
     assert [r["entity_id"] for r in buyers["rows"]] == [f"BUY-{i:05d}" for i in range(1, 9)]
@@ -785,6 +784,7 @@ def test_api_solve_dataset_all_years_maintains_temporal_isolation_and_industry_f
             "method": "TOPSIS",
             "entity_type": "buyer",
             "seed": 42,
+            "n_buyers": 8,
             "year": 2023,
             "industry": None,
             "scope": "per_industry",
