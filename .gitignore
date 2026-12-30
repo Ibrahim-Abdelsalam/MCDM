@@ -49,5 +49,9 @@ frontend/dist/
 gurobi.lic
 gurobi.log
 
+# Local agent brain / R history
+EJUST_Grad_Brain/
+.Rhistory
+
 
 
