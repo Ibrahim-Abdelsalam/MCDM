@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from typing import Any
-import hashlib
 
 import numpy as np
 import pandas as pd
@@ -16,7 +15,8 @@ from app.core.fuzzy_ahp import FuzzyAHPSolver, average_expert_weights
 from app.core.fuzzy_topsis import FuzzyTOPSISSolver
 from app.core.topsis import TOPSISSolver
 from app.core.vikor import VIKORSolver
-from backend.routers.generator import _get_cached_sheets, expert_matrix
+from app.core.workbook_inputs import aggregated_ratings, expert_matrix
+from backend.routers.generator import _get_cached_sheets, expert_ratings, scenario_ratings
 from backend.schemas import (
     CriterionDef,
     DatasetRankedRow,
@@ -42,155 +42,15 @@ from backend.schemas import (
 router = APIRouter(prefix="/api/solve", tags=["Solve"])
 
 
-# Multi-Expert Evaluation Panel Configuration (5 Industry Stakeholders)
-EXPERT_PANEL_CONFIG = [
-    {
-        "id": "EXP-00001",
-        "name": "Dr. Evelyn Reed",
-        "role": "Head of Strategic Procurement",
-        "short_role": "Procurement",
-        "domain": "Cost structure, commercial pricing, contractual terms & supplier reliability",
-        "cr": 0.038,
-        "biases": {
-            "Cost / Price Competitiveness": -0.6,
-            "Experience and Track Record": +0.3,
-            "Delivery Performance": -0.2,
-            "Quality Performance": 0.0,
-            "Technical Capability / Process Capability": -0.2,
-            "Financial Stability": 0.0,
-            "Compliance and Sustainability": 0.0,
-            "Flexibility": -0.1,
-            "Systems Integration": -0.3,
-        },
-    },
-    {
-        "id": "EXP-00002",
-        "name": "Marcus Vance",
-        "role": "VP of Quality Assurance & Audit",
-        "short_role": "Quality",
-        "domain": "Product quality, defect rates, ISO/QA standards & compliance",
-        "cr": 0.042,
-        "biases": {
-            "Quality Performance": -0.8,
-            "Compliance and Sustainability": -0.4,
-            "Technical Capability / Process Capability": +0.2,
-            "Cost / Price Competitiveness": +0.5,
-            "Delivery Performance": 0.0,
-            "Financial Stability": 0.0,
-            "Flexibility": -0.4,
-            "Experience and Track Record": +0.1,
-            "Systems Integration": +0.1,
-        },
-    },
-    {
-        "id": "EXP-00003",
-        "name": "Elena Rostova",
-        "role": "Director of Global Supply Chain",
-        "short_role": "Supply Chain",
-        "domain": "On-time delivery, lead time, distribution logistics & supply chain flexibility",
-        "cr": 0.031,
-        "biases": {
-            "Delivery Performance": -0.6,
-            "Flexibility": +0.5,
-            "Quality Performance": +0.2,
-            "Cost / Price Competitiveness": -0.2,
-            "Technical Capability / Process Capability": -0.1,
-            "Financial Stability": -0.1,
-            "Compliance and Sustainability": 0.0,
-            "Experience and Track Record": +0.2,
-            "Systems Integration": -0.2,
-        },
-    },
-    {
-        "id": "EXP-00004",
-        "name": "David Kim",
-        "role": "Chief Operating Officer (COO)",
-        "short_role": "Operations",
-        "domain": "Technical capability, manufacturing process capability & systems integration",
-        "cr": 0.047,
-        "biases": {
-            "Technical Capability / Process Capability": -0.5,
-            "Systems Integration": -0.6,
-            "Flexibility": +0.2,
-            "Quality Performance": +0.1,
-            "Delivery Performance": +0.2,
-            "Cost / Price Competitiveness": -0.1,
-            "Financial Stability": -0.1,
-            "Compliance and Sustainability": +0.1,
-            "Experience and Track Record": -0.2,
-        },
-    },
-    {
-        "id": "EXP-00005",
-        "name": "Sarah Jenkins",
-        "role": "Senior Financial Controller",
-        "short_role": "Finance",
-        "domain": "Financial stability, credit ratings, solvency ratios & payment performance",
-        "cr": 0.035,
-        "biases": {
-            "Financial Stability": -0.6,
-            "Cost / Price Competitiveness": -0.7,
-            "Compliance and Sustainability": +0.2,
-            "Quality Performance": -0.3,
-            "Delivery Performance": +0.1,
-            "Technical Capability / Process Capability": -0.2,
-            "Flexibility": -0.3,
-            "Experience and Track Record": 0.0,
-            "Systems Integration": -0.1,
-        },
-    },
-]
-
-
-LEVEL_CODES_5PT = ["VL", "L", "A", "H", "VH"]
-LEVEL_TFNS_5PT = [
-    (1.0, 1.0, 3.0),
-    (1.0, 3.0, 5.0),
-    (3.0, 5.0, 7.0),
-    (5.0, 7.0, 9.0),
-    (7.0, 9.0, 9.0),
-]
-
-
-def _get_expert_linguistic_level(raw_val: float, alt_id: str, criterion: str, expert_idx: int) -> int:
-    """Generate realistic, role-differentiated linguistic level (0..4) for expert_idx."""
-    if raw_val >= 8.5:
-        base = 4
-    elif raw_val >= 6.5:
-        base = 3
-    elif raw_val >= 4.5:
-        base = 2
-    elif raw_val >= 2.5:
-        base = 1
-    else:
-        base = 0
-
-    role_deltas = [
-        # E1: Procurement (strict on Cost, generous on Experience)
-        {"Cost / Price Competitiveness": -1, "Experience and Track Record": +1, "Delivery Performance": 0},
-        # E2: Quality (strict on Quality & Compliance, generous on Technical)
-        {"Quality Performance": -1, "Compliance and Sustainability": -1, "Technical Capability / Process Capability": +1},
-        # E3: Supply Chain (strict on Delivery, generous on Flexibility)
-        {"Delivery Performance": -1, "Flexibility": +1, "Quality Performance": 0},
-        # E4: Operations (strict on Tech & Systems, generous on Delivery)
-        {"Technical Capability / Process Capability": -1, "Systems Integration": -1, "Flexibility": 0},
-        # E5: Finance (strict on Financial Stability & Cost)
-        {"Financial Stability": -1, "Cost / Price Competitiveness": -1, "Compliance and Sustainability": 0},
-    ]
-
-    role_delta = role_deltas[expert_idx % len(role_deltas)].get(criterion, None)
-    if role_delta is not None:
-        delta = role_delta
-    else:
-        h = int(hashlib.md5(f"{alt_id}:{criterion}:{expert_idx}".encode()).hexdigest(), 16)
-        options = [-1, 0, 0, 1] if expert_idx in (2, 3) else [-1, -1, 0, 1]
-        delta = options[h % len(options)]
-
-    h_sub = int(hashlib.md5(f"{expert_idx}:{criterion}:{alt_id}".encode()).hexdigest(), 16)
-    if expert_idx == (h_sub % 5):
-        delta = max(-1, min(1, delta + (1 if h_sub % 2 == 0 else -1)))
-
-    return max(0, min(4, base + delta))
+def _expert_evaluations(ratings: pd.DataFrame) -> list[dict[str, Any]]:
+    """Each expert's own ratings, for the step-by-step view of Fuzzy TOPSIS."""
+    evaluations = []
+    for (expert_id, company_id, role), rows in ratings.groupby(["expert_id", "company_id", "role"], sort=True):
+        given: dict[str, dict[str, Any]] = {}
+        for r in rows.itertuples(index=False):
+            given.setdefault(r.entity_id, {})[r.criterion] = {"label": r.linguistic_rating, "tfn": [r.l, r.m, r.u]}
+        evaluations.append({"id": expert_id, "company_id": company_id, "role": role, "ratings": given})
+    return evaluations
 
 
 def _extract_crisp_weights(
@@ -221,8 +81,14 @@ def _solve_scores_df(
     weights: dict[str, float | list[float]],
     vikor_v: float,
     include_fuzzy_raw_scores: bool = False,
+    ratings: pd.DataFrame | None = None,
+    include_expert_evaluations: bool = False,
 ) -> tuple[list[dict], dict]:
-    """Run TOPSIS, FUZZY_TOPSIS, or VIKOR on one decision matrix DataFrame."""
+    """Run TOPSIS, FUZZY_TOPSIS, or VIKOR on one decision matrix DataFrame.
+
+    Fuzzy TOPSIS combines the experts' ratings when they are given (rows of Fuzzy_TOPSIS_Ratings). A matrix without expert
+    ratings, such as one typed in by hand, has each score turned into its linguistic term instead.
+    """
     scores_df = scores_df.reset_index(drop=True)
     id_to_idx = {str(scores_df.loc[i, "ID"]): int(i) for i in scores_df.index}
 
@@ -274,49 +140,13 @@ def _solve_scores_df(
 
     if method == "FUZZY_TOPSIS":
         solver = FuzzyTOPSISSolver()
-        m = len(scores_df)
-        n = len(criteria_names)
-        alt_ids = [str(x) for x in scores_df["ID"].tolist()]
-
-        is_scalar_matrix = True
-        for col in criteria_names:
-            if not pd.api.types.is_numeric_dtype(scores_df[col]):
-                is_scalar_matrix = False
-                break
-
-        if is_scalar_matrix:
-            dm_4d = np.zeros((len(EXPERT_PANEL_CONFIG), m, n, 3), dtype=float)
-            expert_evaluations: list[dict[str, Any]] = []
-            for k, exp_conf in enumerate(EXPERT_PANEL_CONFIG):
-                exp_ratings: dict[str, dict[str, Any]] = {}
-                for i, alt_id in enumerate(alt_ids):
-                    exp_ratings[alt_id] = {}
-                    for j, c_name in enumerate(criteria_names):
-                        raw_val = float(scores_df.iloc[i][c_name])
-                        level = _get_expert_linguistic_level(raw_val, alt_id, c_name, k)
-                        term = LEVEL_CODES_5PT[level]
-                        tfn = LEVEL_TFNS_5PT[level]
-                        dm_4d[k, i, j] = tfn
-                        exp_ratings[alt_id][c_name] = {
-                            "code": term,
-                            "label": term,
-                            "tfn": [round(float(x), 4) for x in tfn],
-                        }
-                expert_evaluations.append({
-                    "id": exp_conf["id"],
-                    "name": exp_conf["name"],
-                    "role": exp_conf["role"],
-                    "short_role": exp_conf["short_role"],
-                    "domain": exp_conf["domain"],
-                    "cr": exp_conf["cr"],
-                    "ratings": exp_ratings,
-                })
-
+        if ratings is not None:
+            ids = [str(x) for x in scores_df["ID"]]
             detailed_res = solver.analyze(
-                fuzzy_matrix=dm_4d,
+                aggregated_ratings(ratings, ids, criteria_names),
                 weights=weights,
                 criteria_types=criteria_types,
-                alternative_ids=alt_ids,
+                alternative_ids=ids,
                 criteria_names=criteria_names,
             )
         else:
@@ -326,7 +156,6 @@ def _solve_scores_df(
                 criteria_types=criteria_types,
                 fuzzify_scalars=True,
             )
-            expert_evaluations = None
 
         res_df = detailed_res.result_df
         rows = []
@@ -379,7 +208,7 @@ def _solve_scores_df(
                 alt_id: {c: round(float(detailed_res.distance_to_fnis_matrix[i, j]), 4) for j, c in enumerate(criteria_names)}
                 for i, alt_id in enumerate(alt_ids)
             },
-            "expert_evaluations": expert_evaluations,
+            "expert_evaluations": _expert_evaluations(ratings) if ratings is not None and include_expert_evaluations else None,
         }
         return rows, meta
 
@@ -435,7 +264,8 @@ def _derive_context_weight_pair(
     industry: str | None,
     tfn_delta: float,
 ) -> tuple[dict[str, float], dict[str, float]]:
-    """Each expert's crisp AHP and Fuzzy AHP weights from their own matrix, averaged over the panel."""
+    """Each expert's crisp AHP and Fuzzy AHP weights from their own matrix, averaged over the market: the experts of every
+    company on the other side of this industry (or of all industries)."""
     exp_mask = experts_df["entity_type"] == entity_type
     if industry is not None:
         exp_mask = exp_mask & (experts_df["industry"] == industry)
@@ -480,6 +310,7 @@ def _prepare_dataset_contexts(
     tfn_delta: float,
     n_suppliers: int,
     n_buyers: int,
+    market_industry: str,
     year: int | None,
     industry: str | None,
     scope: str,
@@ -491,6 +322,7 @@ def _prepare_dataset_contexts(
         tfn_delta=tfn_delta,
         n_suppliers=n_suppliers,
         n_buyers=n_buyers,
+        market_industry=market_industry,
     )
 
     crit_sheet = sheets["Criteria"]
@@ -538,6 +370,8 @@ def _prepare_dataset_contexts(
     ratings_df = sheets["Supplier_Ratings" if entity_type == "supplier" else "Buyer_Ratings"]
     experts_df = sheets["Experts"]
     pw_df = sheets["AHP_Pairwise"]
+
+    judged_industries = set(experts_df.loc[experts_df["entity_type"] == entity_type, "industry"])
 
     target_years = [year] if year is not None else sorted(available_years, reverse=True)
     effective_scope = "per_industry" if industry is not None else scope
@@ -588,6 +422,18 @@ def _prepare_dataset_contexts(
 
         for ctx_label, ctx_industry, ctx_frame in sub_contexts:
             m_count = len(ctx_frame)
+            if ctx_industry is not None and ctx_industry not in judged_industries:
+                other_side = "buyers" if entity_type == "supplier" else "suppliers"
+                skipped_contexts.append(
+                    SkippedContextInfo(
+                        year=yr,
+                        industry=ctx_industry,
+                        context=ctx_label,
+                        qualified_count=m_count,
+                        reason=f"Skipped: this industry has no {other_side}, so no experts judge its companies.",
+                    )
+                )
+                continue
             if m_count < 2:
                 skipped_contexts.append(
                     SkippedContextInfo(
@@ -612,6 +458,7 @@ def _prepare_dataset_contexts(
             )
 
     return {
+        "sheets": sheets,
         "crits_order": crits_order,
         "criteria_defs": criteria_defs,
         "criteria_types": criteria_types,
@@ -1038,6 +885,7 @@ def solve_workspace_fuzzy_topsis_compare(
 
     try:
         weights_ahp, weights_fahp, weight_origin = _resolve_workspace_vikor_weights(request, criteria_names)
+        ratings = scenario_ratings(request.scenario, scores_df, criteria_names)
         runs = [
             _solve_scores_df(
                 method="FUZZY_TOPSIS",
@@ -1047,6 +895,7 @@ def solve_workspace_fuzzy_topsis_compare(
                 weights=w,
                 vikor_v=0.5,
                 include_fuzzy_raw_scores=True,
+                ratings=ratings,
             )
             for w in (weights_ahp, weights_fahp)
         ]
@@ -1128,12 +977,16 @@ def solve_mcdm(request: SolveRequest) -> SolveResponse:
             weights=request.weights,
             vikor_v=request.vikor_v,
             include_fuzzy_raw_scores=True,
+            ratings=scenario_ratings(request.scenario, scores_df, criteria_names) if request.method == "FUZZY_TOPSIS" else None,
+            include_expert_evaluations=True,
         )
         return SolveResponse(
             method=request.method,
             rankings=[RankedAlternative(**r) for r in rows],
             intermediates=intermediates,
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -1182,6 +1035,7 @@ def solve_dataset_mcdm(request: DatasetSolveRequest) -> DatasetSolveResponse:
         tfn_delta=request.tfn_delta,
         n_suppliers=request.n_suppliers,
         n_buyers=request.n_buyers,
+        market_industry=request.market_industry,
         year=request.year,
         industry=request.industry,
         scope=request.scope,
@@ -1209,15 +1063,19 @@ def solve_dataset_mcdm(request: DatasetSolveRequest) -> DatasetSolveResponse:
         )
         weights_by_context[ctx_label] = {c: round(float(ctx_weights_crisp[c]), 6) for c in crits_order}
 
-        solved_rows, ctx_intermediates = _solve_scores_df(
-            method=request.method,
-            scores_df=ctx["scores_df"],
-            criteria_names=crits_order,
-            criteria_types=prep["criteria_types"],
-            weights=ctx_weights_crisp,
-            vikor_v=request.vikor_v,
-            include_fuzzy_raw_scores=True,
-        )
+        try:
+            solved_rows, ctx_intermediates = _solve_scores_df(
+                method=request.method,
+                scores_df=ctx["scores_df"],
+                criteria_names=crits_order,
+                criteria_types=prep["criteria_types"],
+                weights=ctx_weights_crisp,
+                vikor_v=request.vikor_v,
+                include_fuzzy_raw_scores=True,
+                ratings=expert_ratings(prep["sheets"], set(ctx["scores_df"]["ID"]), yr),
+            )
+        except ValueError as error:   # with all industries in one pool, some can have nobody on the other side to rate them
+            raise HTTPException(status_code=422, detail=f"{ctx_label}: {error} Choose the per_industry scope.") from error
         context_meta[ctx_label] = ctx_intermediates
         all_rankings.extend(
             _to_dataset_ranked_rows(
@@ -1262,6 +1120,7 @@ def solve_dataset_vikor_compare(request: DatasetVikorCompareRequest) -> DatasetV
         tfn_delta=request.tfn_delta,
         n_suppliers=request.n_suppliers,
         n_buyers=request.n_buyers,
+        market_industry=request.market_industry,
         year=request.year,
         industry=request.industry,
         scope=request.scope,

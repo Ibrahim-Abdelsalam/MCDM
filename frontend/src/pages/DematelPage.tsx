@@ -12,6 +12,7 @@ import { api } from "../lib/api";
 import { chartAxisColor, chartGridColor, chartLabelStyle, escapeHtml, wrapChartLabel } from "../lib/utils";
 import { DEMATELResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
+import { JudgeSelector } from "../components/JudgeSelector";
 import { MathSym } from "../components/MathSym";
 
 const DEMATEL_SCALE_VALUES = [0, 1, 2, 3, 4] as const;
@@ -305,6 +306,8 @@ export const DematelPage: React.FC = () => {
           </button>
         }
       />
+
+      <JudgeSelector />
 
       {errorMsg && (
         <div className="p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900">

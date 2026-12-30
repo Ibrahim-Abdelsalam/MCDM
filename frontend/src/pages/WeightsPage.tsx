@@ -22,9 +22,11 @@ import { api } from "../lib/api";
 import { chartAxisColor, chartGridColor, chartLabelStyle, escapeHtml, wrapChartLabel } from "../lib/utils";
 import { ConsistencyMetrics, WeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
+import { JudgeSelector } from "../components/JudgeSelector";
+import { PairwiseMatrixInput } from "../components/PairwiseMatrixInput";
 import { MathSym } from "../components/MathSym";
 import { ExpertAverageWeights } from "../components/ExpertAverageWeights";
-import { SAATY_VALUES, formatCrisp, snapToSaaty } from "../lib/saaty";
+import { formatCrisp } from "../lib/saaty";
 
 const sameMatrix = (a: number[][], b: number[][]) =>
   a.length === b.length && a.every((row, i) => row.length === b[i]?.length && row.every((v, j) => Math.abs(v - b[i][j]) < 1e-9));
@@ -130,6 +132,9 @@ export const WeightsPage: React.FC = () => {
       });
     }
   }, [role, criteria]);
+
+  // Whose average the panel's is
+  const averageName = panel?.companyId ? `${panel.companyId}'s Average` : "Market Average";
 
   const n = criteria.length;
   const isSupplier = role === "supplier";
@@ -408,6 +413,8 @@ export const WeightsPage: React.FC = () => {
         }
       />
 
+      <JudgeSelector />
+
       {/* Pipeline Order */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
         {[
@@ -476,7 +483,7 @@ export const WeightsPage: React.FC = () => {
                   >
                     {panel.experts.map((expert, index) => (
                       <option key={expert.expert_id} value={index}>
-                        {expert.expert_id} · {expert.role} · CR {expert.cr.toFixed(4)}
+                        {expert.expert_id} · {expert.company_id ? `${expert.company_id} · ` : ""}{expert.role} · CR {expert.cr.toFixed(4)}
                       </option>
                     ))}
                   </select>
@@ -486,55 +493,7 @@ export const WeightsPage: React.FC = () => {
           )}
 
           {/* Crisp Pairwise Matrix Input */}
-          <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
-            <table className="w-full text-center border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-100/80 border-b border-slate-200 dark:bg-slate-800/60 dark:border-slate-700">
-                  <th className="p-2.5 text-left font-bold text-slate-700 dark:text-slate-300 min-w-[120px]">
-                    Criteria
-                  </th>
-                  {criteria.map((c) => (
-                    <th key={c.name} className="p-2 font-semibold text-slate-700 dark:text-slate-300 min-w-[64px]">
-                      {c.name}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {criteria.map((ci, i) => (
-                  <tr key={ci.name} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="p-2.5 text-left font-semibold text-slate-800 dark:text-slate-200">
-                      {ci.name}
-                    </td>
-                    {criteria.map((cj, j) => {
-                      const val = pairwiseMatrix[i]?.[j] ?? 1.0;
-                      const isDiagonal = i === j;
-                      return (
-                        <td key={cj.name} className="p-1.5">
-                          {isDiagonal ? (
-                            <span className="font-mono text-slate-400 font-bold">1</span>
-                          ) : (
-                            <select
-                              value={SAATY_VALUES.findIndex((v) => Math.abs(v - snapToSaaty(val)) < 1e-9)}
-                              onChange={(e) => handleCellChange(i, j, SAATY_VALUES[Number(e.target.value)])}
-                              aria-label={`${ci.name} compared with ${cj.name}`}
-                              className="w-16 px-1 py-1 text-center font-mono text-xs bg-slate-50 border border-slate-200 rounded focus:ring-1 focus:ring-blue-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
-                            >
-                              {SAATY_VALUES.map((v, index) => (
-                                <option key={index} value={index}>
-                                  {formatCrisp(v)}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <PairwiseMatrixInput criteria={criteria.map((c) => c.name)} matrix={pairwiseMatrix} onChange={handleCellChange} />
 
           {/* Per-Expert Notice for Crisp Outputs */}
           <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-200 dark:bg-blue-950/40 dark:border-blue-800 text-xs text-blue-950 dark:text-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -863,7 +822,7 @@ export const WeightsPage: React.FC = () => {
           {panel && Object.keys(panelAverage).length > 0 && (
             <div className="space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Expert Panel Average · Final Weights Applied to the System
+                {averageName} · Final Weights Applied to the System
               </h4>
               <p className="text-[11px] text-slate-500">
                 Each expert&apos;s <strong>Fuzzy AHP</strong> weight (columns are expert IDs, EXP-…) and their average,
@@ -888,7 +847,7 @@ export const WeightsPage: React.FC = () => {
                       {panel.experts.map((expert, index) => (
                         <th
                           key={expert.expert_id}
-                          title={`${expert.expert_id} · ${expert.role}`}
+                          title={`${expert.expert_id} · ${expert.company_id ? `${expert.company_id} · ` : ""}${expert.role}`}
                           className={`p-2 text-right font-bold font-mono whitespace-nowrap ${index === selectedExpert ? "text-blue-700 dark:text-blue-300" : ""}`}
                         >
                           {expert.expert_id.replace("EXP-", "")}
@@ -939,7 +898,7 @@ export const WeightsPage: React.FC = () => {
                   Side-by-Side Comparison
                 </span>
                 <span className="text-xs font-semibold text-slate-500">
-                  {isPanelView ? "Consolidated 5-Expert Panel" : `Selected Expert: ${panel?.experts[selectedExpert]?.expert_id ?? "EXP-00001"}`}
+                  {isPanelView ? `${averageName} of ${panel?.experts.length} Experts` : `Selected Expert: ${panel?.experts[selectedExpert]?.expert_id ?? "EXP-00001"}`}
                 </span>
               </div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1 flex items-center gap-2">
@@ -948,7 +907,7 @@ export const WeightsPage: React.FC = () => {
               </h3>
               <p className="text-xs text-slate-500">
                 {isPanelView
-                  ? `Comparing 5-expert consolidated panel averages (Scenario ${panel?.scenarioId} · ${panel?.industry}).`
+                  ? `Comparing the averages of ${panel?.companyId ? `${panel.companyId}'s own 5 experts` : `${panel?.experts.length} experts, 5 per company`} (Scenario ${panel?.scenarioId} · ${panel?.industry}).`
                   : `Comparing individual evaluation for ${panel?.experts[selectedExpert]?.expert_id ?? "Expert"} (${panel?.experts[selectedExpert]?.role ?? "Procurement"}).`}
               </p>
             </div>

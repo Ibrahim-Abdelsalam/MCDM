@@ -21,7 +21,9 @@ from pydantic import BaseModel, Field
 from app.core.company_manager import CompanyManager
 from app.core.data_generator import (
     AHP_ORDER,
+    ALL_INDUSTRIES,
     DEFAULT_BUYERS,
+    DEFAULT_INDUSTRY,
     DEFAULT_SUPPLIERS,
     DEFAULT_TFN_DELTA,
     EXPERT_INDUSTRIES,
@@ -35,11 +37,13 @@ from app.core.data_generator import (
     write_workbook,
 )
 from app.core.fuzzy_ahp import average_expert_weights
+from app.core.workbook_inputs import expert_matrix, with_judgments
+from backend.schemas import JUDGMENT_EDITS_FIELD, GeneratedScenario, JudgmentEdit
 
 router = APIRouter(prefix="/api/generator", tags=["Generator"])
 
-# In-memory cache of generated workbooks keyed by (seed, tfn_delta, n_suppliers, n_buyers)
-_WORKBOOK_CACHE: dict[tuple[int, float, int, int], dict[str, pd.DataFrame]] = {}
+# In-memory cache of generated workbooks keyed by (seed, tfn_delta, n_suppliers, n_buyers, market_industry)
+_WORKBOOK_CACHE: dict[tuple[int, float, int, int, str], dict[str, pd.DataFrame]] = {}
 _MAX_CACHE_SIZE = 6
 
 SHEET_METADATA: dict[str, dict[str, str]] = {
@@ -73,7 +77,7 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Experts": {
         "category": "Expert Panel & AHP",
-        "description": "Panel of 70 domain experts across industries, organization types, functional roles, and entity types.",
+        "description": "Panel of {experts} experts, 5 per company. A buyer's experts judge the suppliers and a supplier's experts judge the buyers.",
     },
     "AHP_Pairwise": {
         "category": "Expert Panel & AHP",
@@ -89,7 +93,7 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "AHP_Weights_Avg": {
         "category": "Expert Panel & AHP",
-        "description": "Averaged expert AHP weights per scenario, entity type, and criterion with expert coverage count.",
+        "description": "Each company's own criterion weights per year: the average of its 5 experts' AHP weights.",
     },
     "AHP_Consistency": {
         "category": "Expert Panel & AHP",
@@ -97,7 +101,7 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Config": {
         "category": "Configuration",
-        "description": "Reproducibility configuration parameters (tfn_delta and seed, plus the company numbers when they are not the standard 100 and 25) embedded in the workbook.",
+        "description": "Reproducibility settings embedded in the workbook: tfn_delta, seed, company numbers and industry.",
     },
     "DEMATEL_Direct": {
         "category": "DEMATEL & Fuzzy TOPSIS",
@@ -109,11 +113,16 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Fuzzy_TOPSIS_Ratings": {
         "category": "DEMATEL & Fuzzy TOPSIS",
-        "description": "Expert linguistic and Triangular Fuzzy Number (l, m, u) ratings for qualified entities across criteria and years.",
+        "description": "Linguistic and Triangular Fuzzy Number (l, m, u) ratings that each company's own experts give every qualified company on the other side.",
+    },
+    "Terminated_Pairs": {
+        "category": "Ratings & Qualification",
+        "description": "Buyer-supplier pairs whose relationship ended, with the year it ended. They are not matched again from that year on.",
     },
 }
 
 FILTERABLE_CANDIDATES = (
+    "company_id",
     "entity_type",
     "year",
     "industry",
@@ -132,41 +141,78 @@ FILTERABLE_CANDIDATES = (
 )
 
 
-def expert_matrix(pairwise_rows: pd.DataFrame, criteria: list[str]) -> np.ndarray:
-    """One expert's full reciprocal matrix from their AHP_Pairwise rows (the upper triangle)."""
-    index = {c: i for i, c in enumerate(criteria)}
-    matrix = np.ones((len(criteria), len(criteria)), dtype=float)
-    for r in pairwise_rows.itertuples(index=False):
-        i, j = index[r.criterion_i], index[r.criterion_j]
-        matrix[i, j] = float(r.comparison_value)
-        matrix[j, i] = 1.0 / float(r.comparison_value)
-    return matrix
-
-
 def _get_cached_sheets(
     seed: int = 42,
     tfn_delta: float = DEFAULT_TFN_DELTA,
     n_suppliers: int = DEFAULT_SUPPLIERS,
     n_buyers: int = DEFAULT_BUYERS,
+    market_industry: str = DEFAULT_INDUSTRY,
 ) -> dict[str, pd.DataFrame]:
-    """Return cached generated sheets for (seed, tfn_delta, n_suppliers, n_buyers), generating if needed."""
+    """Return cached generated sheets for these settings, generating if needed. Settings the generator refuses give a 422."""
     norm_delta = int(tfn_delta) if float(tfn_delta).is_integer() else float(tfn_delta)
-    key = (int(seed), float(norm_delta), int(n_suppliers), int(n_buyers))
+    key = (int(seed), float(norm_delta), int(n_suppliers), int(n_buyers), market_industry)
     if key not in _WORKBOOK_CACHE:
+        try:
+            sheets = generate_sheets(
+                seed=int(seed), tfn_delta=norm_delta, n_suppliers=int(n_suppliers), n_buyers=int(n_buyers), industry=market_industry
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
         if len(_WORKBOOK_CACHE) >= _MAX_CACHE_SIZE:
             oldest_key = next(iter(_WORKBOOK_CACHE))
             del _WORKBOOK_CACHE[oldest_key]
-        _WORKBOOK_CACHE[key] = generate_sheets(
-            seed=int(seed), tfn_delta=norm_delta, n_suppliers=int(n_suppliers), n_buyers=int(n_buyers)
-        )
+        _WORKBOOK_CACHE[key] = sheets
     return _WORKBOOK_CACHE[key]
 
 
 def _sheet_meta(sheet_name: str, sheets: dict[str, pd.DataFrame]) -> dict[str, str]:
     """Category and description of a sheet, with the company and relationship numbers of this workbook."""
     meta = SHEET_METADATA.get(sheet_name, {"category": "Data", "description": sheet_name})
-    numbers = {"suppliers": len(sheets["Suppliers"]), "buyers": len(sheets["Buyers"])}
+    numbers = {"suppliers": len(sheets["Suppliers"]), "buyers": len(sheets["Buyers"]), "experts": len(sheets["Experts"])}
     return {"category": meta["category"], "description": meta["description"].format(**numbers)}
+
+
+def scenario_industries(sheets: dict[str, pd.DataFrame]) -> list[str]:
+    """Industries with both suppliers and buyers: only there does each side have experts who judge the other."""
+    present = set(sheets["Suppliers"]["industry"]) & set(sheets["Buyers"]["industry"])
+    return [name for name in EXPERT_INDUSTRIES if name in present]
+
+
+def scenario_ratings(scenario: GeneratedScenario | None, scores_df: pd.DataFrame, criteria: list[str]) -> pd.DataFrame | None:
+    """The workbook's expert ratings of the companies in scores_df, or None when the matrix is not from a workbook.
+
+    The matrix must still hold the workbook's scores: ratings of other scores would not belong to it.
+    """
+    if scenario is None:
+        return None
+    sheets = _get_cached_sheets(**scenario.workbook())
+    given = scores_df.set_index("ID")[criteria]
+    ratings = sheets["Supplier_Ratings" if scenario.entity_type == "supplier" else "Buyer_Ratings"]
+    raw = ratings[(ratings["year"] == scenario.year) & ratings["entity_id"].isin(given.index)]
+    raw = raw.pivot(index="entity_id", columns="criterion", values="raw_value").reindex(index=given.index, columns=criteria)
+    if not np.allclose(raw.to_numpy(dtype=float), given.to_numpy(dtype=float), atol=1e-9):
+        raise HTTPException(status_code=422, detail="The decision matrix differs from the generated scenario it names, so its expert ratings do not apply.")
+    rows = expert_ratings(sheets, set(given.index), scenario.year)
+    if scenario.judge_company_id is not None:
+        rows = rows[rows["company_id"] == scenario.judge_company_id]
+        if rows.empty:
+            raise HTTPException(status_code=422, detail=f"{scenario.judge_company_id} did not rate these companies in {scenario.year}.")
+    return rows
+
+
+def edited_sheets(sheets: dict[str, pd.DataFrame], edits: list[JudgmentEdit]) -> dict[str, pd.DataFrame]:
+    """The sheets with the edited judgments; an edit that does not fit gives a 422."""
+    try:
+        return with_judgments(sheets, {(e.expert_id, e.year): np.array(e.matrix, dtype=float) for e in edits})
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
+def expert_ratings(sheets: dict[str, pd.DataFrame], ids: set[str], year: int) -> pd.DataFrame:
+    """Rows of Fuzzy_TOPSIS_Ratings for these companies and year, with each expert's company and role."""
+    rows = sheets["Fuzzy_TOPSIS_Ratings"]
+    rows = rows[(rows["year"] == year) & rows["entity_id"].isin(ids)]
+    return rows.merge(sheets["Experts"][["expert_id", "company_id", "role"]], on="expert_id")
 
 
 def _clean_val(val: Any) -> Any:
@@ -249,6 +295,7 @@ class GenerateWorkbookRequest(BaseModel):
     tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=8.0, description="TFN spread parameter written to Config")
     n_suppliers: int = Field(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers to generate")
     n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers to generate")
+    market_industry: str = Field(DEFAULT_INDUSTRY, description="Industry of every company, or 'All industries'")
     initial_sheet: str = Field("Criteria", description="Initial sheet to include rows for")
     page_size: int = Field(100, ge=10, le=5000, description="Initial page size")
 
@@ -258,14 +305,19 @@ class LoadIntoPipelineRequest(BaseModel):
     tfn_delta: float = Field(DEFAULT_TFN_DELTA, ge=0.0, le=8.0, description="TFN spread parameter")
     n_suppliers: int = Field(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers in the workbook")
     n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers in the workbook")
+    market_industry: str = Field(DEFAULT_INDUSTRY, description="Industry of every company in the workbook, or 'All industries'")
     entity_type: Literal["supplier", "buyer"] = Field("supplier", description="Target entity pool")
     year: int = Field(2023, ge=2018, le=2023, description="Evaluation year (2018-2023)")
     industry: str | None = Field(
-        None, description="Industry whose expert panel gives the judgments (the scenario); the first industry when omitted"
+        None, description="Industry to rank, judged by the experts of its companies on the other side; the first industry when omitted"
     )
     count: int | None = Field(None, ge=2, le=MAX_SUPPLIERS, description="Load only the first entities by ID; all of them when omitted")
     qualified_only: bool = Field(True, description="Filter out entities that failed a mandatory qualification gate in the selected year")
     persist_companies: bool = Field(False, description="Persist loaded entities to the disk repository")
+    judge_company_id: str | None = Field(
+        None, description="Use only this company's own five experts; the experts of every company on the other side when omitted"
+    )
+    judgment_edits: list[JudgmentEdit] = JUDGMENT_EDITS_FIELD
 
 
 @router.get("/workbook")
@@ -276,9 +328,10 @@ def get_generated_workbook_overview(
     page_size: int = Query(100, ge=10, le=5000, description="Rows per page"),
     n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
     n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
+    market_industry: str = Query(DEFAULT_INDUSTRY, description="Industry of every company, or 'All industries'"),
 ) -> dict[str, Any]:
     """Generate (or fetch from cache) the full workbook and return metadata + initial sheet preview."""
-    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers)
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers, market_industry=market_industry)
 
     sheet_summaries: list[dict[str, Any]] = []
     total_rows = 0
@@ -318,7 +371,10 @@ def get_generated_workbook_overview(
             "max_buyers": MAX_BUYERS,
             "default_suppliers": DEFAULT_SUPPLIERS,
             "default_buyers": DEFAULT_BUYERS,
+            "default_industry": DEFAULT_INDUSTRY,
         },
+        "market_industry": market_industry,
+        "market_industries": [*EXPERT_INDUSTRIES, ALL_INDUSTRIES],
         "expert_count": len(sheets["Experts"]),
         "event_count": len(sheets["Events_Log"]),
         "mean_expert_cr": round(float(consistency["CR"].mean()), 4),
@@ -327,7 +383,7 @@ def get_generated_workbook_overview(
         "total_active_suppliers_2023": len(sup_qual_2023),
         "qualified_buyers_2023": int(buy_qual_2023["is_qualified"].sum()),
         "total_active_buyers_2023": len(buy_qual_2023),
-        "expert_industries": list(EXPERT_INDUSTRIES),
+        "expert_industries": scenario_industries(sheets),
     }
 
     target_sheet = initial_sheet if initial_sheet in sheets else SHEET_ORDER[0]
@@ -337,6 +393,7 @@ def get_generated_workbook_overview(
         tfn_delta=tfn_delta,
         n_suppliers=n_suppliers,
         n_buyers=n_buyers,
+        market_industry=market_industry,
         page=1,
         page_size=page_size,
         search="",
@@ -366,6 +423,7 @@ def generate_workbook_endpoint(payload: GenerateWorkbookRequest) -> dict[str, An
         page_size=payload.page_size,
         n_suppliers=payload.n_suppliers,
         n_buyers=payload.n_buyers,
+        market_industry=payload.market_industry,
     )
 
 
@@ -376,6 +434,7 @@ def get_sheet_preview(
     tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0),
     n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
     n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
+    market_industry: str = Query(DEFAULT_INDUSTRY, description="Industry of every company, or 'All industries'"),
     page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=10, le=5000),
     search: str = Query("", description="Case-insensitive substring search across all columns"),
@@ -388,7 +447,7 @@ def get_sheet_preview(
     criterion: str | None = Query(None, description="Optional filter on criterion or criterion_i column"),
 ) -> dict[str, Any]:
     """Return paginated, filtered, and sorted rows + column statistics for any sheet."""
-    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers)
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers, market_industry=market_industry)
     if sheet_name not in sheets:
         raise HTTPException(
             status_code=404,
@@ -464,10 +523,11 @@ def export_generated_workbook_xlsx(
     tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0),
     n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
     n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
+    market_industry: str = Query(DEFAULT_INDUSTRY, description="Industry of every company, or 'All industries'"),
 ) -> Response:
     """Download the complete generated workbook as a byte-identical .xlsx file."""
-    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers)
-    filename = workbook_filename(seed, n_suppliers, n_buyers)
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers, market_industry=market_industry)
+    filename = workbook_filename(seed, n_suppliers, n_buyers, market_industry)
     with tempfile.TemporaryDirectory() as tmp_dir:
         out_path = Path(tmp_dir) / filename
         write_workbook(sheets, out_path)
@@ -487,15 +547,16 @@ def export_sheet_csv(
     tfn_delta: float = Query(DEFAULT_TFN_DELTA, ge=0.0, le=8.0),
     n_suppliers: int = Query(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS, description="Number of suppliers"),
     n_buyers: int = Query(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS, description="Number of buyers"),
+    market_industry: str = Query(DEFAULT_INDUSTRY, description="Industry of every company, or 'All industries'"),
 ) -> Response:
     """Download a single sheet from the generated workbook as a CSV file."""
-    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers)
+    sheets = _get_cached_sheets(seed=seed, tfn_delta=tfn_delta, n_suppliers=n_suppliers, n_buyers=n_buyers, market_industry=market_industry)
     if sheet_name not in sheets:
         raise HTTPException(status_code=404, detail=f"Sheet '{sheet_name}' not found.")
 
     buf = io.StringIO()
     sheets[sheet_name].to_csv(buf, index=False)
-    filename = f"{sheet_name}_{workbook_filename(seed, n_suppliers, n_buyers)[len('syn_data_'):-len('.xlsx')]}.csv"
+    filename = f"{sheet_name}_{workbook_filename(seed, n_suppliers, n_buyers, market_industry)[len('syn_data_'):-len('.xlsx')]}.csv"
     return Response(
         content=buf.getvalue().encode("utf-8"),
         media_type="text/csv; charset=utf-8",
@@ -510,14 +571,19 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
     Combines:
     - Canonical criteria and benefit/cost directions from Criteria sheet
     - Decision matrix (raw_value) from Supplier_Ratings / Buyer_Ratings and Qualification sheet
-    - Group AHP crisp pairwise matrix (geometric mean of experts in AHP_Pairwise)
-    - Group Fuzzy AHP TFN pairwise matrix (geometric mean of experts' TFNs)
-    - Principal eigenvector AHP weights & Fuzzy AHP weights
-    - Group DEMATEL direct-influence matrix (panel average from DEMATEL_Direct rounded to integer 0-4 scale)
+    - Judgments and weights of every expert who judges this side: the experts of all companies across the market
+    - The market average of their AHP and Fuzzy AHP weights, in which every company counts the same; or, with
+      judge_company_id, that company's own experts and weights only
+    - DEMATEL direct-influence matrix (average of the same experts, rounded to the integer 0-4 scale)
     """
     sheets = _get_cached_sheets(
-        seed=payload.seed, tfn_delta=payload.tfn_delta, n_suppliers=payload.n_suppliers, n_buyers=payload.n_buyers
+        seed=payload.seed,
+        tfn_delta=payload.tfn_delta,
+        n_suppliers=payload.n_suppliers,
+        n_buyers=payload.n_buyers,
+        market_industry=payload.market_industry,
     )
+    sheets = edited_sheets(sheets, payload.judgment_edits)
     entity = payload.entity_type
     year = payload.year
     crits_order = AHP_ORDER[entity]
@@ -532,11 +598,13 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         criteria_defs.append({"name": c_name, "type": c_type})
 
     # 2. Qualification & Ratings -> Alternatives Decision Matrix, for the scenario's industry only:
-    # its experts judge their own industry, as in the workbook's Fuzzy_TOPSIS_Ratings
-    industry = payload.industry or EXPERT_INDUSTRIES[0]
-    if industry not in EXPERT_INDUSTRIES:
+    # companies deal with their own industry, as in the workbook's Fuzzy_TOPSIS_Ratings
+    industries = scenario_industries(sheets)
+    industry = payload.industry or (industries[0] if industries else "")
+    if industry not in industries:
         raise HTTPException(
-            status_code=422, detail=f"Unknown industry '{industry}'. Available industries: {', '.join(EXPERT_INDUSTRIES)}."
+            status_code=422,
+            detail=f"Unknown industry '{industry}'. Industries with both suppliers and buyers in this workbook: {', '.join(industries) or 'none'}.",
         )
     companies = sheets["Suppliers" if entity == "supplier" else "Buyers"]
     industry_ids = set(companies.loc[companies["industry"] == industry, "entity_id"])
@@ -577,12 +645,20 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
             except Exception:
                 pass
 
-    # 3. One scenario's expert panel: every expert keeps their own crisp judgments, as in AHP_Pairwise.
-    # The weights are the average of the experts' weights, as in AHP_Weights_Avg.
+    # 3. The experts of every company across the market that operates in this year, each with their own crisp judgments as in
+    # AHP_Pairwise. The weights are the market average; each company has 5 experts, so this is also the average of AHP_Weights_Avg.
     experts_df = sheets["Experts"]
     panel_df = experts_df[(experts_df["entity_type"] == entity) & (experts_df["industry"] == industry)].sort_values("expert_id")
-    expert_ids = list(panel_df["expert_id"])
     pw_df = sheets["AHP_Pairwise"]
+    panel_df = panel_df[panel_df["expert_id"].isin(pw_df.loc[pw_df["year"] == year, "expert_id"])]
+    judges = sorted(panel_df["company_id"].unique())
+    if payload.judge_company_id is not None:
+        if payload.judge_company_id not in judges:
+            raise HTTPException(
+                status_code=422, detail=f"{payload.judge_company_id} does not judge {industry} {entity}s in {year}. Companies that do: {', '.join(judges)}."
+            )
+        panel_df = panel_df[panel_df["company_id"] == payload.judge_company_id]
+    expert_ids = list(panel_df["expert_id"])
     pw_year = pw_df[(pw_df["year"] == year) & (pw_df["expert_id"].isin(expert_ids))]
     sheet_weights = sheets["AHP_Weights"]
     sheet_weights = sheet_weights[(sheet_weights["year"] == year) & sheet_weights["expert_id"].isin(expert_ids)]
@@ -597,6 +673,7 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         stored = sheet_weights[sheet_weights["expert_id"] == expert.expert_id].set_index("criterion")["ahp_weight"]
         expert_panel.append({
             "expert_id": expert.expert_id,
+            "company_id": expert.company_id,
             "role": expert.role,
             "pairwise_matrix": [[round(float(mat[i, j]), 6) for j in range(n_crits)] for i in range(n_crits)],
             "ahp_weights": {c: float(stored[c]) for c in crits_order},
@@ -604,7 +681,7 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
             "cr": round(float(ahp_res.cr), 4),
         })
 
-    # The workbook's 4-decimal AHP weights average exactly to its AHP_Weights_Avg row
+    # The workbook's 4-decimal AHP weights average exactly to its AHP_Weights_Avg rows
     crisp_average = {c: round(float(np.mean([e["ahp_weights"][c] for e in expert_panel])), 6) for c in crits_order}
     fuzzy_average = {c: round(panel_weights.fuzzy_average[c], 6) for c in crits_order}
 
@@ -629,10 +706,13 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         "tfn_delta": payload.tfn_delta,
         "n_suppliers": payload.n_suppliers,
         "n_buyers": payload.n_buyers,
+        "market_industry": payload.market_industry,
         "entity_type": entity,
         "year": year,
         "industry": industry,
         "scenario_id": scenario_id,
+        "scenario": GeneratedScenario(**payload.model_dump(include=set(GeneratedScenario.model_fields))).model_dump(),
+        "judges": judges,
         "criteria": criteria_defs,
         "alternatives": alternatives,
         "weights": fuzzy_average,

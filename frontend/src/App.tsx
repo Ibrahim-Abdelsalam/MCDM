@@ -10,6 +10,7 @@ import { WeightsPage } from "./pages/WeightsPage";
 import { RankingPage } from "./pages/RankingPage";
 import { DematelPage } from "./pages/DematelPage";
 import { ComparePage } from "./pages/ComparePage";
+import { MatchingPage } from "./pages/MatchingPage";
 
 const queryClient = new QueryClient();
 
@@ -35,6 +36,7 @@ export const AppContent: React.FC = () => {
           {activeTab === "dematel" && <DematelPage />}
           {activeTab === "ranking" && <RankingPage />}
           {activeTab === "compare" && <ComparePage />}
+          {activeTab === "matching" && <MatchingPage onNavigateTab={setActiveTab} />}
         </main>
       </div>
     </div>

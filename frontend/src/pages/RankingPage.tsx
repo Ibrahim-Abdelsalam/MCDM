@@ -21,6 +21,7 @@ import {
   WorkspaceVikorCompareResponse,
 } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
+import { JudgeSelector } from "../components/JudgeSelector";
 import { MathSym } from "../components/MathSym";
 import { MatrixStatusBar } from "../components/MatrixManager";
 import { FuzzyTopsisStepsCard } from "../components/FuzzyTopsisStepsCard";
@@ -73,7 +74,7 @@ export const RankingPage: React.FC = () => {
     pairwiseMatrix,
     tfnDelta,
     alternatives,
-    expertPanel,
+    scenario,
   } = useMCDM();
 
   const isSupplier = role === "supplier";
@@ -207,6 +208,7 @@ export const RankingPage: React.FC = () => {
           criteria,
           weights: resolvedFuzzyWeights,
           alternatives,
+          ...(scenario && { scenario }),
         });
         if (run !== latestRun.current) return;
 
@@ -264,6 +266,7 @@ export const RankingPage: React.FC = () => {
     tfnDelta,
     selectedMethod,
     vikorV,
+    scenario,
   ]);
 
   const toNormalizedRow = (r: RankedAlternative): NormalizedDisplayRow => ({
@@ -555,6 +558,7 @@ export const RankingPage: React.FC = () => {
 
       {/* Workspace Matrix Status Bar */}
       <MatrixStatusBar />
+      <JudgeSelector />
 
       {errorMsg && (
         <div className="p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900">
@@ -769,8 +773,6 @@ export const RankingPage: React.FC = () => {
                 <FuzzyTopsisStepsCard
                   intermediates={fuzzyIntermediates}
                   criteriaNames={criteria.map((c) => c.name)}
-                  expertPanel={expertPanel}
-                  alternatives={alternatives}
                 />
               )}
 

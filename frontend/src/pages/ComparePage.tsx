@@ -20,6 +20,7 @@ import { chartAxisColor, chartGridColor, escapeHtml } from "../lib/utils";
 import { MatrixStatusBar } from "../components/MatrixManager";
 import { CompareResponse, CompareWeightsResponse } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
+import { JudgeSelector } from "../components/JudgeSelector";
 import { MathSym } from "../components/MathSym";
 
 type MethodOption = "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
@@ -67,7 +68,7 @@ const TRAJECTORY_COLORS = {
 };
 
 export const ComparePage: React.FC = () => {
-  const { role, criteria, weights, crispWeights, fuzzyAhpWeights, alternatives } = useMCDM();
+  const { role, criteria, weights, crispWeights, fuzzyAhpWeights, alternatives, scenario } = useMCDM();
   const { theme } = useTheme();
   const axisColor = chartAxisColor(theme);
   const trajectoryColorSlots = useRef(new Map<string, number>());
@@ -100,7 +101,7 @@ export const ComparePage: React.FC = () => {
     latestRun.current += 1;
     setCompareResult(null);
     setWeightComparison(null);
-  }, [role, criteria, alternatives, crispWeights, fuzzyAhpWeights, weights]);
+  }, [role, criteria, alternatives, crispWeights, fuzzyAhpWeights, weights, scenario]);
 
   const isSupplier = role === "supplier";
 
@@ -145,6 +146,7 @@ export const ComparePage: React.FC = () => {
           weights,
           alternatives,
           vikor_v: 0.5,
+          ...(scenario && { scenario }),
         }),
         Object.keys(resolvedAhpWeights).length > 0 &&
         Object.keys(resolvedFuzzyWeights).length > 0
@@ -332,6 +334,7 @@ export const ComparePage: React.FC = () => {
       />
 
       <MatrixStatusBar />
+      <JudgeSelector />
 
       {errorMsg && (
         <div className="p-4 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-900">

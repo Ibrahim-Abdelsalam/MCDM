@@ -4,6 +4,7 @@ import {
   Scale,
   Award,
   GitBranch,
+  Handshake,
   BarChart3,
   Database,
   Sparkles,
@@ -14,7 +15,7 @@ import {
 import { useMCDM } from "../context/MCDMContext";
 import { cn } from "../lib/utils";
 
-export type NavTab = "criteria" | "generator" | "weights" | "dematel" | "ranking" | "compare";
+export type NavTab = "criteria" | "generator" | "weights" | "dematel" | "ranking" | "compare" | "matching";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -38,6 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: "dematel", label: "DEMATEL Causal", icon: <GitBranch className="w-5 h-5" /> },
     { id: "ranking", label: "MCDM Ranking", icon: <Award className="w-5 h-5" /> },
     { id: "compare", label: "Method Compare", icon: <BarChart3 className="w-5 h-5" /> },
+    { id: "matching", label: "Matching", icon: <Handshake className="w-5 h-5" /> },
   ];
 
   const isSupplier = role === "supplier";
@@ -151,11 +153,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 await loadGeneratedWorkbookScenario({
                   seed: 42,
                   tfn_delta: 1,
-                  n_suppliers: 100,
-                  n_buyers: 25,
                   entity_type: "supplier",
                   year: 2023,
-                  industry: "FMCG",
                   count: 5,
                   qualified_only: true,
                   persist_companies: false,
@@ -178,11 +177,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 await loadGeneratedWorkbookScenario({
                   seed: 42,
                   tfn_delta: 1,
-                  n_suppliers: 100,
-                  n_buyers: 25,
                   entity_type: "buyer",
                   year: 2023,
-                  industry: "FMCG",
                   count: 5,
                   qualified_only: true,
                   persist_companies: false,

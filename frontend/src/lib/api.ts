@@ -5,6 +5,7 @@ import {
   CompareResponse,
   CompareWeightsRequest,
   CompareWeightsResponse,
+  CompanyJudgmentsResponse,
   CriteriaResponse,
   CriterionDef,
   DatasetSolveRequest,
@@ -18,12 +19,18 @@ import {
   GenerateCompaniesRequest,
   LoadIntoPipelineRequest,
   LoadIntoPipelineResponse,
+  MatchingIndustry,
+  MatchingMarketRequest,
+  MatchingScoresResponse,
+  MatchingSolveRequest,
+  MatchingSolveResponse,
   SheetPreviewResponse,
   SolveRequest,
   SolveResponse,
   WeightsRequest,
   WeightsResponse,
   WorkbookOverviewResponse,
+  WorkbookSettings,
   WorkspaceVikorCompareRequest,
   WorkspaceTopsisCompareResponse,
   WorkspaceVikorCompareResponse,
@@ -227,8 +234,9 @@ export const api = {
     tfnDelta: number = 1,
     initialSheet: string = "Criteria",
     pageSize: number = 100,
-    nSuppliers: number = 100,
-    nBuyers: number = 25
+    nSuppliers: number = 15,
+    nBuyers: number = 5,
+    marketIndustry: string = "Automotive"
   ): Promise<WorkbookOverviewResponse> => {
     const params = new URLSearchParams({
       seed: String(seed),
@@ -237,6 +245,7 @@ export const api = {
       page_size: String(pageSize),
       n_suppliers: String(nSuppliers),
       n_buyers: String(nBuyers),
+      market_industry: marketIndustry,
     });
     const res = await fetch(`${API_BASE}/generator/workbook?${params.toString()}`);
     return handleResponse<WorkbookOverviewResponse>(res);
@@ -249,6 +258,7 @@ export const api = {
       tfn_delta: number;
       n_suppliers?: number;
       n_buyers?: number;
+      market_industry?: string;
       page?: number;
       page_size?: number;
       search?: string;
@@ -264,8 +274,9 @@ export const api = {
     const params = new URLSearchParams({
       seed: String(paramsObj.seed),
       tfn_delta: String(paramsObj.tfn_delta),
-      n_suppliers: String(paramsObj.n_suppliers ?? 100),
-      n_buyers: String(paramsObj.n_buyers ?? 25),
+      n_suppliers: String(paramsObj.n_suppliers ?? 15),
+      n_buyers: String(paramsObj.n_buyers ?? 5),
+      market_industry: paramsObj.market_industry ?? "Automotive",
       page: String(paramsObj.page ?? 1),
       page_size: String(paramsObj.page_size ?? 100),
     });
@@ -289,5 +300,51 @@ export const api = {
       body: JSON.stringify(data),
     });
     return handleResponse<LoadIntoPipelineResponse>(res);
+  },
+
+  getMatchingIndustries: async (workbook: WorkbookSettings, year: number): Promise<MatchingIndustry[]> => {
+    const params = new URLSearchParams({
+      year: String(year),
+      seed: String(workbook.seed),
+      tfn_delta: String(workbook.tfn_delta),
+      n_suppliers: String(workbook.n_suppliers),
+      n_buyers: String(workbook.n_buyers),
+      market_industry: workbook.market_industry,
+    });
+    const res = await fetch(`${API_BASE}/matching/industries?${params.toString()}`);
+    return handleResponse<MatchingIndustry[]>(res);
+  },
+
+  getMatchingScores: async (data: MatchingMarketRequest): Promise<MatchingScoresResponse> => {
+    const res = await fetch(`${API_BASE}/matching/scores`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<MatchingScoresResponse>(res);
+  },
+
+  solveMatching: async (data: MatchingSolveRequest): Promise<MatchingSolveResponse> => {
+    const res = await fetch(`${API_BASE}/matching/solve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<MatchingSolveResponse>(res);
+  },
+
+  // A company's experts with their matrices as generated, without the user's edits
+  getCompanyJudgments: async (workbook: WorkbookSettings, companyId: string, year: number): Promise<CompanyJudgmentsResponse> => {
+    const params = new URLSearchParams({
+      company_id: companyId,
+      year: String(year),
+      seed: String(workbook.seed),
+      tfn_delta: String(workbook.tfn_delta),
+      n_suppliers: String(workbook.n_suppliers),
+      n_buyers: String(workbook.n_buyers),
+      market_industry: workbook.market_industry,
+    });
+    const res = await fetch(`${API_BASE}/matching/judgments?${params.toString()}`);
+    return handleResponse<CompanyJudgmentsResponse>(res);
   },
 };

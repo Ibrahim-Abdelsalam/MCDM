@@ -1,4 +1,4 @@
-"""Solver vs generator reference: AHPSolver.analyze on all 420 expert-year matrices.
+"""Solver vs generator reference: AHPSolver.analyze on every expert-year matrix.
 
 The generator stores reference values in AHP_Weights and AHP_Consistency (principal eigenvector of
 the reciprocal matrix built from AHP_Pairwise), rounded to 4 decimals. The solver uses the same method
@@ -55,9 +55,10 @@ def results(platform_sheets):
     return rows
 
 
-def test_all_420_matrices_covered(results):
-    assert len(results) == 420
-    assert len({r["key"] for r in results}) == 420
+def test_all_matrices_covered(results, platform_sheets):
+    # 5 experts per company, for every year the company operates
+    assert len(results) == 5 * len(platform_sheets["Qualification"]) == len(platform_sheets["AHP_Consistency"])
+    assert len({r["key"] for r in results}) == len(results)
 
 
 def test_weights_sum_to_one(results):

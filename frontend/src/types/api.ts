@@ -48,7 +48,9 @@ export interface ExpertWeightRow {
   expert_count: number;
 }
 
+// One company and year: the weights its own 5 experts give the other side
 export interface ExpertWeightScenario {
+  company_id: string;
   scenario_id: string;
   year: number;
   industry: string;
@@ -70,12 +72,31 @@ export interface RankedAlternative {
   intermediates?: Record<string, any>;
 }
 
+// The settings that identify a generated workbook
+export interface WorkbookSettings {
+  seed: number;
+  tfn_delta: number;
+  n_suppliers: number;
+  n_buyers: number;
+  market_industry: string;
+}
+
+// The generated scenario an unchanged decision matrix was loaded from. Sent back with it, so that Fuzzy TOPSIS uses the
+// ratings the workbook's experts gave
+export interface GeneratedScenario extends WorkbookSettings {
+  entity_type: EntityRole;
+  year: number;
+  // The company whose own experts judge; null for the experts of every company on the other side
+  judge_company_id: string | null;
+}
+
 export interface SolveRequest {
   method: "TOPSIS" | "FUZZY_TOPSIS" | "VIKOR";
   criteria: CriterionDef[];
   weights: Record<string, number | number[]>;
   alternatives: AlternativeDef[];
   vikor_v?: number;
+  scenario?: GeneratedScenario;
 }
 
 export interface SolveResponse {
@@ -94,6 +115,7 @@ export interface DatasetSolveRequest {
   tfn_delta: number;
   n_suppliers: number;
   n_buyers: number;
+  market_industry?: string;
   year: number | null;
   industry: string | null;
   scope: DatasetScope;
@@ -265,6 +287,7 @@ export interface DatasetVikorCompareRequest {
   tfn_delta: number;
   n_suppliers: number;
   n_buyers: number;
+  market_industry?: string;
   year: number | null;
   industry: string | null;
   scope: DatasetScope;
@@ -338,6 +361,7 @@ export interface CompareRequest {
   weights: Record<string, number | number[]>;
   alternatives: AlternativeDef[];
   vikor_v?: number;
+  scenario?: GeneratedScenario;
 }
 
 export interface RankShiftMetric {
@@ -429,7 +453,12 @@ export interface WorkbookOverview {
     max_buyers: number;
     default_suppliers: number;
     default_buyers: number;
+    default_industry: string;
   };
+  // Industry of every company, or "All industries", and the values it can take
+  market_industry: string;
+  market_industries: string[];
+  // Industries with both suppliers and buyers: the scenarios that can be loaded
   expert_industries: string[];
   expert_count: number;
   event_count: number;
@@ -489,17 +518,22 @@ export interface LoadIntoPipelineRequest {
   tfn_delta: number;
   n_suppliers?: number;
   n_buyers?: number;
+  market_industry?: string;
   entity_type: EntityRole;
   year: number;
   industry?: string;
   count?: number;
   qualified_only: boolean;
   persist_companies?: boolean;
+  judge_company_id?: string;
+  judgment_edits?: JudgmentEdit[];
 }
 
-// One expert of a scenario's panel, with their own crisp judgments as in AHP_Pairwise
+// One expert who judges a scenario, with their own crisp judgments as in AHP_Pairwise
 export interface PanelExpert {
   expert_id: string;
+  // The company the expert works for; the demo data has none
+  company_id?: string;
   role: string;
   pairwise_matrix: number[][];
   ahp_weights: Record<string, number>;
@@ -512,13 +546,17 @@ export interface LoadIntoPipelineResponse {
   tfn_delta: number;
   n_suppliers: number;
   n_buyers: number;
+  market_industry: string;
   entity_type: EntityRole;
   year: number;
   industry: string;
   scenario_id: string;
+  scenario: GeneratedScenario;
+  // Companies whose experts judge this side in this year
+  judges: string[];
   criteria: CriterionDef[];
   alternatives: AlternativeDef[];
-  // Average of the panel's Fuzzy AHP weights (the final weights) and of their AHP weights (AHP_Weights_Avg)
+  // Average of the loaded experts' Fuzzy AHP weights (the final weights) and of their AHP weights
   weights: Record<string, number>;
   crisp_weights: Record<string, number>;
   // The first expert's matrix; every expert's own matrix is in expert_panel
@@ -535,4 +573,114 @@ export interface LoadIntoPipelineResponse {
   };
 }
 
+export type RankingMethod = "TOPSIS" | "VIKOR" | "FUZZY_TOPSIS";
 
+// One expert's pairwise matrix for one year, used in place of the workbook's
+export interface JudgmentEdit {
+  expert_id: string;
+  company_id: string;
+  year: number;
+  matrix: number[][];
+}
+
+export interface TerminatedPair {
+  buyer_id: string;
+  supplier_id: string;
+  end_year: number;
+}
+
+export interface MatchingMarketRequest extends WorkbookSettings {
+  year: number;
+  industry?: string;
+  weight_source: "fuzzy_ahp" | "crisp_ahp";
+  // Oldest year first
+  year_weights: number[];
+  judgment_edits: JudgmentEdit[];
+}
+
+export interface MatchingIndustry {
+  industry: string;
+  // Qualified companies in the matching year
+  buyers: number;
+  suppliers: number;
+  // False when a side has fewer than 2 qualified companies in one of the scored years
+  can_match: boolean;
+}
+
+export interface MarketCompany {
+  id: string;
+  company_size: string;
+  country: string;
+  // Scored years in which it failed a qualification gate; they count as 0
+  failed_years: number[];
+}
+
+// Matrices have one row per buyer and one column per supplier
+export interface MatchingScoresResponse {
+  year: number;
+  years: number[];
+  industry: string;
+  buyers: MarketCompany[];
+  suppliers: MarketCompany[];
+  excluded: Array<{ id: string; entity_type: EntityRole; reason: string }>;
+  // u: how buyers score suppliers; v: how suppliers score buyers
+  scores: Record<RankingMethod, { u: number[][]; v: number[][] }>;
+  // Average Spearman correlation of the companies' orders; null when there is none
+  agreement: Array<{ method_1: RankingMethod; method_2: RankingMethod; buyers: number | null; suppliers: number | null }>;
+  // The workbook's Terminated_Pairs, of every industry
+  terminated_pairs: TerminatedPair[];
+}
+
+export interface MatchingSolveRequest extends MatchingMarketRequest {
+  method: RankingMethod;
+  buyer_places: number;
+  supplier_places: number;
+  company_places: Record<string, number>;
+  omega: number;
+  terminated_pairs: TerminatedPair[] | null;
+}
+
+export type MatchingResultKey = "model" | "gs_buyers" | "gs_suppliers" | "no_stability";
+
+export interface MatchedPair {
+  buyer_id: string;
+  supplier_id: string;
+  u: number;
+  v: number;
+  weight: number;
+  // 1 = the buyer's first choice among the suppliers it can be matched with, and the reverse
+  buyer_choice: number;
+  supplier_choice: number;
+}
+
+export interface MatchingResult {
+  key: MatchingResultKey;
+  pairs: MatchedPair[];
+  buyer_total: number;
+  supplier_total: number;
+  objective: number;
+  blocking_pairs: Array<{ buyer_id: string; supplier_id: string }>;
+}
+
+export interface MatchingSolveResponse {
+  method: RankingMethod;
+  year: number;
+  years: number[];
+  buyers: Array<{ id: string; places: number }>;
+  suppliers: Array<{ id: string; places: number }>;
+  possible_pairs: number;
+  refused_pairs: Array<{ buyer_id: string; supplier_id: string }>;
+  results: MatchingResult[];
+  only_one_stable: boolean;
+  // Set when HiGHS did not finish; the Gale-Shapley results are still there
+  model_error: string | null;
+}
+
+export interface CompanyJudgmentsResponse {
+  company_id: string;
+  year: number;
+  // The side this company's experts judge
+  judges: EntityRole;
+  criteria: string[];
+  experts: Array<{ expert_id: string; role: string; matrix: number[][]; cr: number }>;
+}

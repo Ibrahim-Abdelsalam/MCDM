@@ -13,14 +13,13 @@ export const ExpertAverageWeights: React.FC = () => {
   const [seed, setSeed] = useState(String(expertPanel && activeSeed !== null ? activeSeed : 42));
   const [data, setData] = useState<ExpertAveragesResponse | null>(null);
   const [year, setYear] = useState<number | null>(expertPanel?.year ?? null);
-  const [industry, setIndustry] = useState<string | null>(expertPanel?.industry ?? null);
+  const [company, setCompany] = useState<string | null>(null);
 
   // Follow every newly loaded scenario
   useEffect(() => {
     if (!expertPanel) return;
     if (activeSeed !== null) setSeed(String(activeSeed));
     setYear(expertPanel.year);
-    setIndustry(expertPanel.industry);
   }, [expertPanel, activeSeed]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -61,12 +60,11 @@ export const ExpertAverageWeights: React.FC = () => {
 
   const scenarios = data && data.entity_type === role ? data.scenarios : [];
   const years = Array.from(new Set(scenarios.map((s) => s.year)));
-  const industries = Array.from(new Set(scenarios.map((s) => s.industry)));
+  const companies = Array.from(new Set(scenarios.map((s) => s.company_id)));
   const activeYear = year ?? years[0];
-  const activeIndustry = industry ?? industries[0];
-  const scenario = scenarios.find((s) => s.year === activeYear && s.industry === activeIndustry);
-  const showsLoadedScenario =
-    expertPanel !== null && scenario?.scenario_id === expertPanel.scenarioId && seed === String(activeSeed);
+  // The companies change with the side being judged
+  const activeCompany = company !== null && companies.includes(company) ? company : companies[0];
+  const scenario = scenarios.find((s) => s.year === activeYear && s.company_id === activeCompany);
 
   return (
     // Shown inside the Crisp AHP panel, styled like its other outputs
@@ -76,11 +74,6 @@ export const ExpertAverageWeights: React.FC = () => {
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
             Crisp AHP Output 3 · Expert Average Weights
           </h4>
-          {showsLoadedScenario && (
-            <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">
-              Loaded scenario
-            </span>
-          )}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
           {loading && <RefreshCw className="w-3.5 h-3.5 animate-spin text-slate-400" />}
@@ -110,13 +103,13 @@ export const ExpertAverageWeights: React.FC = () => {
             </select>
           </label>
           <label className="flex items-center gap-1.5">
-            <span>Industry</span>
+            <span>Company</span>
             <select
-              value={activeIndustry ?? ""}
-              onChange={(e) => setIndustry(e.target.value)}
+              value={activeCompany ?? ""}
+              onChange={(e) => setCompany(e.target.value)}
               className={inputClass}
             >
-              {industries.map((name) => (
+              {companies.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
@@ -127,11 +120,9 @@ export const ExpertAverageWeights: React.FC = () => {
       </div>
 
       <p className="text-[11px] text-slate-500">
-        Each expert&apos;s <strong>crisp AHP</strong> (eigenvector) weight (columns are expert IDs, EXP-…) and their
-        average, highest first: the AHP_Weights_Avg sheet of the generated dataset for this seed.{" "}
-        {showsLoadedScenario
-          ? "This is the loaded scenario, so this average is the Traditional AHP weights used for ranking. The comparison with the Fuzzy AHP average is at the bottom of the page."
-          : "Shown for reference: another scenario doesn't change the weights on this page or the rankings."}
+        One company&apos;s own 5 experts: each one&apos;s <strong>crisp AHP</strong> (eigenvector) weight (columns are
+        expert IDs, EXP-…) and their average, highest first. This is the AHP_Weights_Avg sheet of the standard dataset for
+        this seed, without edited judgments. Shown for reference: the ranking uses the experts chosen under &ldquo;Judged by&rdquo;.
       </p>
 
       {errorMsg && (
@@ -152,7 +143,7 @@ export const ExpertAverageWeights: React.FC = () => {
                 <th colSpan={scenario.experts.length} className="p-2 text-center font-bold text-blue-800 dark:text-blue-300">
                   Each Expert&apos;s Crisp AHP Weight
                 </th>
-                <th className="p-2 text-center font-bold border-l border-slate-200 dark:border-slate-700">Panel Average</th>
+                <th className="p-2 text-center font-bold border-l border-slate-200 dark:border-slate-700">Company Average</th>
               </tr>
               <tr className="bg-blue-50/30 border-b border-slate-200 dark:bg-blue-950/20 dark:border-slate-700 text-slate-700 dark:text-slate-300">
                 {scenario.experts.map((expert) => (

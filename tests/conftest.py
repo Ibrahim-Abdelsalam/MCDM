@@ -11,10 +11,16 @@ repo_root = Path(__file__).resolve().parent.parent
 if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
-from app.core.data_generator import generate_sheets
+from app.core.data_generator import ALL_INDUSTRIES, generate_sheets
+
+
+@pytest.fixture(scope="session")
+def standard_sheets():
+    """The generated dataset of the platform: 15 suppliers and 5 buyers in one industry, seed 42."""
+    return generate_sheets(seed=42)
 
 
 @pytest.fixture(scope="session")
 def platform_sheets():
-    """The generated dataset for seed 42."""
-    return generate_sheets(seed=42)
+    """A larger market for the solver tests, whose checks need many companies: 100 suppliers and 25 buyers in all industries."""
+    return generate_sheets(seed=42, n_suppliers=100, n_buyers=25, industry=ALL_INDUSTRIES)

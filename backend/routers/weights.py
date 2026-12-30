@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.core.ahp import AHPSolver
 from app.core.data_generator import expert_weight_scenarios
 from app.core.fuzzy_ahp import FuzzyAHPSolver, _tfn_matrices
+from backend.routers.generator import _get_cached_sheets
 from backend.schemas import ConsistencyMetrics, ExpertAveragesResponse, WeightsRequest, WeightsResponse
 
 router = APIRouter(prefix="/api/weights", tags=["Weights"])
@@ -70,8 +71,8 @@ def get_expert_averages(
     entity_type: Literal["supplier", "buyer"] = Query("supplier", description="Entity type: 'supplier' or 'buyer'"),
     seed: int = Query(42, ge=0, description="Seed of the generated dataset"),
 ) -> ExpertAveragesResponse:
-    """Each expert's AHP weight next to the average, per scenario, as in the generated dataset for this seed."""
-    return ExpertAveragesResponse(seed=seed, entity_type=entity_type, scenarios=expert_weight_scenarios(seed, entity_type))
+    """Each expert's AHP weight next to their company's average, per company and year, as in the standard dataset for this seed."""
+    return ExpertAveragesResponse(seed=seed, entity_type=entity_type, scenarios=expert_weight_scenarios(_get_cached_sheets(seed=seed), entity_type))
 
 
 @router.post("", response_model=WeightsResponse)

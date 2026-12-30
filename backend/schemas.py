@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.data_generator import DEFAULT_BUYERS, DEFAULT_INDUSTRY, DEFAULT_SUPPLIERS, MAX_BUYERS, MAX_SUPPLIERS, MIN_ENTITIES
+
 
 # --------------------------------------------------------------------------- #
 # General / Health
@@ -133,6 +135,7 @@ class ExpertWeightRow(BaseModel):
 
 
 class ExpertWeightScenario(BaseModel):
+    company_id: str
     scenario_id: str
     year: int
     industry: str
@@ -163,6 +166,45 @@ def _check_scores_cover_criteria(
                 raise ValueError(f"Alternative '{alt.id}' is missing score for criterion '{c_name}'.")
 
 
+class WorkbookSettings(BaseModel):
+    """The settings that identify a generated workbook."""
+
+    seed: int = Field(42, ge=0)
+    tfn_delta: float = Field(1.0, ge=0.0, le=8.0)
+    n_suppliers: int = Field(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS)
+    n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS)
+    market_industry: str = Field(DEFAULT_INDUSTRY, description="Industry of every company, or 'All industries'")
+
+    def workbook(self) -> dict[str, Any]:
+        """These settings alone, without the fields of a subclass."""
+        return {name: getattr(self, name) for name in WorkbookSettings.model_fields}
+
+
+class GeneratedScenario(WorkbookSettings):
+    """The scenario of a generated workbook that a decision matrix was loaded from.
+
+    Sent with an unchanged matrix, so that Fuzzy TOPSIS uses the ratings its experts gave in Fuzzy_TOPSIS_Ratings.
+    """
+
+    entity_type: Literal["supplier", "buyer"]
+    year: int = Field(..., ge=2018, le=2023)
+    judge_company_id: str | None = Field(None, description="The company whose own experts judge; every company's when omitted")
+
+
+class JudgmentEdit(BaseModel):
+    """One expert's pairwise matrix for one year, used in place of the workbook's."""
+
+    expert_id: str
+    year: int = Field(..., ge=2018, le=2023)
+    matrix: list[list[float]] = Field(..., description="Full reciprocal matrix, criteria in the order of AHP_ORDER")
+
+
+JUDGMENT_EDITS_FIELD = Field(default_factory=list, max_length=2000, description="Edited judgments; the workbook itself does not change")
+
+
+SCENARIO_FIELD = Field(None, description="Where the unchanged matrix comes from; without it, Fuzzy TOPSIS turns each score into its linguistic term")
+
+
 class SolveRequest(BaseModel):
     method: Literal["TOPSIS", "FUZZY_TOPSIS", "VIKOR"]
     criteria: list[CriterionDef] = Field(..., min_length=1)
@@ -171,6 +213,7 @@ class SolveRequest(BaseModel):
     )
     alternatives: list[AlternativeDef] = Field(..., min_length=1)
     vikor_v: float = Field(0.5, ge=0.0, le=1.0, description="VIKOR compromise parameter v in [0, 1]")
+    scenario: GeneratedScenario | None = SCENARIO_FIELD
 
     @model_validator(mode="after")
     def validate_criteria_and_weights(self) -> SolveRequest:
@@ -197,8 +240,9 @@ class DatasetSolveRequest(BaseModel):
     entity_type: Literal["supplier", "buyer"] = "supplier"
     seed: int = Field(42, ge=0, le=999999)
     tfn_delta: float = Field(1.0, ge=0.1, le=3.0)
-    n_suppliers: int = Field(100, ge=5, le=500)
-    n_buyers: int = Field(25, ge=5, le=200)
+    n_suppliers: int = Field(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS)
+    n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS)
+    market_industry: str = Field(DEFAULT_INDUSTRY, description="Industry of every company in the dataset, or 'All industries'")
     year: int | None = Field(
         2023,
         description="Single year to rank (2018-2023), or null to evaluate all years independently",
@@ -376,6 +420,8 @@ class WorkspaceVikorCompareResponse(BaseModel):
 class WorkspaceTopsisCompareRequest(WorkspaceVikorCompareRequest):
     """The same inputs as the VIKOR comparison; vikor_v is not used by TOPSIS."""
 
+    scenario: GeneratedScenario | None = SCENARIO_FIELD
+
 
 class TopsisComparisonRow(BaseModel):
     id: str
@@ -412,8 +458,9 @@ class DatasetVikorCompareRequest(BaseModel):
     entity_type: Literal["supplier", "buyer"] = "supplier"
     seed: int = Field(42, ge=0, le=999999)
     tfn_delta: float = Field(1.0, ge=0.1, le=3.0)
-    n_suppliers: int = Field(100, ge=5, le=500)
-    n_buyers: int = Field(25, ge=5, le=200)
+    n_suppliers: int = Field(DEFAULT_SUPPLIERS, ge=MIN_ENTITIES, le=MAX_SUPPLIERS)
+    n_buyers: int = Field(DEFAULT_BUYERS, ge=MIN_ENTITIES, le=MAX_BUYERS)
+    market_industry: str = Field(DEFAULT_INDUSTRY, description="Industry of every company in the dataset, or 'All industries'")
     year: int | None = Field(
         2023,
         description="Single year to rank (2018-2023), or null to evaluate all years independently",
@@ -526,6 +573,7 @@ class CompareRequest(BaseModel):
     weights: dict[str, float | list[float]] = Field(...)
     alternatives: list[AlternativeDef] = Field(..., min_length=1)
     vikor_v: float = Field(0.5, ge=0.0, le=1.0)
+    scenario: GeneratedScenario | None = SCENARIO_FIELD
 
     @model_validator(mode="after")
     def validate_criteria_and_weights(self) -> CompareRequest:

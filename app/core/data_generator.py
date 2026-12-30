@@ -3,6 +3,10 @@
 Only the inputs are drawn at random: entities, raw values, events, AHP judgments, DEMATEL influences
 and expert noise. Every other column is computed from those inputs. The same seed gives a byte-identical
 workbook. Each part of the data has its own random stream, so changing one part leaves the others as they are.
+
+Every company has its own panel of 5 experts, who judge the companies on the other side of the market: a buyer's
+experts weigh the supplier criteria and rate the suppliers, a supplier's experts do the same for the buyers. They
+give the AHP and DEMATEL judgments and the Fuzzy TOPSIS ratings. A company only deals with its own industry.
 """
 
 from __future__ import annotations
@@ -24,17 +28,24 @@ DRIFT_SCALE = 0.6
 # Experts differ in how noisy their judgments are, so some matrices reach the CR limit and get redrawn
 JUDGMENT_NOISE_RANGE = (0.25, 0.50)
 FACTOR_SCALE = 1.3
+# How far a company's priorities differ from its industry's (standard deviation of the log weights), shared by its panel
+COMPANY_SHIFT = 0.50
 PANEL_SIZE = 5
 DEFAULT_TFN_DELTA = 1
 # The label and event counts below are written for this many companies and scaled for any other number
-DEFAULT_SUPPLIERS, DEFAULT_BUYERS = 100, 25
+BASE_SUPPLIERS, BASE_BUYERS = 100, 25
+# The standard market: every company in one industry, so that all of them can deal with each other
+DEFAULT_SUPPLIERS, DEFAULT_BUYERS, DEFAULT_INDUSTRY = 15, 5, "Automotive"
+ALL_INDUSTRIES = "All industries"   # spreads the companies over the 7 industries instead
 MIN_ENTITIES = 5
 MAX_SUPPLIERS, MAX_BUYERS = 500, 200
+TERMINATED_SHARE = 0.05   # of the possible buyer-supplier pairs
+EXCEL_MAX_ROWS = 1_048_575   # below the header row
 
 SHEET_ORDER = [
     "Criteria", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Qualification", "Events_Log", "Experts",
     "AHP_Pairwise", "AHP_Pairwise_Fuzzy", "AHP_Weights", "AHP_Weights_Avg", "AHP_Consistency", "Config",
-    "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings",
+    "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings", "Terminated_Pairs",
 ]
 FUZZY_TOPSIS_SCALE = [("Very Low", 1, 1, 3), ("Low", 1, 3, 5), ("Average", 3, 5, 7), ("High", 5, 7, 9), ("Very High", 7, 9, 9)]
 SAATY_TERMS = {
@@ -44,7 +55,7 @@ SAATY_TERMS = {
 INFLUENCE_TERMS = {0: "No influence", 1: "Low", 2: "Medium", 3: "High", 4: "Very high"}
 HARM_EVENTS = ("financial_downturn", "quality_incident", "regulatory_penalty", "supply_disruption")
 BENEFIT_EVENTS = ("capacity_expansion", "market_expansion", "new_certification", "technology_upgrade")
-STREAMS = {"entities": 1, "events": 2, "raw": 3, "ahp": 5, "dematel": 6, "ratings": 7, "matrix": 10}
+STREAMS = {"entities": 1, "events": 2, "raw": 3, "ahp": 5, "dematel": 6, "ratings": 7, "matrix": 10, "matching": 11}
 
 CRITERIA_ROWS = [['supplier', 'Compliance and Sustainability', 'benefit (higher raw is better)', 'yes (fail if raw < 4.0)'],
  ['supplier', 'Cost / Price Competitiveness', 'cost (lower raw is better)', 'no'],
@@ -700,20 +711,27 @@ COLUMN_WIDTHS = {'Criteria': {'A': 13.0, 'B': 43.0, 'C': 32.0, 'D': 25.0},
  'Buyer_Ratings': {'A': 11.0, 'B': 10.0, 'C': 40.0, 'D': 14.0, 'E': 11.0, 'F': 13.0},
  'Qualification': {'A': 11.0, 'B': 10.0, 'C': 14.0},
  'Events_Log': {'A': 11.0, 'B': 10.0, 'C': 20.0, 'D': 25.5, 'E': 43.0},
- 'Experts': {'A': 17.0, 'B': 26.0, 'C': 19.0, 'D': 21.0, 'E': 13.0},
+ 'Experts': {'A': 17.0, 'B': 13.0, 'C': 26.0, 'D': 19.0, 'E': 21.0, 'F': 13.0},
  'AHP_Pairwise': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 31.0, 'E': 43.0, 'F': 25.7, 'G': 32.0},
  'AHP_Pairwise_Fuzzy': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 31.0, 'E': 43.0, 'F': 10.0, 'G': 20.0, 'H': 10.0},
  'AHP_Weights': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 43.0, 'E': 12.0},
- 'AHP_Weights_Avg': {'A': 14.0, 'B': 10.0, 'C': 14.0, 'D': 43.0, 'E': 18.0, 'F': 15.0},
+ 'AHP_Weights_Avg': {'A': 13.0, 'B': 14.0, 'C': 10.0, 'D': 14.0, 'E': 43.0, 'F': 18.0, 'G': 15.0},
  'AHP_Consistency': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 12.0, 'E': 10.0},
  'Config': {'A': 14.0, 'B': 8.0, 'C': 92.0},
  'DEMATEL_Direct': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 40.0, 'E': 40.0, 'F': 17.0, 'G': 14.0},
  'Fuzzy_TOPSIS_Scale': {'A': 18.0, 'B': 8.0, 'C': 8.0, 'D': 8.0},
- 'Fuzzy_TOPSIS_Ratings': {'A': 11.0, 'B': 14.0, 'C': 8.0, 'D': 11.0, 'E': 41.0, 'F': 18.0, 'G': 6.0, 'H': 6.0, 'I': 6.0}}
+ 'Fuzzy_TOPSIS_Ratings': {'A': 11.0, 'B': 14.0, 'C': 8.0, 'D': 11.0, 'E': 41.0, 'F': 18.0, 'G': 6.0, 'H': 6.0, 'I': 6.0},
+ 'Terminated_Pairs': {'A': 12.0, 'B': 13.0, 'C': 11.0}}
 
 
 def _rng(seed: int, stream: str) -> np.random.Generator:
     return np.random.default_rng(np.random.SeedSequence([int(seed), STREAMS[stream]]))
+
+
+def _company_rng(seed: int, stream: str, company_id: str) -> np.random.Generator:
+    """Each company's panel has its own stream, so its judgments do not change when other companies are added."""
+    side = 1 if company_id.startswith("SUP") else 2
+    return np.random.default_rng(np.random.SeedSequence([int(seed), STREAMS[stream], side, int(company_id[4:])]))
 
 
 def _expand(counts: dict[str, int]) -> list[str]:
@@ -763,16 +781,16 @@ def _base_score(entity: str, industry: str, criterion: str, factors: dict[str, f
     return float(np.clip(INDUSTRY_BASE[industry][entity][criterion] + FACTOR_SCALE * contribution, SCORE_MIN, SCORE_MAX))
 
 
-def _generate_entities(seed: int, entity: str, n: int) -> tuple[pd.DataFrame, dict[str, dict]]:
+def _generate_entities(seed: int, entity: str, n: int, industry: str = ALL_INDUSTRIES) -> tuple[pd.DataFrame, dict[str, dict]]:
     rng = _rng(seed, "entities")
     if entity == "buyer":   # a separate position in the stream, so suppliers and buyers do not share draws
         rng = rng.spawn(1)[0]
-    counts = ENTITY_COUNTS[entity]
+    counts = ENTITY_COUNTS[entity] if industry == ALL_INDUSTRIES else {**ENTITY_COUNTS[entity], "industry": {industry: 1}}
     prefix = "SUP" if entity == "supplier" else "BUY"
     columns = {name: _shuffled(rng, _scaled(counts[name], n)) for name in ("industry", "country", "company_size")}
     deactivated: dict[int, int] = {}
     if entity == "supplier":   # 3 of every 100 suppliers stop operating, in 2020, 2021 and 2022 in turn
-        stopped = round(3 * n / DEFAULT_SUPPLIERS)
+        stopped = round(3 * n / BASE_SUPPLIERS)
         for i, position in enumerate(rng.choice(n, size=stopped, replace=False)):
             deactivated[int(position)] = (2020, 2021, 2022)[i % 3]
 
@@ -789,6 +807,15 @@ def _generate_entities(seed: int, entity: str, n: int) -> tuple[pd.DataFrame, di
     return pd.DataFrame(rows), hidden
 
 
+def _last_years(*entities: pd.DataFrame) -> dict[str, int]:
+    """The last year each company operates."""
+    return {
+        row.entity_id: YEARS[-1] if pd.isna(row.deactivation_year) else int(row.deactivation_year)
+        for frame in entities
+        for row in frame.itertuples(index=False)
+    }
+
+
 def _company_years(entities: pd.DataFrame) -> list[tuple[str, int]]:
     out = []
     for row in entities.itertuples(index=False):
@@ -800,7 +827,7 @@ def _company_years(entities: pd.DataFrame) -> list[tuple[str, int]]:
 def _generate_events(seed: int, suppliers: pd.DataFrame, buyers: pd.DataFrame) -> pd.DataFrame:
     rng = _rng(seed, "events")
     rows = []
-    for entity, frame, standard in (("supplier", suppliers, DEFAULT_SUPPLIERS), ("buyer", buyers, DEFAULT_BUYERS)):
+    for entity, frame, standard in (("supplier", suppliers, BASE_SUPPLIERS), ("buyer", buyers, BASE_BUYERS)):
         pool = _company_years(frame)
         counts = _scaled(EVENT_COUNTS[entity], round(sum(EVENT_COUNTS[entity].values()) * len(frame) / standard))
         for event_type, targets in EVENT_CRITERIA[entity].items():
@@ -867,16 +894,16 @@ def _qualification(*ratings: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _generate_experts() -> pd.DataFrame:
-    rows, number = [], 1
-    for entity in ("supplier", "buyer"):
-        for industry in EXPERT_INDUSTRIES:
+def _generate_experts(suppliers: pd.DataFrame, buyers: pd.DataFrame) -> pd.DataFrame:
+    """Five experts per company. entity_type is the side they judge: a buyer's experts judge suppliers, a supplier's judge buyers."""
+    rows = []
+    for entity, companies in (("supplier", buyers), ("buyer", suppliers)):
+        for company in companies.itertuples(index=False):
             for role in EXPERT_ROLES[entity]:
                 rows.append({
-                    "expert_id": f"EXP-{number:05d}", "industry": industry, "organization_type": "Buyer" if entity == "supplier" else "Supplier",
-                    "role": role, "entity_type": entity,
+                    "expert_id": f"EXP-{len(rows) + 1:05d}", "company_id": company.entity_id, "industry": company.industry,
+                    "organization_type": "Buyer" if entity == "supplier" else "Supplier", "role": role, "entity_type": entity,
                 })
-                number += 1
     return pd.DataFrame(rows)
 
 
@@ -920,49 +947,51 @@ def rounded_weights(weights: np.ndarray) -> list[float]:
     return [int(v) / 10000 for v in floors]
 
 
-def _generate_ahp(seed: int, experts: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    rng = _rng(seed, "ahp")
+def _generate_ahp(seed: int, experts: pd.DataFrame, last_year: dict[str, int]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """A new matrix from every expert in every year their company operates."""
     pair_rows, weight_rows, consistency_rows = [], [], []
-    for expert in experts.itertuples(index=False):
-        order = AHP_ORDER[expert.entity_type]
-        base = np.log([AHP_BASE_WEIGHTS[expert.entity_type][expert.industry][c] for c in order])
-        expert_shift = rng.normal(0, 0.22, 9)
-        year_shift = rng.normal(0, 0.12, 9)
-        judgment_noise = float(rng.uniform(*JUDGMENT_NOISE_RANGE))
-        for year in YEARS:
-            year_shift = 0.6 * year_shift + rng.normal(0, 0.12, 9)
-            log_weight = base + expert_shift + year_shift
-            for _ in range(10000):
-                matrix = np.ones((9, 9))
-                cells = {}
-                for i in range(9):
-                    for j in range(i + 1, 9):
-                        value = saaty_value(float(np.exp(log_weight[i] - log_weight[j] + rng.normal(0, judgment_noise))))
-                        cells[(i, j)] = value
-                        matrix[i, j], matrix[j, i] = value, 1.0 / value
-                weights, lambda_max, ci, cr = eigen_metrics(matrix)
-                if cr <= MAX_CR:
-                    break
-            else:
-                raise RuntimeError(f"No matrix with CR <= {MAX_CR} for {expert.expert_id} in {year}")
-            scenario = _scenario(year, expert.industry)
-            for (i, j), value in cells.items():
-                pair_rows.append({"expert_id": expert.expert_id, "scenario_id": scenario, "year": year, "criterion_i": order[i], "criterion_j": order[j], "comparison_value": value, "linguistic_value": linguistic_value(value)})
-            for criterion, weight in zip(order, rounded_weights(weights)):
-                weight_rows.append({"expert_id": expert.expert_id, "scenario_id": scenario, "year": year, "criterion": criterion, "ahp_weight": weight})
-            consistency_rows.append({"expert_id": expert.expert_id, "scenario_id": scenario, "year": year, "lambda_max": round(lambda_max, 4), "CI": round(ci, 4), "RI": RI_9, "CR": round(cr, 4)})
+    for (company_id, entity, industry), panel in experts.groupby(["company_id", "entity_type", "industry"], sort=False):
+        rng = _company_rng(seed, "ahp", company_id)
+        order = AHP_ORDER[entity]
+        company = np.log([AHP_BASE_WEIGHTS[entity][industry][c] for c in order]) + rng.normal(0, COMPANY_SHIFT, 9)
+        for expert_id in panel.expert_id:
+            expert_shift = rng.normal(0, 0.22, 9)
+            year_shift = rng.normal(0, 0.12, 9)
+            judgment_noise = float(rng.uniform(*JUDGMENT_NOISE_RANGE))
+            for year in range(YEARS[0], last_year[company_id] + 1):
+                year_shift = 0.6 * year_shift + rng.normal(0, 0.12, 9)
+                log_weight = company + expert_shift + year_shift
+                for _ in range(10000):
+                    matrix = np.ones((9, 9))
+                    cells = {}
+                    for i in range(9):
+                        for j in range(i + 1, 9):
+                            value = saaty_value(float(np.exp(log_weight[i] - log_weight[j] + rng.normal(0, judgment_noise))))
+                            cells[(i, j)] = value
+                            matrix[i, j], matrix[j, i] = value, 1.0 / value
+                    weights, lambda_max, ci, cr = eigen_metrics(matrix)
+                    if cr <= MAX_CR:
+                        break
+                else:
+                    raise RuntimeError(f"No matrix with CR <= {MAX_CR} for {expert_id} in {year}")
+                scenario = _scenario(year, industry)
+                for (i, j), value in cells.items():
+                    pair_rows.append({"expert_id": expert_id, "scenario_id": scenario, "year": year, "criterion_i": order[i], "criterion_j": order[j], "comparison_value": value, "linguistic_value": linguistic_value(value)})
+                for criterion, weight in zip(order, rounded_weights(weights)):
+                    weight_rows.append({"expert_id": expert_id, "scenario_id": scenario, "year": year, "criterion": criterion, "ahp_weight": weight})
+                consistency_rows.append({"expert_id": expert_id, "scenario_id": scenario, "year": year, "lambda_max": round(lambda_max, 4), "CI": round(ci, 4), "RI": RI_9, "CR": round(cr, 4)})
     return pd.DataFrame(pair_rows), pd.DataFrame(weight_rows), pd.DataFrame(consistency_rows)
 
 
 def _average_weights(weights: pd.DataFrame, experts: pd.DataFrame) -> pd.DataFrame:
-    """One weight per scenario, entity type and criterion: the average of the experts' weights."""
-    frame = weights.merge(experts[["expert_id", "entity_type"]], on="expert_id")
+    """Each company's own weights per year and criterion: the average of its experts' weights."""
+    frame = weights.merge(experts[["expert_id", "company_id", "entity_type"]], on="expert_id")
     average = (
-        frame.groupby(["scenario_id", "year", "entity_type", "criterion"], sort=False)
+        frame.groupby(["company_id", "scenario_id", "year", "entity_type", "criterion"], sort=False)
         .agg(avg_ahp_weight=("ahp_weight", "mean"), expert_count=("expert_id", "nunique"))
         .reset_index()
     )
-    # 5 experts with 4-decimal weights: the average has at most 5 decimals, so each scenario still sums to 1
+    # 5 experts with 4-decimal weights: the average has at most 5 decimals, so each company's year still sums to 1
     average["avg_ahp_weight"] = average["avg_ahp_weight"].round(5)
     return average
 
@@ -975,26 +1004,32 @@ def _fuzzy_pairwise(pairwise: pd.DataFrame, config: pd.DataFrame) -> pd.DataFram
     return frame
 
 
-def _generate_dematel(seed: int, experts: pd.DataFrame) -> pd.DataFrame:
-    rng = _rng(seed, "dematel")
-    scenario_shift: dict[tuple[str, str], np.ndarray] = {}
-    rows = []
-    for expert in experts.itertuples(index=False):
-        order = AHP_ORDER[expert.entity_type]
-        prior = np.array([[0.0 if a == b else float(DEMATEL_PRIORS[expert.entity_type][a][b]) for b in order] for a in order])
-        expert_shift = rng.normal(0, 0.40, (9, 9))
-        for year in YEARS:
-            scenario = _scenario(year, expert.industry)
-            shift = scenario_shift.setdefault((scenario, expert.entity_type), rng.normal(0, 0.20, (9, 9)))
-            while True:
-                z = np.clip(np.rint(prior + expert_shift + shift + rng.normal(0, 0.25, (9, 9))), 0, 4).astype(int)
-                np.fill_diagonal(z, 0)
-                if not np.array_equal(z, z.T):
-                    break
-            for i, a in enumerate(order):
-                for j, b in enumerate(order):
-                    rows.append({"expert_id": expert.expert_id, "scenario_id": scenario, "year": year, "criterion_i": a, "criterion_j": b, "influence_value": int(z[i, j]), "linguistic": INFLUENCE_TERMS[int(z[i, j])]})
-    return pd.DataFrame(rows)
+def _generate_dematel(seed: int, experts: pd.DataFrame, last_year: dict[str, int]) -> pd.DataFrame:
+    parts = []
+    for (company_id, entity, industry), panel in experts.groupby(["company_id", "entity_type", "industry"], sort=False):
+        rng = _company_rng(seed, "dematel", company_id)
+        order = AHP_ORDER[entity]
+        prior = np.array([[0.0 if a == b else float(DEMATEL_PRIORS[entity][a][b]) for b in order] for a in order])
+        year_shift = {year: rng.normal(0, 0.20, (9, 9)) for year in YEARS}   # shared by the company's panel
+        for expert_id in panel.expert_id:
+            expert_shift = rng.normal(0, 0.40, (9, 9))
+            for year in range(YEARS[0], last_year[company_id] + 1):
+                while True:
+                    z = np.clip(np.rint(prior + expert_shift + year_shift[year] + rng.normal(0, 0.25, (9, 9))), 0, 4).astype(int)
+                    np.fill_diagonal(z, 0)
+                    if not np.array_equal(z, z.T):
+                        break
+                parts.append((expert_id, _scenario(year, industry), year, order, z.ravel()))
+    values = np.concatenate([z for *_, z in parts])
+    return pd.DataFrame({
+        "expert_id": np.repeat([p[0] for p in parts], 81),
+        "scenario_id": np.repeat([p[1] for p in parts], 81),
+        "year": np.repeat([p[2] for p in parts], 81),
+        "criterion_i": [a for *_, order, _ in parts for a in order for _ in order],
+        "criterion_j": [b for *_, order, _ in parts for _ in order for b in order],
+        "influence_value": values,
+        "linguistic": [INFLUENCE_TERMS[v] for v in values.tolist()],
+    })
 
 
 def rating_band(raw_value: float) -> int:
@@ -1002,25 +1037,57 @@ def rating_band(raw_value: float) -> int:
     return int(np.clip(np.rint((1 + (raw_value - 1) * 8 / 9 - 1) / 2), 0, 4))
 
 
-def _generate_fuzzy_ratings(seed: int, experts: pd.DataFrame, ratings: dict[str, pd.DataFrame], qualification: pd.DataFrame) -> pd.DataFrame:
-    rng = _rng(seed, "ratings")
-    qualified = {(q.entity_id, int(q.year)) for q in qualification.itertuples(index=False) if q.is_qualified}
-    bias: dict[tuple[str, str], float] = {}
-    rows = []
+def _generate_fuzzy_ratings(
+    seed: int, experts: pd.DataFrame, ratings: dict[str, pd.DataFrame], qualification: pd.DataFrame, industry_of: dict[str, str], last_year: dict[str, int]
+) -> pd.DataFrame:
+    """Each company's experts rate every qualified company on the other side of its industry, so each pair has its own ratings."""
+    qualified = qualification.loc[qualification.is_qualified, ["entity_id", "year"]]
+    names, *tfn = (np.array(column) for column in zip(*FUZZY_TOPSIS_SCALE))
+    parts = []
     for entity, frame in ratings.items():
-        panels = {i: list(g.expert_id)[:PANEL_SIZE] for i, g in experts[experts.entity_type == entity].groupby("industry", sort=False)}
-        by_suffix = {i[:3].upper(): p for i, p in panels.items()}
-        for row in frame.itertuples(index=False):
-            if (row.entity_id, int(row.year)) not in qualified:
-                continue
-            axis = 1 + (row.raw_value - 1) * 8 / 9
-            band = rating_band(row.raw_value)
-            for expert_id in by_suffix[row.scenario_id[-3:]]:
-                b = bias.setdefault((expert_id, row.criterion), float(rng.normal(0, 0.15)))
-                level = int(np.clip(np.rint((axis + b + rng.normal(0, 0.35) - 1) / 2), max(0, band - 1), min(4, band + 1)))
-                name, l, m, u = FUZZY_TOPSIS_SCALE[level]
-                rows.append({"expert_id": expert_id, "scenario_id": row.scenario_id, "year": int(row.year), "entity_id": row.entity_id, "criterion": row.criterion, "linguistic_rating": name, "l": l, "m": m, "u": u})
-    return pd.DataFrame(rows).sort_values(["expert_id", "year", "entity_id", "criterion"], kind="stable").reset_index(drop=True)
+        rated = frame.merge(qualified, on=["entity_id", "year"]).sort_values(["year", "entity_id", "criterion"], kind="stable")
+        rated["industry"] = rated.entity_id.map(industry_of)
+        position = {c: i for i, c in enumerate(sorted(_criteria_of(entity)))}
+        for (company_id, industry), panel in experts[experts.entity_type == entity].groupby(["company_id", "industry"], sort=False):
+            rng = _company_rng(seed, "ratings", company_id)
+            bias = rng.normal(0, 0.15, (len(panel), len(position)))
+            items = rated[(rated.industry == industry) & (rated.year <= last_year[company_id])]
+            axis = 1 + (items.raw_value.to_numpy() - 1) * 8 / 9
+            band = np.array([rating_band(v) for v in items.raw_value], dtype=int)
+            felt = axis + bias[:, items.criterion.map(position).to_numpy(dtype=int)] + rng.normal(0, 0.35, (len(panel), len(items)))
+            level = np.clip(np.rint((felt - 1) / 2), np.maximum(0, band - 1), np.minimum(4, band + 1)).astype(int).ravel()
+            columns = {"expert_id": np.repeat(panel.expert_id.to_numpy(), len(items))}
+            columns |= {name: np.tile(items[name].to_numpy(), len(panel)) for name in ("scenario_id", "year", "entity_id", "criterion")}
+            columns |= {"linguistic_rating": names[level], **{name: values[level] for name, values in zip("lmu", tfn)}}
+            parts.append(pd.DataFrame(columns))
+    return pd.concat(parts, ignore_index=True)
+
+
+def _generate_terminated_pairs(seed: int, suppliers: pd.DataFrame, buyers: pd.DataFrame, last_year: dict[str, int]) -> pd.DataFrame:
+    """The buyer-supplier pairs whose relationship ended, each with a year in which both companies operated."""
+    rng = _rng(seed, "matching")
+    pairs = [
+        (b.entity_id, s.entity_id)
+        for b in buyers.itertuples(index=False)
+        for s in suppliers.itertuples(index=False)
+        if b.industry == s.industry
+    ]
+    chosen = np.sort(rng.choice(len(pairs), size=round(TERMINATED_SHARE * len(pairs)), replace=False))
+    rows = [(*pairs[i], int(rng.integers(YEARS[0], min(last_year[c] for c in pairs[i]) + 1))) for i in chosen]
+    return pd.DataFrame(rows, columns=["buyer_id", "supplier_id", "end_year"])
+
+
+def _check_sheet_sizes(suppliers: pd.DataFrame, buyers: pd.DataFrame) -> None:
+    """Refuse a market whose largest sheets could not be saved, before the slow part starts."""
+    companies = len(suppliers) + len(buyers)
+    per_industry = buyers.industry.value_counts()
+    pairs = int(suppliers.industry.map(per_industry).fillna(0).sum())
+    largest = PANEL_SIZE * len(YEARS) * max(81 * companies, 2 * 9 * pairs)
+    if largest > EXCEL_MAX_ROWS:
+        raise ValueError(
+            f"{len(suppliers)} suppliers and {len(buyers)} buyers with {pairs} possible pairs need up to {largest:,} rows in one sheet, "
+            f"and Excel holds {EXCEL_MAX_ROWS:,}. Choose fewer companies, or '{ALL_INDUSTRIES}' for fewer pairs."
+        )
 
 
 def generate_sheets(
@@ -1028,31 +1095,34 @@ def generate_sheets(
     tfn_delta: float = DEFAULT_TFN_DELTA,
     n_suppliers: int = DEFAULT_SUPPLIERS,
     n_buyers: int = DEFAULT_BUYERS,
+    industry: str = DEFAULT_INDUSTRY,
 ) -> dict[str, pd.DataFrame]:
-    """Generate every sheet of the workbook as a DataFrame, for the given number of suppliers and buyers."""
+    """Generate every sheet of the workbook as a DataFrame, for the given number of suppliers and buyers in one industry or in all of them."""
     for name, n, limit in (("n_suppliers", n_suppliers, MAX_SUPPLIERS), ("n_buyers", n_buyers, MAX_BUYERS)):
         if isinstance(n, bool) or not isinstance(n, (int, np.integer)) or not MIN_ENTITIES <= n <= limit:
             raise ValueError(f"{name} must be a whole number from {MIN_ENTITIES} to {limit} (got {n!r}).")
+    if industry not in (*EXPERT_INDUSTRIES, ALL_INDUSTRIES):
+        raise ValueError(f"Unknown industry {industry!r}. Choose one of {', '.join(EXPERT_INDUSTRIES)} or '{ALL_INDUSTRIES}'.")
     n_suppliers, n_buyers = int(n_suppliers), int(n_buyers)
-    config_rows = [
+    config = pd.DataFrame([
         {"parameter": "tfn_delta", "value": tfn_delta, "description": "Spread of the TFNs in AHP_Pairwise_Fuzzy for judgments 2-8: k -> (k - tfn_delta, k, k + tfn_delta), limited to 1-9. 1 stays (1,1,1) and 9 stays (9,9,9), as in Methods.tex. Change it for sensitivity analysis."},
-        {"parameter": "seed", "value": int(seed), "description": "Random seed this workbook was generated from. The same seed gives an identical file."},
-    ]
-    if (n_suppliers, n_buyers) != (DEFAULT_SUPPLIERS, DEFAULT_BUYERS):   # the standard workbook keeps its two rows
-        config_rows += [
-            {"parameter": "n_suppliers", "value": n_suppliers, "description": f"Number of suppliers generated (standard: {DEFAULT_SUPPLIERS}). The same seed and company numbers give an identical file."},
-            {"parameter": "n_buyers", "value": n_buyers, "description": f"Number of buyers generated (standard: {DEFAULT_BUYERS}). Label and event counts keep the standard proportions."},
-        ]
-    config = pd.DataFrame(config_rows)
-    suppliers, supplier_hidden = _generate_entities(seed, "supplier", n_suppliers)
-    buyers, buyer_hidden = _generate_entities(seed, "buyer", n_buyers)
+        {"parameter": "seed", "value": int(seed), "description": "Random seed this workbook was generated from. The same seed and settings give an identical file."},
+        {"parameter": "n_suppliers", "value": n_suppliers, "description": f"Number of suppliers generated (standard: {DEFAULT_SUPPLIERS})."},
+        {"parameter": "n_buyers", "value": n_buyers, "description": f"Number of buyers generated (standard: {DEFAULT_BUYERS})."},
+        {"parameter": "industry", "value": industry, "description": f"Industry of every company (standard: {DEFAULT_INDUSTRY}), or '{ALL_INDUSTRIES}' when they are spread over the 7 industries."},
+    ])
+    suppliers, supplier_hidden = _generate_entities(seed, "supplier", n_suppliers, industry)
+    buyers, buyer_hidden = _generate_entities(seed, "buyer", n_buyers, industry)
+    _check_sheet_sizes(suppliers, buyers)
     hidden = {**supplier_hidden, **buyer_hidden}
+    last_year = _last_years(suppliers, buyers)
+    industry_of = {**dict(zip(suppliers.entity_id, suppliers.industry)), **dict(zip(buyers.entity_id, buyers.industry))}
     events = _generate_events(seed, suppliers, buyers)
     supplier_ratings = _generate_ratings(seed, "supplier", suppliers, hidden, events)
     buyer_ratings = _generate_ratings(seed, "buyer", buyers, hidden, events)
     qualification = _qualification(supplier_ratings, buyer_ratings)
-    experts = _generate_experts()
-    pairwise, weights, consistency = _generate_ahp(seed, experts)
+    experts = _generate_experts(suppliers, buyers)
+    pairwise, weights, consistency = _generate_ahp(seed, experts, last_year)
     return {
         "Criteria": pd.DataFrame(CRITERIA_ROWS, columns=["entity_type", "criterion", "direction", "qualification_gate"]),
         "Suppliers": suppliers,
@@ -1068,9 +1138,12 @@ def generate_sheets(
         "AHP_Weights_Avg": _average_weights(weights, experts),
         "AHP_Consistency": consistency,
         "Config": config,
-        "DEMATEL_Direct": _generate_dematel(seed, experts),
+        "DEMATEL_Direct": _generate_dematel(seed, experts, last_year),
         "Fuzzy_TOPSIS_Scale": pd.DataFrame(FUZZY_TOPSIS_SCALE, columns=["linguistic_rating", "l", "m", "u"]),
-        "Fuzzy_TOPSIS_Ratings": _generate_fuzzy_ratings(seed, experts, {"supplier": supplier_ratings, "buyer": buyer_ratings}, qualification),
+        "Fuzzy_TOPSIS_Ratings": _generate_fuzzy_ratings(
+            seed, experts, {"supplier": supplier_ratings, "buyer": buyer_ratings}, qualification, industry_of, last_year
+        ),
+        "Terminated_Pairs": _generate_terminated_pairs(seed, suppliers, buyers, last_year),
     }
 
 
@@ -1167,11 +1240,12 @@ def _store_formula_values_and_fix_metadata(path: Path, fuzzy: pd.DataFrame) -> N
     temporary.replace(path)
 
 
-def workbook_filename(seed: int, n_suppliers: int = DEFAULT_SUPPLIERS, n_buyers: int = DEFAULT_BUYERS) -> str:
-    """File name for a workbook; other company numbers get their own name, so they never replace the standard file."""
-    if (n_suppliers, n_buyers) == (DEFAULT_SUPPLIERS, DEFAULT_BUYERS):
-        return f"syn_data_seed{seed}.xlsx"
-    return f"syn_data_seed{seed}_{n_suppliers}sup_{n_buyers}buy.xlsx"
+def workbook_filename(
+    seed: int, n_suppliers: int = DEFAULT_SUPPLIERS, n_buyers: int = DEFAULT_BUYERS, industry: str = DEFAULT_INDUSTRY
+) -> str:
+    """File name for a workbook. It names the size and industry, so one workbook never replaces another."""
+    slug = re.sub(r"[^a-z0-9]+", "_", industry.lower()).strip("_")
+    return f"syn_data_seed{seed}_{n_suppliers}sup_{n_buyers}buy_{slug}.xlsx"
 
 
 def generate_workbook(
@@ -1180,40 +1254,39 @@ def generate_workbook(
     tfn_delta: float = DEFAULT_TFN_DELTA,
     n_suppliers: int = DEFAULT_SUPPLIERS,
     n_buyers: int = DEFAULT_BUYERS,
+    industry: str = DEFAULT_INDUSTRY,
 ) -> Path:
     """Generate the full workbook for a seed and write it to path."""
-    return write_workbook(generate_sheets(seed, tfn_delta, n_suppliers, n_buyers), path)
+    return write_workbook(generate_sheets(seed, tfn_delta, n_suppliers, n_buyers, industry), path)
 
 
-def expert_weight_scenarios(seed: int, entity_type: str) -> list[dict]:
-    """Per scenario, each expert's AHP weight next to the average, highest average first. Same values as the workbook."""
-    experts = _generate_experts()
-    _, weights, _ = _generate_ahp(seed, experts)
-    average = _average_weights(weights, experts)
-    average = average[average.entity_type == entity_type]
+def expert_weight_scenarios(sheets: dict[str, pd.DataFrame], entity_type: str) -> list[dict]:
+    """Per company and year, each of its experts' AHP weights next to their average, highest average first."""
+    experts = sheets["Experts"]
+    experts = experts[experts.entity_type == entity_type]
+    weights = dict(tuple(sheets["AHP_Weights"].merge(experts[["expert_id", "company_id"]], on="expert_id").groupby(["company_id", "year"])))
+    panels = dict(tuple(experts.groupby("company_id")))
+    average = sheets["AHP_Weights_Avg"]
     scenarios = []
-    for industry in EXPERT_INDUSTRIES:
-        panel = experts[(experts.industry == industry) & (experts.entity_type == entity_type)]
-        for year in YEARS:
-            scenario_id = _scenario(year, industry)
-            given = weights[(weights.scenario_id == scenario_id) & weights.expert_id.isin(panel.expert_id)]
-            by_criterion = given.pivot(index="criterion", columns="expert_id", values="ahp_weight")
-            rows = average[average.scenario_id == scenario_id].sort_values("avg_ahp_weight", ascending=False, kind="stable")
-            scenarios.append({
-                "scenario_id": scenario_id,
-                "year": year,
-                "industry": industry,
-                "experts": panel[["expert_id", "role"]].to_dict("records"),
-                "rows": [
-                    {
-                        "criterion": row.criterion,
-                        "expert_weights": by_criterion.loc[row.criterion].to_dict(),
-                        "avg_ahp_weight": float(row.avg_ahp_weight),
-                        "expert_count": int(row.expert_count),
-                    }
-                    for row in rows.itertuples(index=False)
-                ],
-            })
+    for (company_id, year), rows in average[average.entity_type == entity_type].groupby(["company_id", "year"]):
+        by_criterion = weights[(company_id, year)].pivot(index="criterion", columns="expert_id", values="ahp_weight")
+        panel = panels[company_id]
+        scenarios.append({
+            "company_id": company_id,
+            "scenario_id": rows.scenario_id.iloc[0],
+            "year": int(year),
+            "industry": panel.industry.iloc[0],
+            "experts": panel[["expert_id", "role"]].to_dict("records"),
+            "rows": [
+                {
+                    "criterion": row.criterion,
+                    "expert_weights": by_criterion.loc[row.criterion].to_dict(),
+                    "avg_ahp_weight": float(row.avg_ahp_weight),
+                    "expert_count": int(row.expert_count),
+                }
+                for row in rows.sort_values("avg_ahp_weight", ascending=False, kind="stable").itertuples(index=False)
+            ],
+        })
     return scenarios
 
 

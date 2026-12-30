@@ -137,13 +137,13 @@ export const FuzzyTopsisExpertPairwiseCard: React.FC<FuzzyTopsisExpertPairwiseCa
             <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
               <span>Expert Pairwise Comparison Matrices</span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                {experts.length} Industry Experts Panel
+                {experts.length} Experts
               </span>
             </h3>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Observe the 1–9 Saaty judgments and Triangular Fuzzy Numbers (TFNs) provided by the{" "}
-            <strong>{experts.length} industry experts</strong> to establish the Fuzzy AHP criteria weights.
+            <strong>{experts.length} experts</strong> to establish the Fuzzy AHP criteria weights.
           </p>
         </div>
 
@@ -189,7 +189,7 @@ export const FuzzyTopsisExpertPairwiseCard: React.FC<FuzzyTopsisExpertPairwiseCa
                     }`}
                   >
                     <span className="font-mono">{exp.expert_id.replace("EXP-", "Expert ")}</span>
-                    <span className="text-[10px] ml-1.5 opacity-80">({exp.role})</span>
+                    <span className="text-[10px] ml-1.5 opacity-80">({exp.company_id ? `${exp.company_id}, ` : ""}{exp.role})</span>
                   </button>
                 );
               })}

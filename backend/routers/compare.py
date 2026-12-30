@@ -11,6 +11,8 @@ from scipy.stats import kendalltau
 from app.core.fuzzy_topsis import FuzzyTOPSISSolver
 from app.core.topsis import TOPSISSolver
 from app.core.vikor import VIKORSolver
+from app.core.workbook_inputs import aggregated_ratings
+from backend.routers.generator import scenario_ratings
 from backend.schemas import (
     CompareRequest,
     CompareResponse,
@@ -87,9 +89,19 @@ def compare_mcdm_methods(request: CompareRequest) -> CompareResponse:
 
             elif method == "FUZZY_TOPSIS":
                 solver = FuzzyTOPSISSolver()
-                df_res = solver.solve(
-                    request.weights, scores_df, criteria_types=criteria_types, fuzzify_scalars=True
-                )
+                ratings = scenario_ratings(request.scenario, scores_df, criteria_names)
+                if ratings is None:
+                    df_res = solver.solve(
+                        request.weights, scores_df, criteria_types=criteria_types, fuzzify_scalars=True
+                    )
+                else:
+                    df_res = solver.analyze(
+                        aggregated_ratings(ratings, alt_ids, criteria_names),
+                        weights=request.weights,
+                        criteria_types=criteria_types,
+                        alternative_ids=alt_ids,
+                        criteria_names=criteria_names,
+                    ).result_df
                 rankings = []
                 for _, r in df_res.iterrows():
                     aid = str(r["ID"])
@@ -175,6 +187,8 @@ def compare_mcdm_methods(request: CompareRequest) -> CompareResponse:
             rank_shift_metrics=rank_shift_metrics,
         )
 
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

@@ -54,8 +54,9 @@ const DEFAULT_SIZE_LIMITS: WorkbookOverview["size_limits"] = {
   min: 5,
   max_suppliers: 500,
   max_buyers: 200,
-  default_suppliers: 100,
-  default_buyers: 25,
+  default_suppliers: 15,
+  default_buyers: 5,
+  default_industry: "Automotive",
 };
 
 interface GeneratorPageProps {
@@ -63,14 +64,15 @@ interface GeneratorPageProps {
 }
 
 export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) => {
-  const { activeSeed, tfnDelta, role, loadGeneratedWorkbookScenario, generatorSizes, setGeneratorSizes } = useMCDM();
+  const { tfnDelta, role, loadGeneratedWorkbookScenario, generatorSizes, setGeneratorSizes } = useMCDM();
 
   // Generator parameters
-  const [seed, setSeed] = useState<number>(activeSeed ?? 42);
+  const [seed, setSeed] = useState<number>(generatorSizes.seed);
   const [delta, setDelta] = useState<number>(tfnDelta ?? 1);
   // Kept as text so a number can be cleared and retyped; checked when the workbook is generated
   const [supplierCount, setSupplierCount] = useState<string>(String(generatorSizes.suppliers));
   const [buyerCount, setBuyerCount] = useState<string>(String(generatorSizes.buyers));
+  const [marketIndustry, setMarketIndustry] = useState<string>(generatorSizes.industry);
 
   // Workbook overview & sheets state
   const [overview, setOverview] = useState<WorkbookOverview | null>(null);
@@ -123,7 +125,8 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
     targetSeed: number = seed,
     targetDelta: number = delta,
     targetSuppliers: string = supplierCount,
-    targetBuyers: string = buyerCount
+    targetBuyers: string = buyerCount,
+    targetIndustry: string = marketIndustry
   ) => {
     const suppliers = Number(targetSuppliers);
     const buyers = Number(targetBuyers);
@@ -139,12 +142,20 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
     setLoadingWorkbook(true);
     setError(null);
     try {
-      const res = await api.getGeneratedWorkbook(targetSeed, targetDelta, activeSheet, pageSize, suppliers, buyers);
+      const res = await api.getGeneratedWorkbook(targetSeed, targetDelta, activeSheet, pageSize, suppliers, buyers, targetIndustry);
       setOverview(res.overview);
       setSheets(res.sheets);
       setSheetPreview(res.initial_preview);
       setPage(1);
-      setGeneratorSizes({ suppliers: res.overview.supplier_count, buyers: res.overview.buyer_count });
+      setGeneratorSizes({
+        seed: res.overview.seed,
+        tfnDelta: res.overview.tfn_delta,
+        suppliers: res.overview.supplier_count,
+        buyers: res.overview.buyer_count,
+        industry: res.overview.market_industry,
+      });
+      // Another market can lack the industry chosen for the last one
+      setLoadIndustry("");
     } catch (err: any) {
       setError(err.message || "Failed to generate workbook preview.");
     } finally {
@@ -168,6 +179,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
           tfn_delta: overview.tfn_delta,
           n_suppliers: overview.supplier_count,
           n_buyers: overview.buyer_count,
+          market_industry: overview.market_industry,
           page,
           page_size: pageSize,
           search: debouncedSearch,
@@ -263,7 +275,8 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
     setDelta(1);
     setSupplierCount(suppliers);
     setBuyerCount(buyers);
-    fetchWorkbookOverview(42, 1, suppliers, buyers);
+    setMarketIndustry(sizeLimits.default_industry);
+    fetchWorkbookOverview(42, 1, suppliers, buyers, sizeLimits.default_industry);
   };
 
   const handleResetCompanyCounts = () => {
@@ -271,7 +284,8 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
     const buyers = String(sizeLimits.default_buyers);
     setSupplierCount(suppliers);
     setBuyerCount(buyers);
-    fetchWorkbookOverview(seed, delta, suppliers, buyers);
+    setMarketIndustry(sizeLimits.default_industry);
+    fetchWorkbookOverview(seed, delta, suppliers, buyers, sizeLimits.default_industry);
   };
 
   // The most companies of the selected pool that the active workbook can load
@@ -294,6 +308,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
         tfn_delta: overview.tfn_delta,
         n_suppliers: overview.supplier_count,
         n_buyers: overview.buyer_count,
+        market_industry: overview.market_industry,
         entity_type: role,
         year: loadYear,
         industry: loadIndustry || overview.expert_industries[0],
@@ -316,6 +331,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
       tfn_delta: String(overview?.tfn_delta ?? delta),
       n_suppliers: String(overview?.supplier_count ?? generatorSizes.suppliers),
       n_buyers: String(overview?.buyer_count ?? generatorSizes.buyers),
+      market_industry: overview?.market_industry ?? generatorSizes.industry,
     }).toString();
 
   const handleDownloadXlsx = () => {
@@ -442,7 +458,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 Workbook Generator Parameters
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                7 independent RNG streams guarantee 100% byte-identical, reproducible workbook output for any given seed and company numbers
+                Independent random streams give a byte-identical, reproducible workbook for any given seed, company numbers and industry
               </p>
             </div>
           </div>
@@ -494,7 +510,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
               <button
                 type="button"
                 onClick={handleResetBenchmarkSeed}
-                title={`Reset to the benchmark workbook: seed 42, Δ 1, ${sizeLimits.default_suppliers} suppliers and ${sizeLimits.default_buyers} buyers`}
+                title={`Reset to the benchmark workbook: seed 42, Δ 1, ${sizeLimits.default_suppliers} suppliers and ${sizeLimits.default_buyers} buyers in ${sizeLimits.default_industry}`}
                 className="flex items-center gap-1 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -536,10 +552,10 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
           <div className="md:col-span-2 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Number of Companies
+                Companies and Industry
               </span>
               <span className="text-[11px] text-slate-400 font-mono">
-                Active: {overview?.supplier_count ?? generatorSizes.suppliers} SUP / {overview?.buyer_count ?? generatorSizes.buyers} BUY
+                Active: {overview?.supplier_count ?? generatorSizes.suppliers} SUP / {overview?.buyer_count ?? generatorSizes.buyers} BUY / {overview?.market_industry ?? generatorSizes.industry}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -567,10 +583,24 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                   className="w-24 px-3 py-1.5 text-sm font-mono font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
                 />
               </label>
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <span>Industry</span>
+                <select
+                  value={marketIndustry}
+                  onChange={(e) => setMarketIndustry(e.target.value)}
+                  className="px-3 py-1.5 text-sm font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-500"
+                >
+                  {(overview?.market_industries ?? [marketIndustry]).map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button
                 type="button"
                 onClick={handleResetCompanyCounts}
-                title={`Reset to ${sizeLimits.default_suppliers} suppliers and ${sizeLimits.default_buyers} buyers and regenerate`}
+                title={`Reset to ${sizeLimits.default_suppliers} suppliers and ${sizeLimits.default_buyers} buyers in ${sizeLimits.default_industry} and regenerate`}
                 className="flex items-center gap-1 px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-semibold transition-colors"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -579,7 +609,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 </span>
               </button>
               <span className="text-xs text-slate-500 dark:text-slate-400">
-                Suppliers {sizeLimits.min}–{sizeLimits.max_suppliers}, buyers {sizeLimits.min}–{sizeLimits.max_buyers}. Industry, country, company-size, and event counts scale with the numbers. Click Generate Workbook to apply.
+                Suppliers {sizeLimits.min}–{sizeLimits.max_suppliers}, buyers {sizeLimits.min}–{sizeLimits.max_buyers}. Companies deal with their own industry, so one industry gives the most possible pairs. Large markets need &ldquo;All industries&rdquo;. Click Generate Workbook to apply.
               </span>
             </div>
           </div>
@@ -669,7 +699,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 <span>Load Scenario into Pipeline</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Replaces the current company scores, judgments, weights and DEMATEL matrix with one scenario from workbook seed #{overview.seed}: an industry and a year. Its 5 {role} experts each keep their own matrix, as in AHP_Pairwise, and the weights are the average of theirs. Only that industry&apos;s qualified {role}s are loaded, since its experts judge their own industry. Enter a max number to load only the first ones by ID. Companies that failed a qualification gate that year are never loaded.
+                Replaces the current company scores, judgments, weights and DEMATEL matrix with one scenario from workbook seed #{overview.seed}: an industry and a year. The {role}s are judged by the experts of every {role === "supplier" ? "buyer" : "supplier"} in that industry, 5 per company, who each keep their own matrix, as in AHP_Pairwise. The weights are the average of theirs. Enter a max number to load only the first ones by ID. Companies that failed a qualification gate that year are never loaded.
               </p>
             </div>
 
@@ -689,7 +719,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 </select>
               </label>
               <label className="flex items-center gap-1.5">
-                <span>Experts</span>
+                <span>Industry</span>
                 <select
                   value={loadIndustry || overview.expert_industries[0]}
                   onChange={(e) => setLoadIndustry(e.target.value)}
@@ -739,7 +769,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                   Loaded {loadedScenario.summary.loaded_alternatives} of {loadedScenario.summary.total_qualified_in_year} qualified {loadedScenario.industry} {role}s for {loadedScenario.year} (seed #{loadedScenario.seed}). {loadedScenario.summary.excluded_unqualified_ids.length} failed a gate and were excluded.
                 </p>
                 <p>
-                  Judgments from scenario {loadedScenario.scenario_id}: the {loadedScenario.summary.experts_in_panel} {loadedScenario.industry} experts, each with their own matrix (CR up to {loadedScenario.summary.individual_cr_max.toFixed(4)}). The final weights average their Fuzzy AHP weights; their AHP weights average to the AHP_Weights_Avg row.
+                  Judgments from scenario {loadedScenario.scenario_id}: the {loadedScenario.summary.experts_in_panel} experts of all {loadedScenario.industry} {role === "supplier" ? "buyers" : "suppliers"}, 5 per company, each with their own matrix (CR up to {loadedScenario.summary.individual_cr_max.toFixed(4)}). The final weights are the market average of their Fuzzy AHP weights.
                 </p>
               </div>
               {onNavigateTab && (

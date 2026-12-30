@@ -1,85 +1,27 @@
 import React, { useState } from "react";
 import {
-  CheckCircle2,
   Columns,
   Eye,
   Info,
   Layers,
   Sparkles,
   Table2,
-  UserCheck,
   Users,
 } from "lucide-react";
-import { AlternativeDef } from "../types/api";
-import { ExpertPanel } from "../context/MCDMContext";
 
 export interface FuzzyTopsisStepsCardProps {
   title?: string;
   intermediates?: Record<string, any> | null;
   criteriaNames: string[];
-  expertPanel?: ExpertPanel | null;
-  alternatives?: AlternativeDef[];
 }
 
-interface ExpertMeta {
+// One expert's own ratings, as the server read them from the workbook
+interface ExpertEvaluation {
   id: string;
-  name: string;
+  company_id: string;
   role: string;
-  shortRole: string;
-  domain: string;
-  cr: number;
+  ratings: Record<string, Record<string, { label: string; tfn: number[] }>>;
 }
-
-const DEFAULT_EXPERTS: ExpertMeta[] = [
-  {
-    id: "EXP-00001",
-    name: "Dr. Evelyn Reed",
-    role: "Head of Strategic Procurement",
-    shortRole: "Procurement",
-    domain: "Cost structure, commercial pricing, contractual terms & supplier reliability",
-    cr: 0.038,
-  },
-  {
-    id: "EXP-00002",
-    name: "Marcus Vance",
-    role: "VP of Quality Assurance & Audit",
-    shortRole: "Quality",
-    domain: "Product quality, defect rates, ISO/QA standards & compliance",
-    cr: 0.042,
-  },
-  {
-    id: "EXP-00003",
-    name: "Elena Rostova",
-    role: "Director of Global Supply Chain",
-    shortRole: "Supply Chain",
-    domain: "On-time delivery, lead time, distribution logistics & supply chain flexibility",
-    cr: 0.031,
-  },
-  {
-    id: "EXP-00004",
-    name: "David Kim",
-    role: "Chief Operating Officer (COO)",
-    shortRole: "Operations",
-    domain: "Technical capability, manufacturing process capability & systems integration",
-    cr: 0.047,
-  },
-  {
-    id: "EXP-00005",
-    name: "Sarah Jenkins",
-    role: "Senior Financial Controller",
-    shortRole: "Finance",
-    domain: "Financial stability, credit ratings, solvency ratios & payment performance",
-    cr: 0.035,
-  },
-];
-
-const LINGUISTIC_TFN_SCALE: Record<string, [number, number, number]> = {
-  VH: [7.0, 9.0, 9.0],
-  H: [5.0, 7.0, 9.0],
-  A: [3.0, 5.0, 7.0],
-  L: [1.0, 3.0, 5.0],
-  VL: [1.0, 1.0, 3.0],
-};
 
 function getLinguisticFromTfn(tfn: number[]): {
   code: string;
@@ -134,194 +76,30 @@ function getLinguisticFromTfn(tfn: number[]): {
   };
 }
 
-// Expert domain biases for realistic role-differentiated evaluations
-const EXPERT_BIASES: Record<string, number>[] = [
-  {
-    "Cost / Price Competitiveness": -0.6,
-    "Experience and Track Record": 0.3,
-    "Delivery Performance": -0.2,
-    "Quality Performance": 0.0,
-    "Technical Capability / Process Capability": -0.2,
-    "Financial Stability": 0.0,
-    "Compliance and Sustainability": 0.0,
-    "Flexibility": -0.1,
-    "Systems Integration": -0.3,
-  },
-  {
-    "Quality Performance": -0.8,
-    "Compliance and Sustainability": -0.4,
-    "Technical Capability / Process Capability": 0.2,
-    "Cost / Price Competitiveness": 0.5,
-    "Delivery Performance": 0.0,
-    "Financial Stability": 0.0,
-    "Flexibility": -0.4,
-    "Experience and Track Record": 0.1,
-    "Systems Integration": 0.1,
-  },
-  {
-    "Delivery Performance": -0.6,
-    "Flexibility": 0.5,
-    "Quality Performance": 0.2,
-    "Cost / Price Competitiveness": -0.2,
-    "Technical Capability / Process Capability": -0.1,
-    "Financial Stability": -0.1,
-    "Compliance and Sustainability": 0.0,
-    "Experience and Track Record": 0.2,
-    "Systems Integration": -0.2,
-  },
-  {
-    "Technical Capability / Process Capability": -0.5,
-    "Systems Integration": -0.6,
-    "Flexibility": 0.2,
-    "Quality Performance": 0.1,
-    "Delivery Performance": 0.2,
-    "Cost / Price Competitiveness": -0.1,
-    "Financial Stability": -0.1,
-    "Compliance and Sustainability": 0.1,
-    "Experience and Track Record": -0.2,
-  },
-  {
-    "Financial Stability": -0.6,
-    "Cost / Price Competitiveness": -0.7,
-    "Compliance and Sustainability": 0.2,
-    "Quality Performance": -0.3,
-    "Delivery Performance": 0.1,
-    "Technical Capability / Process Capability": -0.2,
-    "Flexibility": -0.3,
-    "Experience and Track Record": 0.0,
-    "Systems Integration": -0.1,
-  },
-];
-
 export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
   title = "Fuzzy TOPSIS Step-by-Step Calculation Matrices",
   intermediates,
   criteriaNames,
-  expertPanel,
-  alternatives = [],
 }) => {
   const [expanded, setExpanded] = useState(true);
   const [stepTab, setStepTab] = useState<"x" | "r" | "v" | "ideal" | "dist">("x");
 
-  // Step 1 Expert Selection State: "consolidated" | 0..4 (expert index) | "side_by_side"
+  // Step 1 view: "consolidated", "expert_<index>" or "side_by_side"
   const [step1View, setStep1View] = useState<string>("consolidated");
   const [selectedAltFilter, setSelectedAltFilter] = useState<string>("all");
 
-  // Build expert metadata list (declared unconditionally at top)
-  const expertsList: ExpertMeta[] = React.useMemo(() => {
-    if (expertPanel?.experts && expertPanel.experts.length > 0) {
-      return expertPanel.experts.map((exp, idx) => ({
-        id: exp.expert_id,
-        name: DEFAULT_EXPERTS[idx % DEFAULT_EXPERTS.length].name,
-        role: exp.role || DEFAULT_EXPERTS[idx % DEFAULT_EXPERTS.length].role,
-        shortRole: DEFAULT_EXPERTS[idx % DEFAULT_EXPERTS.length].shortRole,
-        domain: DEFAULT_EXPERTS[idx % DEFAULT_EXPERTS.length].domain,
-        cr: exp.cr,
-      }));
-    }
-    return DEFAULT_EXPERTS;
-  }, [expertPanel]);
+  // Present only when the matrix is an unchanged generated scenario
+  const expertsList: ExpertEvaluation[] = intermediates?.expert_evaluations ?? [];
+  const hasRatings = expertsList.length > 0;
 
-  // Compute expert evaluation for an alternative on a criterion
+  // Views of single experts end when the next data has no expert ratings
+  React.useEffect(() => {
+    setStep1View("consolidated");
+  }, [hasRatings]);
+
   const getExpertCell = (altId: string, criterion: string, expertIdx: number) => {
-    // 1. If backend returned multi-expert evaluations in intermediates, use directly
-    const backendEvaluations = intermediates?.expert_evaluations;
-    if (backendEvaluations && backendEvaluations[expertIdx]?.ratings?.[altId]?.[criterion]) {
-      const entry = backendEvaluations[expertIdx].ratings[altId][criterion];
-      const ling = getLinguisticFromTfn(entry.tfn);
-      return {
-        code: entry.code || ling.code,
-        label: ling.label,
-        tfn: entry.tfn,
-        bg: ling.bg,
-        text: ling.text,
-        border: ling.border,
-      };
-    }
-
-    // 2. Realistic role-differentiated evaluation based on raw score or consolidated center
-    const altObj = alternatives.find((a) => a.id === altId);
-    const consolidatedTfn = intermediates?.fuzzy_decision_matrix?.[altId]?.[criterion] ?? [0, 0, 0];
-    const rawVal =
-      typeof altObj?.scores?.[criterion] === "number"
-        ? Number(altObj.scores[criterion])
-        : consolidatedTfn[1] > 0
-        ? consolidatedTfn[1]
-        : null;
-
-    if (rawVal !== null) {
-      let base = 2;
-      if (rawVal >= 8.5) base = 4;
-      else if (rawVal >= 6.5) base = 3;
-      else if (rawVal >= 4.5) base = 2;
-      else if (rawVal >= 2.5) base = 1;
-      else base = 0;
-
-      const roleDeltas: Record<string, number>[] = [
-        { "Cost / Price Competitiveness": -1, "Experience and Track Record": 1, "Delivery Performance": 0 },
-        { "Quality Performance": -1, "Compliance and Sustainability": -1, "Technical Capability / Process Capability": 1 },
-        { "Delivery Performance": -1, "Flexibility": 1, "Quality Performance": 0 },
-        { "Technical Capability / Process Capability": -1, "Systems Integration": -1, "Flexibility": 0 },
-        { "Financial Stability": -1, "Cost / Price Competitiveness": -1, "Compliance and Sustainability": 0 },
-      ];
-
-      let delta: number;
-      const roleDelta = roleDeltas[expertIdx % roleDeltas.length]?.[criterion];
-      if (roleDelta !== undefined) {
-        delta = roleDelta;
-      } else {
-        const str = `${altId}:${criterion}:${expertIdx}`;
-        let hash = 0;
-        for (let i = 0; i < str.length; i++) {
-          hash = (hash << 5) - hash + str.charCodeAt(i);
-          hash |= 0;
-        }
-        const options = expertIdx === 2 || expertIdx === 3 ? [-1, 0, 0, 1] : [-1, -1, 0, 1];
-        delta = options[Math.abs(hash) % options.length];
-      }
-
-      const strSub = `${expertIdx}:${criterion}:${altId}`;
-      let hashSub = 0;
-      for (let i = 0; i < strSub.length; i++) {
-        hashSub = (hashSub << 5) - hashSub + strSub.charCodeAt(i);
-        hashSub |= 0;
-      }
-      if (expertIdx === Math.abs(hashSub) % 5) {
-        delta = Math.max(-1, Math.min(1, delta + (Math.abs(hashSub) % 2 === 0 ? 1 : -1)));
-      }
-
-      const level = Math.max(0, Math.min(4, base + delta));
-      const codes = ["VL", "L", "A", "H", "VH"];
-      const tfns = [
-        [1.0, 1.0, 3.0],
-        [1.0, 3.0, 5.0],
-        [3.0, 5.0, 7.0],
-        [5.0, 7.0, 9.0],
-        [7.0, 9.0, 9.0],
-      ];
-      const code = codes[level];
-      const tfn = tfns[level];
-      const ling = getLinguisticFromTfn(tfn);
-      return {
-        code,
-        label: ling.label,
-        tfn,
-        bg: ling.bg,
-        text: ling.text,
-        border: ling.border,
-      };
-    }
-
-    // 3. Fallback from consolidated matrix
-    const ling = getLinguisticFromTfn(consolidatedTfn);
-    return {
-      code: ling.code,
-      label: ling.label,
-      tfn: consolidatedTfn,
-      bg: ling.bg,
-      text: ling.text,
-      border: ling.border,
-    };
+    const tfn = expertsList[expertIdx]?.ratings[altId]?.[criterion]?.tfn;
+    return tfn ? { tfn, ...getLinguisticFromTfn(tfn) } : null;
   };
 
   const selectedExpertIdx =
@@ -435,33 +213,32 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                     }`}
                   >
                     <Layers className="w-3 h-3" />
-                    <span>Consolidated Panel (All 5 Experts)</span>
+                    <span>{hasRatings ? `Consolidated Panel (All ${expertsList.length} Experts)` : "Raw scores as linguistic terms"}</span>
                   </button>
 
-                  {/* Individual 5 Experts */}
-                  {expertsList.map((exp, idx) => {
-                    const key = `expert_${idx}`;
-                    const isActive = step1View === key;
-                    return (
-                      <button
-                        key={exp.id}
-                        type="button"
-                        onClick={() => setStep1View(key)}
-                        className={`px-2 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
-                          isActive
-                            ? "bg-[#0f4662] text-white shadow-sm"
-                            : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
-                        }`}
-                      >
-                        <UserCheck className="w-3 h-3 text-brand-400" />
-                        <span>
-                          E{idx + 1}: {exp.shortRole}
-                        </span>
-                      </button>
-                    );
-                  })}
+                  {/* Individual experts */}
+                  {hasRatings && (
+                    <select
+                      aria-label="One expert's ratings"
+                      value={step1View.startsWith("expert_") ? step1View : ""}
+                      onChange={(e) => setStep1View(e.target.value || "consolidated")}
+                      className={`px-2 py-1 text-xs font-semibold rounded-lg border cursor-pointer ${
+                        currentExpert
+                          ? "bg-[#0f4662] text-white border-[#0f4662]"
+                          : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                      }`}
+                    >
+                      <option value="">One expert…</option>
+                      {expertsList.map((exp, idx) => (
+                        <option key={exp.id} value={`expert_${idx}`}>
+                          {exp.id} · {exp.company_id} · {exp.role}
+                        </option>
+                      ))}
+                    </select>
+                  )}
 
                   {/* Side-by-side synthesis view */}
+                  {hasRatings && (
                   <button
                     type="button"
                     onClick={() => setStep1View("side_by_side")}
@@ -474,6 +251,7 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                     <Columns className="w-3 h-3" />
                     <span>All Experts Synthesis (Side-by-Side)</span>
                   </button>
+                  )}
                 </div>
               </div>
 
@@ -482,10 +260,17 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                 <div className="p-3 bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 rounded-xl text-xs space-y-1.5">
                   <div className="flex items-center gap-1.5 font-bold text-blue-900 dark:text-blue-300">
                     <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                    <span>Step 1: Consolidated Group Decision Matrix (X̃) across all 5 Industry Experts</span>
+                    <span>Step 1: Consolidated Group Decision Matrix (X̃) {hasRatings ? `across all ${expertsList.length} Experts` : "from the raw scores"}</span>
                   </div>
+                  {!hasRatings && (
+                    <p className="text-[11px] text-blue-800/90 dark:text-blue-300/90 leading-relaxed">
+                      No expert rated this data (it was typed in, imported, edited or is the demo), so each raw score is turned
+                      into its linguistic term: below 3 VL, below 5 L, below 7 A, below 8.5 H, otherwise VH.
+                    </p>
+                  )}
+                  {hasRatings && (<>
                   <p className="text-[11px] text-blue-800/90 dark:text-blue-300/90 leading-relaxed">
-                    This matrix retains the <strong>consolidated panel consensus</strong>. In Fuzzy TOPSIS group decision making (Chen 2000 &amp; Manoj Mathew formulation), evaluations from all <strong>5 experts</strong> (Procurement, Quality, Supply Chain, Operations, Finance) are aggregated into Triangular Fuzzy Numbers <span className="font-mono font-semibold">(a, b, c)</span> using:
+                    This matrix retains the <strong>consolidated panel consensus</strong>. In Fuzzy TOPSIS group decision making (Chen 2000 &amp; Manoj Mathew formulation), the ratings of all <strong>{expertsList.length} experts</strong> in the workbook&apos;s Fuzzy_TOPSIS_Ratings sheet, 5 per company, are aggregated into Triangular Fuzzy Numbers <span className="font-mono font-semibold">(a, b, c)</span> using:
                   </p>
                   <div className="flex flex-wrap gap-2 text-[11px] font-mono text-blue-950 dark:text-blue-200">
                     <span className="px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/60 border border-blue-200 dark:border-blue-800">
@@ -498,6 +283,7 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                       c_ij = max_k(c_ijk) [Optimistic upper bound]
                     </span>
                   </div>
+                  </>)}
                   <p className="text-[10.5px] text-blue-700/80 dark:text-blue-400/80">
                     Standard 5-point linguistic scale: <strong>Very Low (VL)</strong> = (1, 1, 3) | <strong>Low (L)</strong> = (1, 3, 5) | <strong>Average (A)</strong> = (3, 5, 7) | <strong>High (H)</strong> = (5, 7, 9) | <strong>Very High (VH)</strong> = (7, 9, 9).
                   </p>
@@ -514,23 +300,16 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                       </div>
                       <div>
                         <span className="font-bold text-slate-800 dark:text-slate-200 text-xs">
-                          {currentExpert.name}
+                          {currentExpert.id}
                         </span>
                         <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-1.5">
-                          ({currentExpert.role})
+                          ({currentExpert.role}, {currentExpert.company_id})
                         </span>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 text-[10.5px] font-semibold rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      CR = {currentExpert.cr.toFixed(3)} (Consistent)
-                    </span>
                   </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                    <strong>Stakeholder Focus:</strong> {currentExpert.domain}
-                  </p>
                   <p className="text-[10.5px] text-slate-500 dark:text-slate-400 italic">
-                    Showing individual expert linguistic evaluations and TFNs. In Chen (2000), this expert&apos;s ratings are aggregated with the other 4 experts using min, mean, and max operators to form the Consolidated Decision Matrix.
+                    Showing individual expert linguistic evaluations and TFNs. In Chen (2000), this expert&apos;s ratings are aggregated with the other {expertsList.length - 1} experts using min, mean, and max operators to form the Consolidated Decision Matrix.
                   </p>
                 </div>
               )}
@@ -563,7 +342,7 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                     </div>
                   </div>
                   <p className="text-[11px] text-purple-800/90 dark:text-purple-300/90 leading-relaxed">
-                    Compare how each of the <strong>5 experts</strong> rated each supplier on every criterion side-by-side, and verify how they merge mathematically into the <strong>Consolidated X̃</strong> column via <span className="font-mono font-semibold">a = min, b = mean, c = max</span>.
+                    Compare how each of the <strong>{expertsList.length} experts</strong> rated each supplier on every criterion side-by-side, and verify how they merge mathematically into the <strong>Consolidated X̃</strong> column via <span className="font-mono font-semibold">a = min, b = mean, c = max</span>.
                   </p>
                 </div>
               )}
@@ -664,9 +443,10 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                   <tr>
                     <th className="p-2.5">Alternative</th>
                     <th className="p-2.5">Criterion</th>
-                    {expertsList.map((exp, idx) => (
+                    {expertsList.map((exp) => (
                       <th key={exp.id} className="p-2 text-center whitespace-nowrap">
-                        E{idx + 1}: {exp.shortRole}
+                        {exp.id}
+                        <div className="font-normal text-[10px]">{exp.company_id} · {exp.role}</div>
                       </th>
                     ))}
                     <th className="p-2.5 text-center bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 font-bold">
@@ -696,6 +476,7 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                             </td>
                             {expertsList.map((exp, eIdx) => {
                               const cell = getExpertCell(id, c, eIdx);
+                              if (!cell) return <td key={exp.id} />;
                               return (
                                 <td key={exp.id} className="p-2 text-center whitespace-nowrap">
                                   <span
@@ -766,6 +547,7 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                           // If in Step 1 and viewing an individual expert
                           if (stepTab === "x" && selectedExpertIdx >= 0) {
                             const cell = getExpertCell(id, c, selectedExpertIdx);
+                            if (!cell) return <td key={c} />;
                             return (
                               <td key={c} className="p-2.5 text-center whitespace-nowrap text-[11px]">
                                 <span

@@ -164,24 +164,24 @@ SHEET_COLUMNS = {
     "Buyer_Ratings": ["entity_id", "year", "criterion", "scenario_id", "raw_value", "gate_status"],
     "Qualification": ["entity_id", "year", "is_qualified"],
     "Events_Log": ["entity_id", "year", "event_type", "impact_magnitude", "affected_criterion"],
-    "Experts": ["expert_id", "industry", "organization_type", "role", "entity_type"],
+    "Experts": ["expert_id", "company_id", "industry", "organization_type", "role", "entity_type"],
     "AHP_Pairwise": ["expert_id", "scenario_id", "year", "criterion_i", "criterion_j", "comparison_value", "linguistic_value"],
     "AHP_Pairwise_Fuzzy": ["expert_id", "scenario_id", "year", "criterion_i", "criterion_j", "l", "m", "u"],
     "AHP_Weights": ["expert_id", "scenario_id", "year", "criterion", "ahp_weight"],
-    "AHP_Weights_Avg": ["scenario_id", "year", "entity_type", "criterion", "avg_ahp_weight", "expert_count"],
+    "AHP_Weights_Avg": ["company_id", "scenario_id", "year", "entity_type", "criterion", "avg_ahp_weight", "expert_count"],
     "AHP_Consistency": ["expert_id", "scenario_id", "year", "lambda_max", "CI", "RI", "CR"],
     "Config": ["parameter", "value", "description"],
     "DEMATEL_Direct": ["expert_id", "scenario_id", "year", "criterion_i", "criterion_j", "influence_value", "linguistic"],
     "Fuzzy_TOPSIS_Scale": ["linguistic_rating", "l", "m", "u"],
     "Fuzzy_TOPSIS_Ratings": ["expert_id", "scenario_id", "year", "entity_id", "criterion", "linguistic_rating", "l", "m", "u"],
+    "Terminated_Pairs": ["buyer_id", "supplier_id", "end_year"],
 }
-# Row counts that do not depend on the number of companies
-FIXED_ROW_COUNTS = {
-    "Criteria": 18, "Experts": 70, "AHP_Pairwise": 15120, "AHP_Pairwise_Fuzzy": 15120, "AHP_Weights": 3780, "AHP_Weights_Avg": 756, "AHP_Consistency": 420,
-    "DEMATEL_Direct": 34020, "Fuzzy_TOPSIS_Scale": 5,
-}
-# The expected counts above are for the standard workbook. Any other number of companies keeps their proportions.
-STANDARD_SUPPLIERS, STANDARD_BUYERS = 100, 25
+PANEL_SIZE = 5   # experts per company, all judging the other side of the market
+# The expected label and event counts above are for 100 suppliers and 25 buyers. Any other number keeps their proportions.
+BASE_SUPPLIERS, BASE_BUYERS = 100, 25
+STANDARD_SUPPLIERS, STANDARD_BUYERS, STANDARD_INDUSTRY = 15, 5, "Automotive"
+ALL_INDUSTRIES = "All industries"
+TERMINATED_SHARE = 0.05
 DEACTIVATION_YEARS = (2020, 2021, 2022)
 RI = {1: 0.0, 2: 0.0, 3: 0.58, 4: 0.90, 5: 1.12, 6: 1.24, 7: 1.32, 8: 1.41, 9: 1.45, 10: 1.49}
 SAATY = {1: "Equal", 2: "Intermediate (2)", 3: "Moderate", 4: "Intermediate (4)", 5: "Strong", 6: "Intermediate (6)", 7: "Very strong", 8: "Intermediate (8)", 9: "Extreme"}
@@ -241,20 +241,31 @@ def scaled(counts: dict[str, int], total: int) -> dict[str, int]:
     return {k: v for k, v in out.items() if v}
 
 
+def last_year(deactivation_year) -> int:
+    return 2023 if pd.isna(deactivation_year) else int(deactivation_year)
+
+
 def value_counts(column: pd.Series) -> dict[str, int]:
     return {str(k): int(v) for k, v in column.value_counts().items()}
 
 
-def expected_row_counts(su: pd.DataFrame, bu: pd.DataFrame) -> dict[str, int]:
-    """Row counts of every sheet except Fuzzy_TOPSIS_Ratings, worked out from the Suppliers and Buyers sheets."""
-    supplier_years = int((su.deactivation_year.fillna(2023) - 2017).sum())
-    buyer_years = len(bu) * len(YEARS)
-    events = sum(round(sum(EXPECTED_EVENT_COUNTS[k].values()) * n / standard) for k, n, standard in (("supplier", len(su), STANDARD_SUPPLIERS), ("buyer", len(bu), STANDARD_BUYERS)))
-    standard_size = (len(su), len(bu)) == (STANDARD_SUPPLIERS, STANDARD_BUYERS)
+def expected_row_counts(su: pd.DataFrame, bu: pd.DataFrame, q: pd.DataFrame) -> dict[str, int]:
+    """Row counts of every sheet, worked out from the Suppliers, Buyers and Qualification sheets."""
+    last = {r.entity_id: 2023 if pd.isna(r.deactivation_year) else int(r.deactivation_year) for frame in (su, bu) for r in frame.itertuples()}
+    supplier_years, buyer_years = (sum(last[e] - 2017 for e in frame.entity_id) for frame in (su, bu))
+    matrices = PANEL_SIZE * (supplier_years + buyer_years)   # one per expert and year their company operates
+    events = sum(round(sum(EXPECTED_EVENT_COUNTS[k].values()) * n / base) for k, n, base in (("supplier", len(su), BASE_SUPPLIERS), ("buyer", len(bu), BASE_BUYERS)))
+    industry = {r.entity_id: r.industry for frame in (su, bu) for r in frame.itertuples()}
+    passed = q[q.is_qualified]
+    # every expert of a company rates each qualified company of the other side of its industry, in the years both operate
+    rated = sum(industry[r.entity_id] == industry[c] and r.year <= last[c] and r.entity_id[:3] != c[:3] for r in passed.itertuples() for c in last)
+    pairs = sum(industry[b] == industry[s] for b in bu.entity_id for s in su.entity_id)
     return {
-        **FIXED_ROW_COUNTS,
-        "Supplier_Ratings": 9 * supplier_years, "Buyer_Ratings": 9 * buyer_years, "Qualification": supplier_years + buyer_years,
-        "Events_Log": events, "Config": 2 if standard_size else 4,
+        "Criteria": 18, "Supplier_Ratings": 9 * supplier_years, "Buyer_Ratings": 9 * buyer_years, "Qualification": supplier_years + buyer_years,
+        "Events_Log": events, "Experts": PANEL_SIZE * (len(su) + len(bu)), "AHP_Pairwise": 36 * matrices, "AHP_Pairwise_Fuzzy": 36 * matrices,
+        "AHP_Weights": 9 * matrices, "AHP_Weights_Avg": 9 * (supplier_years + buyer_years), "AHP_Consistency": matrices, "Config": 5,
+        "DEMATEL_Direct": 81 * matrices, "Fuzzy_TOPSIS_Scale": 5, "Fuzzy_TOPSIS_Ratings": 9 * PANEL_SIZE * rated,
+        "Terminated_Pairs": round(TERMINATED_SHARE * pairs),
     }
 
 
@@ -270,8 +281,9 @@ def validate(path: Path) -> tuple[Report, dict]:
         formulas.close()
         return report, {"agreement": float("nan"), "raw": np.array([])}
     n_suppliers, n_buyers = len(x["Suppliers"]), len(x["Buyers"])
-    standard_size = (n_suppliers, n_buyers) == (STANDARD_SUPPLIERS, STANDARD_BUYERS)
-    wrong = {s: len(x[s]) for s, n in expected_row_counts(x["Suppliers"], x["Buyers"]).items() if len(x[s]) != n}
+    settings = x["Config"].set_index("parameter").value
+    market = settings.get("industry")
+    wrong = {s: len(x[s]) for s, n in expected_row_counts(x["Suppliers"], x["Buyers"], x["Qualification"]).items() if len(x[s]) != n}
     report.check("Row counts", not wrong, str(wrong) if wrong else f"all counts match for {n_suppliers} suppliers and {n_buyers} buyers")
     if wrong:
         formulas.close()
@@ -286,20 +298,21 @@ def validate(path: Path) -> tuple[Report, dict]:
     entities = pd.concat([su, bu], ignore_index=True).set_index("entity_id")
 
     report.check("Criteria sheet", cr.values.tolist() == CRITERIA)
-    ok = (su.entity_id == [f"SUP-{i:05d}" for i in range(1, n_suppliers + 1)]).all() and (bu.entity_id == [f"BUY-{i:05d}" for i in range(1, n_buyers + 1)]).all() and (ex.expert_id == [f"EXP-{i:05d}" for i in range(1, 71)]).all()
+    ok = (su.entity_id == [f"SUP-{i:05d}" for i in range(1, n_suppliers + 1)]).all() and (bu.entity_id == [f"BUY-{i:05d}" for i in range(1, n_buyers + 1)]).all() and (ex.expert_id == [f"EXP-{i:05d}" for i in range(1, len(ex) + 1)]).all()
     report.check("ID formats", ok)
     m = ratings.merge(entities[["industry"]], left_on="entity_id", right_index=True)
-    # 7 industries x 6 years. A workbook with few companies can miss an industry, so only the standard one must have all 42
-    scenarios_ok = m.scenario_id.nunique() == 42 if standard_size else m.scenario_id.nunique() <= 42
+    scenarios_ok = m.scenario_id.nunique() == 6 * entities.industry.nunique()
     report.check("Scenario IDs", (m.scenario_id == "SCN-" + m.year.astype(str) + "-" + m.industry.str[:3].str.upper()).all() and scenarios_ok and sorted(m.year.unique()) == YEARS, f"{m.scenario_id.nunique()} scenarios")
 
     label_ok = True
     for name, frame, kind in (("suppliers", su, "supplier"), ("buyers", bu, "buyer")):
         for col, want in EXPECTED_COUNTS[kind].items():
+            if col == "industry" and market != ALL_INDUSTRIES:   # a one-industry market
+                want = {market: 1}
             label_ok &= value_counts(frame[col]) == scaled(want, len(frame))
     report.check("Company label counts", label_ok)
     # 3 of every 100 suppliers stop operating, in 2020, 2021 and 2022 in turn
-    stopped = sorted(DEACTIVATION_YEARS[i % 3] for i in range(round(3 * n_suppliers / STANDARD_SUPPLIERS)))
+    stopped = sorted(DEACTIVATION_YEARS[i % 3] for i in range(round(3 * n_suppliers / BASE_SUPPLIERS)))
     status_ok = ((su.active_status == "Inactive") == su.deactivation_year.notna()).all() and sorted(su.deactivation_year.dropna().astype(int)) == stopped and bu.active_status.eq("Active").all()
     report.check("Active status and years", status_ok, f"{len(stopped)} inactive suppliers")
 
@@ -326,17 +339,23 @@ def validate(path: Path) -> tuple[Report, dict]:
     active = set(map(tuple, ratings[["entity_id", "year"]].drop_duplicates().values))
     in_years = all(t in active for t in map(tuple, ev[["entity_id", "year"]].values))
     count_ok = all(
-        value_counts(ev[kinds == k].event_type) == scaled(EXPECTED_EVENT_COUNTS[k], round(sum(EXPECTED_EVENT_COUNTS[k].values()) * n / standard))
-        for k, n, standard in (("supplier", n_suppliers, STANDARD_SUPPLIERS), ("buyer", n_buyers, STANDARD_BUYERS))
+        value_counts(ev[kinds == k].event_type) == scaled(EXPECTED_EVENT_COUNTS[k], round(sum(EXPECTED_EVENT_COUNTS[k].values()) * n / base))
+        for k, n, base in (("supplier", n_suppliers, BASE_SUPPLIERS), ("buyer", n_buyers, BASE_BUYERS))
     )
     report.check("Event signs, targets, years, counts", sign_ok and target_ok and in_years and count_ok and np.allclose(ev.impact_magnitude, ev.impact_magnitude.round(2)) and ev.impact_magnitude.abs().max() <= 3, f"impact {ev.impact_magnitude.min()} to {ev.impact_magnitude.max()}")
 
-    # Experts
-    expect = [(i, r, e) for e in ("supplier", "buyer") for i in EXPERT_INDUSTRIES for r in EXPERT_ROLES[e]]
-    report.check("Experts", list(zip(ex.industry, ex.role, ex.entity_type)) == expect and (ex.organization_type == ex.entity_type.map({"supplier": "Buyer", "buyer": "Supplier"})).all())
+    # Experts: 5 per company. A buyer's experts judge the suppliers and a supplier's experts judge the buyers
+    expect = [(c.entity_id, c.industry, r, e) for e, companies in (("supplier", bu), ("buyer", su)) for c in companies.itertuples() for r in EXPERT_ROLES[e]]
+    report.check("Every company has its own 5 experts", list(zip(ex.company_id, ex.industry, ex.role, ex.entity_type)) == expect and (ex.organization_type == ex.entity_type.map({"supplier": "Buyer", "buyer": "Supplier"})).all())
 
     # AHP
     key = ["expert_id", "scenario_id", "year"]
+    panel = ex.set_index("expert_id")
+    active_years = {(e, y) for e in entities.index for y in YEARS if y <= last_year(entities.deactivation_year[e])}
+    judged = pw[key].drop_duplicates()
+    judged_ok = set(zip(judged.expert_id, judged.year)) == {(e, y) for e in ex.expert_id for y in YEARS if (panel.company_id[e], y) in active_years}
+    judged_ok &= (judged.scenario_id == "SCN-" + judged.year.astype(str) + "-" + judged.expert_id.map(panel.industry).str[:3].str.upper()).all()
+    report.check("Every expert judges every year their company operates", judged_ok, f"{len(judged)} matrices")
     weights = aw.set_index(key + ["criterion"]).ahp_weight
     cons = ac.set_index(key)
     gaps = {"w": 0.0, "sum": 0.0, "lambda": 0.0, "ci": 0.0, "cr": 0.0}; ri_ok = True; max_cr = 0.0; n = 0
@@ -351,16 +370,22 @@ def validate(path: Path) -> tuple[Report, dict]:
         gaps["w"] = max(gaps["w"], float(np.abs(stored - w).max())); gaps["sum"] = max(gaps["sum"], abs(float(stored.sum()) - 1))
         gaps["lambda"] = max(gaps["lambda"], abs(row.lambda_max - lam)); gaps["ci"] = max(gaps["ci"], abs(row.CI - ci)); gaps["cr"] = max(gaps["cr"], abs(row.CR - cr_value))
         ri_ok &= row.RI == ri; max_cr = max(max_cr, cr_value); n += 1
-    report.check("AHP weights match eigenvector (1e-4)", gaps["w"] <= TOLERANCE and n == 420, f"largest gap {gaps['w']:.6f}")
+    report.check("AHP weights match eigenvector (1e-4)", gaps["w"] <= TOLERANCE and n == len(ac), f"largest gap {gaps['w']:.6f}")
     report.check("AHP weights sum to 1", gaps["sum"] <= 1e-9, f"largest gap {gaps['sum']:.1e}")
-    avg_key = ["scenario_id", "year", "entity_type", "criterion"]
-    per_group = aw.merge(ex[["expert_id", "entity_type"]], on="expert_id").groupby(avg_key).agg(total=("ahp_weight", "sum"), experts=("expert_id", "nunique"))
+    avg_key = ["company_id", "scenario_id", "year", "entity_type", "criterion"]
+    per_group = aw.merge(ex[["expert_id", "company_id", "entity_type"]], on="expert_id").groupby(avg_key).agg(total=("ahp_weight", "sum"), experts=("expert_id", "nunique"))
     stored_avg = x["AHP_Weights_Avg"].set_index(avg_key)
     same_groups = stored_avg.index.is_unique and set(stored_avg.index) == set(per_group.index)
     avg_gap = float((stored_avg.avg_ahp_weight.reindex(per_group.index) - per_group.total / per_group.experts).abs().max()) if same_groups else float("inf")
-    report.check("AHP_Weights_Avg is the average of the experts", same_groups and avg_gap <= 1e-9 and per_group.experts.eq(5).all() and (stored_avg.expert_count.reindex(per_group.index) == per_group.experts).all(), f"largest gap {avg_gap:.1e}, 5 experts per row")
-    avg_sum_gap = float((stored_avg.groupby(["scenario_id", "entity_type"]).avg_ahp_weight.sum() - 1).abs().max())
-    report.check("AHP_Weights_Avg sums to 1 per scenario and entity type", avg_sum_gap <= 1e-9, f"largest gap {avg_sum_gap:.1e}")
+    report.check("AHP_Weights_Avg is the average of each company's experts", same_groups and avg_gap <= 1e-9 and per_group.experts.eq(5).all() and (stored_avg.expert_count.reindex(per_group.index) == per_group.experts).all(), f"largest gap {avg_gap:.1e}, 5 experts per row")
+    avg_sum_gap = float((stored_avg.groupby(["company_id", "year"]).avg_ahp_weight.sum() - 1).abs().max())
+    report.check("AHP_Weights_Avg sums to 1 per company and year", avg_sum_gap <= 1e-9, f"largest gap {avg_sum_gap:.1e}")
+    # Companies must differ from each other by more than the experts inside one company do, or their rankings would be the same
+    own = aw.merge(ex[["expert_id", "company_id", "entity_type"]], on="expert_id")
+    own = own.assign(log=np.log(own.ahp_weight.clip(lower=1e-4)))
+    inside = own.groupby(["entity_type", "company_id", "year", "criterion"]).log.std().mean()
+    between = own.groupby(["entity_type", "company_id", "scenario_id", "year", "criterion"]).log.mean().groupby(["entity_type", "scenario_id", "year", "criterion"]).std().mean()
+    report.check("Companies differ more than their own experts do", between > inside, f"spread of log weights {between:.2f} between companies, {inside:.2f} inside one")
     report.check("lambda_max, CI, RI, CR match", gaps["lambda"] <= TOLERANCE and gaps["ci"] <= TOLERANCE and gaps["cr"] <= TOLERANCE and ri_ok, f"gaps {gaps['lambda']:.1e}, {gaps['ci']:.1e}, {gaps['cr']:.1e}")
     report.check("Every CR <= 0.10", max_cr <= 0.10 and ac.CR.max() <= 0.10, f"largest CR {max_cr:.4f}")
     report.check("Data reaches the CR limit (largest CR >= 0.08)", max_cr >= 0.08, f"{int((ac.CR > 0.08).sum())} matrices above 0.08")
@@ -370,14 +395,10 @@ def validate(path: Path) -> tuple[Report, dict]:
     report.check("linguistic_value matches Saaty term", (terms == pw.linguistic_value).all())
 
     # TFNs
-    settings = cfg.set_index("parameter").value
     delta = settings["tfn_delta"]
-    # The standard workbook has two rows. Any other size also records its company numbers, which must match the sheets
-    if standard_size:
-        config_ok = list(cfg.parameter) == ["tfn_delta", "seed"]
-    else:
-        config_ok = list(cfg.parameter) == ["tfn_delta", "seed", "n_suppliers", "n_buyers"] and (int(settings["n_suppliers"]), int(settings["n_buyers"])) == (n_suppliers, n_buyers)
-    report.check("Config holds seed and tfn_delta", config_ok and float(delta) > 0, f"tfn_delta={delta}, seed={settings['seed']}" + ("" if standard_size else f", {n_suppliers} suppliers, {n_buyers} buyers"))
+    config_ok = list(cfg.parameter) == ["tfn_delta", "seed", "n_suppliers", "n_buyers", "industry"] and (int(settings["n_suppliers"]), int(settings["n_buyers"])) == (n_suppliers, n_buyers)
+    config_ok &= market in (*EXPERT_INDUSTRIES, ALL_INDUSTRIES)
+    report.check("Config holds the seed and settings", config_ok and float(delta) > 0, f"tfn_delta={delta}, seed={settings['seed']}, {n_suppliers} suppliers, {n_buyers} buyers, {market}")
     keys = ["expert_id", "scenario_id", "year", "criterion_i", "criterion_j"]
     expected = np.array([expected_tfn(float(v), float(delta)) for v in pw.comparison_value])
     stored = fz[["l", "m", "u"]].to_numpy(float)
@@ -396,7 +417,7 @@ def validate(path: Path) -> tuple[Report, dict]:
     dkey = ["expert_id", "scenario_id", "year"]
     d_ok = set(map(tuple, dm[dkey].drop_duplicates().values)) == set(map(tuple, pw[dkey].drop_duplicates().values)) and dm.groupby(dkey).size().eq(81).all()
     diag = dm[dm.criterion_i == dm.criterion_j]
-    report.check("DEMATEL diagonal is 0", d_ok and len(diag) == 3780 and diag.influence_value.eq(0).all())
+    report.check("DEMATEL diagonal is 0", d_ok and len(diag) == 9 * len(ac) and diag.influence_value.eq(0).all())
     report.check("DEMATEL values are integers 0-4", (dm.influence_value == dm.influence_value.round()).all() and dm.influence_value.between(0, 4).all() and (dm.influence_value.map(INFLUENCE) == dm.linguistic).all())
     symmetric = 0
     for _, group in dm.groupby(dkey, sort=False):
@@ -411,13 +432,14 @@ def validate(path: Path) -> tuple[Report, dict]:
     qualified = set(map(tuple, q.loc[q.is_qualified, ["entity_id", "year"]].values))
     rk = ["entity_id", "year", "criterion"]
     items = ratings[[(e, y) in qualified for e, y in zip(ratings.entity_id, ratings.year)]]
-    per = rt.groupby(rk).size()
-    panel_k = int(per.iloc[0]) if len(per) > 0 else 5
-    n_crit = 9
-    expected_rows = panel_k * n_crit * len(qualified)
-    report.check(f"Only qualified companies rated, by {panel_k} experts", set(per.index) == set(map(tuple, items[rk].values)) and per.eq(panel_k).all() and not rt.duplicated(["expert_id"] + rk).any() and len(rt) == expected_rows, f"{len(rt)} rows = {panel_k * n_crit} x {len(qualified)} qualified")
-    panels = rt.assign(t=rt.entity_id.str[:3]).groupby(["scenario_id", "t"]).expert_id.nunique()
-    report.check(f"{panel_k} experts per scenario and entity type", panels.eq(panel_k).all(), f"{len(panels)} panels")
+    raters = rt.assign(company=rt.expert_id.map(panel.company_id))
+    rated_pairs = raters.groupby(["company", "entity_id", "year"]).agg(rows=("criterion", "size"), experts=("expert_id", "nunique"), criteria=("criterion", "nunique"))
+    industry = entities.industry
+    expected_pairs = {(c, e, y) for e, y in qualified for c in entities.index if c[:3] != e[:3] and industry[c] == industry[e] and (c, y) in active_years}
+    pairs_ok = set(rated_pairs.index) == expected_pairs and not rt.duplicated(["expert_id"] + rk).any()
+    report.check(f"Every company's {PANEL_SIZE} experts rate each qualified company across the market", pairs_ok and rated_pairs.rows.eq(9 * PANEL_SIZE).all() and rated_pairs.experts.eq(PANEL_SIZE).all() and rated_pairs.criteria.eq(9).all(), f"{len(rt)} rows = {9 * PANEL_SIZE} x {len(expected_pairs)} company pairs and years")
+    scenario_ok = (rt.scenario_id == "SCN-" + rt.year.astype(str) + "-" + rt.entity_id.map(industry).str[:3].str.upper()).all()
+    report.check("Ratings carry their scenario", scenario_ok)
     j = rt.merge(items[rk + ["raw_value"]], on=rk)
     expected_band = j.raw_value.map(band_of)
     agreement = float((expected_band == j.linguistic_rating).mean()) * 100
@@ -434,12 +456,19 @@ def validate(path: Path) -> tuple[Report, dict]:
     diffs = sr.sort_values(["entity_id", "criterion", "year"]).assign(delta=lambda d: d.groupby(["entity_id", "criterion"]).raw_value.diff())
     joined = cost_ev.merge(diffs, on=["entity_id", "year", "criterion"]).dropna(subset=["delta"])
     event_dir = joined.impact_magnitude.corr(joined.delta)
-    if standard_size:
+    # Strong correlations need many suppliers from different industries; a small market only has to show the right sign
+    if market == ALL_INDUSTRIES and n_suppliers >= BASE_SUPPLIERS:
         direction_ok = rating_dir > 0.85 and event_dir < -0.5
     else:
         direction_ok = rating_dir > 0 and (event_dir < 0 or len(joined) < 10)
-    note = "" if standard_size or len(joined) >= 10 else f" (only {len(joined)} events, too few to judge)"
+    note = "" if len(joined) >= 10 else f" (only {len(joined)} events, too few to judge)"
     report.check("Cost criteria keep their cost direction", cost_criteria == ["Cost / Price Competitiveness"] and direction_ok, f"rating vs raw {rating_dir:.2f}, positive event vs raw {event_dir:.2f}{note}")
+
+    # Relationships that ended
+    ended = x["Terminated_Pairs"]
+    ended_ok = set(ended.buyer_id) <= set(bu.entity_id) and set(ended.supplier_id) <= set(su.entity_id) and not ended.duplicated(["buyer_id", "supplier_id"]).any()
+    ended_ok = ended_ok and all(industry[r.buyer_id] == industry[r.supplier_id] and {(r.buyer_id, r.end_year), (r.supplier_id, r.end_year)} <= active_years for r in ended.itertuples())
+    report.check("Terminated pairs are real pairs that ended while both operated", ended_ok, f"{len(ended)} pairs")
     extras["raw"] = ratings.sort_values(["entity_id", "year", "criterion"]).raw_value.to_numpy()
     return report, extras
 
@@ -448,7 +477,7 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def run_seeds(seeds: list[int], repeat_seed: int, suppliers: int = STANDARD_SUPPLIERS, buyers: int = STANDARD_BUYERS) -> int:
+def run_seeds(seeds: list[int], repeat_seed: int, suppliers: int = STANDARD_SUPPLIERS, buyers: int = STANDARD_BUYERS, industry: str = STANDARD_INDUSTRY) -> int:
     generator = Path(__file__).with_name("generate_data.py")
     results: dict[int, Report] = {}
     extras: dict[int, dict] = {}
@@ -457,7 +486,7 @@ def run_seeds(seeds: list[int], repeat_seed: int, suppliers: int = STANDARD_SUPP
 
         def build(seed: int, name: str) -> Path:
             target = Path(folder) / name
-            command = [sys.executable, str(generator), "--seed", str(seed), "--suppliers", str(suppliers), "--buyers", str(buyers), "--output", str(target)]
+            command = [sys.executable, str(generator), "--seed", str(seed), "--suppliers", str(suppliers), "--buyers", str(buyers), "--industry", industry, "--output", str(target)]
             subprocess.run(command, check=True, capture_output=True, text=True)
             return target
 
@@ -504,9 +533,10 @@ def main() -> int:
     parser.add_argument("--repeat-seed", type=int, default=42, help="Seed generated twice to compare the files (default: 42)")
     parser.add_argument("--suppliers", type=int, default=STANDARD_SUPPLIERS, help=f"With --seeds: number of suppliers to generate (default: {STANDARD_SUPPLIERS})")
     parser.add_argument("--buyers", type=int, default=STANDARD_BUYERS, help=f"With --seeds: number of buyers to generate (default: {STANDARD_BUYERS})")
+    parser.add_argument("--industry", default=STANDARD_INDUSTRY, help=f"With --seeds: industry of every company, or '{ALL_INDUSTRIES}' (default: {STANDARD_INDUSTRY})")
     args = parser.parse_args()
     if args.seeds:
-        return run_seeds(args.seeds, args.repeat_seed if args.repeat_seed in args.seeds else args.seeds[0], args.suppliers, args.buyers)
+        return run_seeds(args.seeds, args.repeat_seed if args.repeat_seed in args.seeds else args.seeds[0], args.suppliers, args.buyers, args.industry)
     if not args.workbook:
         parser.error("give --workbook or --seeds")
     report, extras = validate(args.workbook)
