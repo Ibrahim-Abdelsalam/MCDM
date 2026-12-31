@@ -213,13 +213,19 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                     }`}
                   >
                     <Layers className="w-3 h-3" />
-                    <span>{hasRatings ? `Consolidated Panel (All ${expertsList.length} Experts)` : "Raw scores as linguistic terms"}</span>
+                    <span>
+                      {hasRatings
+                        ? expertsList.length === 1
+                          ? `${expertsList[0].company_id}'s Expert (${expertsList[0].id})`
+                          : `All Companies (${expertsList.length} Organizations · 1 Expert Each)`
+                        : "Raw scores as linguistic terms"}
+                    </span>
                   </button>
 
-                  {/* Individual experts */}
-                  {hasRatings && (
+                  {/* Individual experts (shown only when multiple organizations are loaded) */}
+                  {hasRatings && expertsList.length > 1 && (
                     <select
-                      aria-label="One expert's ratings"
+                      aria-label="One organization's expert ratings"
                       value={step1View.startsWith("expert_") ? step1View : ""}
                       onChange={(e) => setStep1View(e.target.value || "consolidated")}
                       className={`px-2 py-1 text-xs font-semibold rounded-lg border cursor-pointer ${
@@ -228,17 +234,17 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                           : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700"
                       }`}
                     >
-                      <option value="">One expert…</option>
+                      <option value="">One organization&apos;s expert…</option>
                       {expertsList.map((exp, idx) => (
                         <option key={exp.id} value={`expert_${idx}`}>
-                          {exp.id} · {exp.company_id} · {exp.role}
+                          {exp.company_id} · {exp.id} · {exp.role}
                         </option>
                       ))}
                     </select>
                   )}
 
-                  {/* Side-by-side synthesis view */}
-                  {hasRatings && (
+                  {/* Side-by-side synthesis view (shown only when multiple organizations are loaded) */}
+                  {hasRatings && expertsList.length > 1 && (
                   <button
                     type="button"
                     onClick={() => setStep1View("side_by_side")}
@@ -260,7 +266,13 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                 <div className="p-3 bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 rounded-xl text-xs space-y-1.5">
                   <div className="flex items-center gap-1.5 font-bold text-blue-900 dark:text-blue-300">
                     <Users className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-                    <span>Step 1: Consolidated Group Decision Matrix (X̃) {hasRatings ? `across all ${expertsList.length} Experts` : "from the raw scores"}</span>
+                    <span>
+                      {!hasRatings
+                        ? "Step 1: Decision Matrix (X̃) from the raw scores"
+                        : expertsList.length === 1
+                        ? `Step 1: Fuzzy Decision Matrix (X̃) from ${expertsList[0].company_id}'s Expert (${expertsList[0].id})`
+                        : `Step 1: Consolidated Group Decision Matrix (X̃) across ${expertsList.length} Organizations (1 Expert Each)`}
+                    </span>
                   </div>
                   {!hasRatings && (
                     <p className="text-[11px] text-blue-800/90 dark:text-blue-300/90 leading-relaxed">
@@ -270,7 +282,11 @@ export const FuzzyTopsisStepsCard: React.FC<FuzzyTopsisStepsCardProps> = ({
                   )}
                   {hasRatings && (<>
                   <p className="text-[11px] text-blue-800/90 dark:text-blue-300/90 leading-relaxed">
-                    This matrix retains the <strong>consolidated panel consensus</strong>. In Fuzzy TOPSIS group decision making (Chen 2000 &amp; Manoj Mathew formulation), the ratings of all <strong>{expertsList.length} experts</strong> in the workbook&apos;s Fuzzy_TOPSIS_Ratings sheet, 5 per company, are aggregated into Triangular Fuzzy Numbers <span className="font-mono font-semibold">(a, b, c)</span> using:
+                    {expertsList.length === 1 ? (
+                      <>Ratings from <strong>{expertsList[0].company_id}</strong>&apos;s expert (<strong>{expertsList[0].id}</strong>, {expertsList[0].role}) in the workbook&apos;s Fuzzy_TOPSIS_Ratings sheet (1 per company).</>
+                    ) : (
+                      <>This matrix retains the <strong>consolidated market consensus</strong>. In Fuzzy TOPSIS group decision making (Chen 2000 &amp; Manoj Mathew formulation), the ratings of all <strong>{expertsList.length} experts</strong> in the workbook&apos;s Fuzzy_TOPSIS_Ratings sheet, 1 per company, are aggregated into Triangular Fuzzy Numbers <span className="font-mono font-semibold">(a, b, c)</span> using:</>
+                    )}
                   </p>
                   <div className="flex flex-wrap gap-2 text-[11px] font-mono text-blue-950 dark:text-blue-200">
                     <span className="px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/60 border border-blue-200 dark:border-blue-800">

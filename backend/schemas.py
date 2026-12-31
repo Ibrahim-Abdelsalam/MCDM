@@ -188,18 +188,7 @@ class GeneratedScenario(WorkbookSettings):
 
     entity_type: Literal["supplier", "buyer"]
     year: int = Field(..., ge=2018, le=2023)
-    judge_company_id: str | None = Field(None, description="The company whose own experts judge; every company's when omitted")
-
-
-class JudgmentEdit(BaseModel):
-    """One expert's pairwise matrix for one year, used in place of the workbook's."""
-
-    expert_id: str
-    year: int = Field(..., ge=2018, le=2023)
-    matrix: list[list[float]] = Field(..., description="Full reciprocal matrix, criteria in the order of AHP_ORDER")
-
-
-JUDGMENT_EDITS_FIELD = Field(default_factory=list, max_length=2000, description="Edited judgments; the workbook itself does not change")
+    judge_company_id: str | None = Field(None, description="The company whose own expert judges; every company's when omitted")
 
 
 SCENARIO_FIELD = Field(None, description="Where the unchanged matrix comes from; without it, Fuzzy TOPSIS turns each score into its linguistic term")

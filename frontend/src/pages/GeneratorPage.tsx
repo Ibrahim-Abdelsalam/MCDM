@@ -699,7 +699,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                 <span>Load Scenario into Pipeline</span>
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Replaces the current company scores, judgments, weights and DEMATEL matrix with one scenario from workbook seed #{overview.seed}: an industry and a year. The {role}s are judged by the experts of every {role === "supplier" ? "buyer" : "supplier"} in that industry, 5 per company, who each keep their own matrix, as in AHP_Pairwise. The weights are the average of theirs. Enter a max number to load only the first ones by ID. Companies that failed a qualification gate that year are never loaded.
+                Replaces the current company scores, judgments, weights and DEMATEL matrix with one scenario from workbook seed #{overview.seed}: an industry and a year. The {role}s are judged by the expert of every {role === "supplier" ? "buyer" : "supplier"} in that industry, 1 per company, who each keep their own matrix, as in AHP_Pairwise. The weights are the average of theirs. Enter a max number to load only the first ones by ID. Companies that failed a qualification gate that year are never loaded.
               </p>
             </div>
 
@@ -769,7 +769,7 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
                   Loaded {loadedScenario.summary.loaded_alternatives} of {loadedScenario.summary.total_qualified_in_year} qualified {loadedScenario.industry} {role}s for {loadedScenario.year} (seed #{loadedScenario.seed}). {loadedScenario.summary.excluded_unqualified_ids.length} failed a gate and were excluded.
                 </p>
                 <p>
-                  Judgments from scenario {loadedScenario.scenario_id}: the {loadedScenario.summary.experts_in_panel} experts of all {loadedScenario.industry} {role === "supplier" ? "buyers" : "suppliers"}, 5 per company, each with their own matrix (CR up to {loadedScenario.summary.individual_cr_max.toFixed(4)}). The final weights are the market average of their Fuzzy AHP weights.
+                  Judgments from scenario {loadedScenario.scenario_id}: the {loadedScenario.summary.experts_in_panel} experts of all {loadedScenario.industry} {role === "supplier" ? "buyers" : "suppliers"}, 1 per company, each with their own matrix (CR up to {loadedScenario.summary.individual_cr_max.toFixed(4)}). The final weights are the market average of their Fuzzy AHP weights.
                 </p>
               </div>
               {onNavigateTab && (

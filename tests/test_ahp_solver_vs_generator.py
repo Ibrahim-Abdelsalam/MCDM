@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from app.core.ahp import AHPSolver
+from app.core.data_generator import PANEL_SIZE
 
 EXACT_TOL = 1e-9
 WEIGHT_TOL = 1e-4   # stored weights are rounded so they still sum to exactly 1
@@ -56,8 +57,8 @@ def results(platform_sheets):
 
 
 def test_all_matrices_covered(results, platform_sheets):
-    # 5 experts per company, for every year the company operates
-    assert len(results) == 5 * len(platform_sheets["Qualification"]) == len(platform_sheets["AHP_Consistency"])
+    # PANEL_SIZE expert(s) per company, for every year the company operates
+    assert len(results) == PANEL_SIZE * len(platform_sheets["Qualification"]) == len(platform_sheets["AHP_Consistency"])
     assert len({r["key"] for r in results}) == len(results)
 
 

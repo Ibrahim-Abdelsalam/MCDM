@@ -1,8 +1,8 @@
 """How much every company wants each possible partner, by TOPSIS, VIKOR and Fuzzy TOPSIS.
 
-A company ranks the companies on the other side of its industry with its own criterion weights: the average Fuzzy AHP (or
-AHP) weights of its own five experts. TOPSIS and VIKOR rank the raw scores; Fuzzy TOPSIS ranks the ratings those five
-experts gave. This is done separately for each year, and the years are then combined with the year weights.
+A company ranks the companies on the other side of its industry with its own criterion weights: the Fuzzy AHP (or
+AHP) weights of its own expert. TOPSIS and VIKOR rank the raw scores; Fuzzy TOPSIS ranks the ratings that expert
+gave. This is done separately for each year, and the years are then combined with the year weights.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from scipy.stats import spearmanr
 
 from app.core.fuzzy_ahp import average_expert_weights
 from app.core.fuzzy_topsis import FuzzyTOPSISSolver
@@ -25,7 +24,7 @@ from app.core.workbook_inputs import aggregated_ratings, expert_matrix
 METHODS = ("TOPSIS", "VIKOR", "FUZZY_TOPSIS")
 YEAR_WEIGHTS = (0.2, 0.3, 0.5)   # oldest year first
 MIN_COMPANIES = 2   # on each side and in every scored year: a ranking needs something to compare
-MIN_SATISFACTION = 1e-4   # the matching model needs scores above 0, and VIKOR gives its last company exactly 0
+MIN_SATISFACTION = 1e-4   # floor for combined partner scores (VIKOR gives its last company exactly 0)
 
 
 @dataclass(frozen=True, eq=False)
@@ -45,7 +44,7 @@ class YearlyScores:
     supplier_scores: dict[str, np.ndarray]
 
     def satisfaction(self, method: str, year_weights: Sequence[float] = YEAR_WEIGHTS) -> tuple[np.ndarray, np.ndarray]:
-        """The matching model's u (buyers' satisfaction) and v (suppliers'), in (0, 1]: the weighted sum over the years."""
+        """Buyers' scores for suppliers (u) and suppliers' scores for buyers (v), in (0, 1]: weighted sum over the years."""
         theta = np.asarray(year_weights, dtype=float)
         if theta.shape != (len(self.years),) or not np.isfinite(theta).all() or (theta < 0).any() or theta.sum() <= 0:
             raise ValueError(f"Give one weight of at least 0 for each of the years {self.years}, not all 0 (got {tuple(year_weights)}).")
@@ -149,19 +148,3 @@ def yearly_scores(
         buyer_scores=scored["supplier"],
         supplier_scores={method: values.transpose(0, 2, 1) for method, values in scored["buyer"].items()},
     )
-
-
-def method_agreement(scores: YearlyScores, year_weights: Sequence[float] = YEAR_WEIGHTS) -> pd.DataFrame:
-    """How alike two methods order the partners: the average Spearman correlation of the companies' preference orders."""
-    satisfaction = {method: scores.satisfaction(method, year_weights) for method in METHODS}
-    rows = []
-    for a, first in enumerate(METHODS):
-        for second in METHODS[a + 1 :]:
-            (u1, v1), (u2, v2) = satisfaction[first], satisfaction[second]
-            rows.append({
-                "method_1": first,
-                "method_2": second,
-                "buyers": float(np.mean([spearmanr(x, y).statistic for x, y in zip(u1, u2)])),
-                "suppliers": float(np.mean([spearmanr(x, y).statistic for x, y in zip(v1.T, v2.T)])),
-            })
-    return pd.DataFrame(rows)

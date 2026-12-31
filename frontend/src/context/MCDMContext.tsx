@@ -5,7 +5,6 @@ import {
   CriterionDef,
   EntityRole,
   GeneratedScenario,
-  JudgmentEdit,
   LoadIntoPipelineRequest,
   LoadIntoPipelineResponse,
   PanelExpert,
@@ -16,16 +15,16 @@ import { MatchingSettings, readMatchingSettings, workbookKey, writeMatchingSetti
 
 export type DataSource = "demo" | "generated" | "custom";
 
-// The experts of the scenario loaded from a generated workbook: each keeps their own judgments
+// Loaded scenario's expert records: 1 expert per organization (each keeps their own pairwise matrix)
 export interface ExpertPanel {
   scenarioId: string;
   industry: string;
   year: number;
-  // The company all these experts work for; null when they are the experts of every company
+  // The organization whose single expert is selected; null when all organizations are loaded (market average)
   companyId: string | null;
   criteria: string[];
   experts: PanelExpert[];
-  // Average of the experts' AHP weights, the AHP_Weights_Avg row of the workbook
+  // Average of the loaded organizations' AHP weights (equals the single expert's weights when companyId is set)
   crispAverage: Record<string, number>;
 }
 
@@ -94,11 +93,9 @@ interface MCDMContextType {
   // The last generated workbook, kept so the Data Generation page reopens on the same one. The Matching page uses it too
   generatorSizes: GeneratorSizes;
   setGeneratorSizes: React.Dispatch<React.SetStateAction<GeneratorSizes>>;
-  // The user's matching settings and edited judgments, kept in this browser for each workbook
+  // The user's partner ranking settings, kept in this browser for each workbook
   matchingSettingsOf: (workbook: WorkbookSettings) => MatchingSettings;
-  updateMatchingSettings: (workbook: WorkbookSettings, change: Partial<Omit<MatchingSettings, "judgments">>) => void;
-  // Edited judgments also reach the loaded scenario, so every page shows the same weights
-  saveJudgments: (workbook: WorkbookSettings, judgments: JudgmentEdit[]) => Promise<void>;
+  updateMatchingSettings: (workbook: WorkbookSettings, change: Partial<MatchingSettings>) => void;
   savedCompanies: CompanyRecord[];
   refreshCompanies: (entityRole?: EntityRole) => Promise<void>;
   saveCurrentCompany: (companyName: string, scores: Record<string, number>) => Promise<void>;
@@ -259,11 +256,21 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const switchRole = async (newRole: EntityRole) => {
     setRole(newRole);
     try {
+      await loadGeneratedWorkbookScenario({
+        seed: generatorSizes.seed,
+        tfn_delta: generatorSizes.tfnDelta,
+        n_suppliers: generatorSizes.suppliers,
+        n_buyers: generatorSizes.buyers,
+        market_industry: generatorSizes.industry,
+        entity_type: newRole,
+        year: loadedYear ?? 2023,
+        qualified_only: true,
+        persist_companies: false,
+      });
+    } catch {
       await loadDemoData(newRole);
-      await refreshCompanies(newRole);
-    } catch (e) {
-      console.error("Failed to switch role data", e);
     }
+    await refreshCompanies(newRole);
   };
 
   const loadDemoData = async (scenario: "supplier" | "buyer" | "textbook" = role) => {
@@ -417,17 +424,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loadGeneratedWorkbookScenario = async (
     params: LoadIntoPipelineRequest
   ): Promise<LoadIntoPipelineResponse> => {
-    const workbook: WorkbookSettings = {
-      seed: params.seed,
-      tfn_delta: params.tfn_delta,
-      n_suppliers: params.n_suppliers ?? 15,
-      n_buyers: params.n_buyers ?? 5,
-      market_industry: params.market_industry ?? "Automotive",
-    };
-    const judgment_edits = params.judgment_edits ?? matchingSettingsOf(workbook).judgments;
-    const res = await api.loadGeneratedIntoPipeline({ ...params, judgment_edits });
-    // The edits are read again on every load, so they are not part of the kept request
-    setScenarioRequest({ ...params, judgment_edits: undefined });
+    const res = await api.loadGeneratedIntoPipeline(params);
+    setScenarioRequest(params);
     setJudges(res.judges);
     setRole(res.entity_type);
     setCriteria(res.criteria);
@@ -479,16 +477,8 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setMatchingSettings((prev) => ({ ...prev, [key]: next }));
   };
 
-  const updateMatchingSettings = (workbook: WorkbookSettings, change: Partial<Omit<MatchingSettings, "judgments">>) =>
+  const updateMatchingSettings = (workbook: WorkbookSettings, change: Partial<MatchingSettings>) =>
     storeMatchingSettings(workbook, change);
-
-  const saveJudgments = async (workbook: WorkbookSettings, judgments: JudgmentEdit[]) => {
-    storeMatchingSettings(workbook, { judgments });
-    // Weights the user typed on the Weights page (no expert panel) are left alone
-    if (scenario && expertPanel && scenarioRequest && workbookKey(scenario) === workbookKey(workbook)) {
-      await loadGeneratedWorkbookScenario({ ...scenarioRequest, persist_companies: false, judgment_edits: judgments });
-    }
-  };
 
   const addCriterion = (crit: CriterionDef) => {
     if (criteria.some((c) => c.name.toLowerCase() === crit.name.toLowerCase())) return;
@@ -734,7 +724,6 @@ export const MCDMProvider: React.FC<{ children: React.ReactNode }> = ({ children
         selectJudge,
         matchingSettingsOf,
         updateMatchingSettings,
-        saveJudgments,
         generatorSizes,
         setGeneratorSizes,
         savedCompanies,

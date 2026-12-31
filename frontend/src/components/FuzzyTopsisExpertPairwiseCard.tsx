@@ -63,55 +63,40 @@ export const FuzzyTopsisExpertPairwiseCard: React.FC<FuzzyTopsisExpertPairwiseCa
 
   if (criteria.length < 2) return null;
 
-  // Ensure all 5 experts are always available for inspection
+  // One expert per organization; fall back to a single active-matrix expert when no scenario is loaded
   const experts: PanelExpert[] = React.useMemo(() => {
     if (expertPanel?.experts && expertPanel.experts.length > 0) {
       return expertPanel.experts;
     }
-    const roles = [
-      "Procurement Specialist",
-      "Quality Assurance Lead",
-      "Supply Chain Director",
-      "Operations Manager",
-      "Financial Controller",
-    ];
     const n = criteria.length;
     const base =
       activeMatrix.length === n
         ? activeMatrix
         : Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 1)));
-
-    return roles.map((role, idx) => {
-      const mat = base.map((row, i) =>
-        row.map((val, j) => {
-          if (i === j) return 1.0;
-          if (i === idx % n && val < 9) return Math.min(9, val >= 1 ? val + 1 : val);
-          if (j === idx % n && val > 1) return Math.max(1, val - 1);
-          return val;
-        })
-      );
-      for (let i = 0; i < n; i++) {
-        for (let j = i + 1; j < n; j++) {
-          mat[j][i] = Number((1.0 / mat[i][j]).toFixed(4));
-        }
-      }
-      const crValues = [0.038, 0.042, 0.031, 0.047, 0.035];
-      return {
-        expert_id: `EXP-0000${idx + 1}`,
-        role,
-        pairwise_matrix: mat,
-        cr: crValues[idx],
+    return [
+      {
+        expert_id: "EXP-00001",
+        role: "Organization Expert",
+        pairwise_matrix: base,
+        cr: 0,
         ahp_weights: fuzzyAhpWeights,
         fuzzy_weights: fuzzyAhpWeights,
-      };
-    });
+      },
+    ];
   }, [expertPanel, activeMatrix, criteria, fuzzyAhpWeights]);
 
-  const hasExperts = experts.length > 0;
+  React.useEffect(() => {
+    if (selectedExpertIndex >= experts.length) {
+      setSelectedExpertIndex(0);
+    }
+  }, [experts.length, selectedExpertIndex]);
 
-  // Selected matrix (expert 0-4 or -1 for consolidated matrix)
+  const hasExperts = experts.length > 0;
+  const isSingleOrg = experts.length === 1;
+
+  // Selected matrix (index in experts or -1 for market average when multiple organizations are loaded)
   const isExpertSelected = selectedExpertIndex >= 0 && selectedExpertIndex < experts.length;
-  const currentExpert = isExpertSelected ? experts[selectedExpertIndex] : null;
+  const currentExpert = isExpertSelected ? experts[selectedExpertIndex] : isSingleOrg ? experts[0] : null;
 
   const currentMatrix =
     currentExpert && currentExpert.pairwise_matrix.length === criteria.length
@@ -135,15 +120,23 @@ export const FuzzyTopsisExpertPairwiseCard: React.FC<FuzzyTopsisExpertPairwiseCa
               <Users className="w-4 h-4" />
             </span>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <span>Expert Pairwise Comparison Matrices</span>
+              <span>{isSingleOrg ? "Organization Expert Pairwise Matrix" : "Organization Pairwise Comparison Matrices"}</span>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                {experts.length} Experts
+                {isSingleOrg ? `1 Expert (${experts[0].company_id ?? "Organization"})` : `${experts.length} Organizations · 1 Expert Each`}
               </span>
             </h3>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Observe the 1–9 Saaty judgments and Triangular Fuzzy Numbers (TFNs) provided by the{" "}
-            <strong>{experts.length} experts</strong> to establish the Fuzzy AHP criteria weights.
+            {isSingleOrg ? (
+              <>
+                Observe the 1–9 Saaty judgments and Triangular Fuzzy Numbers (TFNs) provided by{" "}
+                <strong>{experts[0].company_id ? `${experts[0].company_id}'s expert` : "this organization's expert"}</strong> to establish the Fuzzy AHP criteria weights.
+              </>
+            ) : (
+              <>
+                Observe the 1–9 Saaty judgments and Triangular Fuzzy Numbers (TFNs) provided by each organization&apos;s expert (<strong>1 expert per organization</strong>) to establish the Fuzzy AHP criteria weights.
+              </>
+            )}
           </p>
         </div>
 
@@ -170,40 +163,44 @@ export const FuzzyTopsisExpertPairwiseCard: React.FC<FuzzyTopsisExpertPairwiseCa
         <div className="space-y-4 pt-1">
           {/* Controls Bar: Expert Tabs & View Mode */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {/* Expert Selector */}
+            {/* Organization / Expert Selector */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-bold text-slate-600 dark:text-slate-400 mr-1">
-                Select Expert:
-              </span>
-              {experts.map((exp: PanelExpert, idx: number) => {
-                const isSel = idx === selectedExpertIndex;
-                return (
+              {!isSingleOrg && (
+                <>
+                  <span className="text-xs font-bold text-slate-600 dark:text-slate-400 mr-1">
+                    Select Organization:
+                  </span>
+                  {experts.map((exp: PanelExpert, idx: number) => {
+                    const isSel = idx === selectedExpertIndex;
+                    return (
+                      <button
+                        key={exp.expert_id}
+                        type="button"
+                        onClick={() => setSelectedExpertIndex(idx)}
+                        className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
+                          isSel
+                            ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                            : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
+                        }`}
+                      >
+                        <span className="font-mono">{exp.company_id ?? exp.expert_id}</span>
+                        <span className="text-[10px] ml-1.5 opacity-80">({exp.role})</span>
+                      </button>
+                    );
+                  })}
                   <button
-                    key={exp.expert_id}
                     type="button"
-                    onClick={() => setSelectedExpertIndex(idx)}
+                    onClick={() => setSelectedExpertIndex(-1)}
                     className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
-                      isSel
+                      selectedExpertIndex === -1
                         ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
                         : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
                     }`}
                   >
-                    <span className="font-mono">{exp.expert_id.replace("EXP-", "Expert ")}</span>
-                    <span className="text-[10px] ml-1.5 opacity-80">({exp.company_id ? `${exp.company_id}, ` : ""}{exp.role})</span>
+                    <span>Market Average</span>
                   </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => setSelectedExpertIndex(-1)}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
-                  selectedExpertIndex === -1
-                    ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
-                    : "bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
-                }`}
-              >
-                <span>Consolidated Panel</span>
-              </button>
+                </>
+              )}
             </div>
 
             {/* Matrix Mode Switcher (Saaty vs TFN vs Weights) */}
@@ -292,7 +289,7 @@ export const FuzzyTopsisExpertPairwiseCard: React.FC<FuzzyTopsisExpertPairwiseCa
                     <th className="p-2.5">Criterion</th>
                     <th className="p-2.5 text-right">This Expert&apos;s Fuzzy AHP Weight</th>
                     <th className="p-2.5 text-right border-l border-slate-200 dark:border-slate-700">
-                      Consolidated Panel Weight (Used in Fuzzy TOPSIS)
+                      {isSingleOrg ? "Active Fuzzy AHP Weight (Used in Fuzzy TOPSIS)" : "Market Average Weight (Used in Fuzzy TOPSIS)"}
                     </th>
                     <th className="p-2.5 text-center">Rank</th>
                   </tr>

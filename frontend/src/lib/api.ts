@@ -5,7 +5,6 @@ import {
   CompareResponse,
   CompareWeightsRequest,
   CompareWeightsResponse,
-  CompanyJudgmentsResponse,
   CriteriaResponse,
   CriterionDef,
   DatasetSolveRequest,
@@ -19,12 +18,9 @@ import {
   GenerateCompaniesRequest,
   LoadIntoPipelineRequest,
   LoadIntoPipelineResponse,
-  MatchingHistoryEntry,
   MatchingIndustry,
   MatchingMarketRequest,
   MatchingScoresResponse,
-  MatchingSolveRequest,
-  MatchingSolveResponse,
   SheetPreviewResponse,
   SolveRequest,
   SolveResponse,
@@ -323,35 +319,5 @@ export const api = {
       body: JSON.stringify(data),
     });
     return handleResponse<MatchingScoresResponse>(res);
-  },
-
-  solveMatching: async (data: MatchingSolveRequest, signal?: AbortSignal): Promise<MatchingSolveResponse> => {
-    const res = await fetch(`${API_BASE}/matching/solve`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
-      signal,
-    });
-    return handleResponse<MatchingSolveResponse>(res);
-  },
-
-  getMatchingHistory: async (limit = 100): Promise<MatchingHistoryEntry[]> => {
-    const res = await fetch(`${API_BASE}/matching/history?limit=${limit}`);
-    return handleResponse<MatchingHistoryEntry[]>(res);
-  },
-
-  // A company's experts with their matrices as generated, without the user's edits
-  getCompanyJudgments: async (workbook: WorkbookSettings, companyId: string, year: number): Promise<CompanyJudgmentsResponse> => {
-    const params = new URLSearchParams({
-      company_id: companyId,
-      year: String(year),
-      seed: String(workbook.seed),
-      tfn_delta: String(workbook.tfn_delta),
-      n_suppliers: String(workbook.n_suppliers),
-      n_buyers: String(workbook.n_buyers),
-      market_industry: workbook.market_industry,
-    });
-    const res = await fetch(`${API_BASE}/matching/judgments?${params.toString()}`);
-    return handleResponse<CompanyJudgmentsResponse>(res);
   },
 };

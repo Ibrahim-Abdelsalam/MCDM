@@ -37,8 +37,8 @@ from app.core.data_generator import (
     write_workbook,
 )
 from app.core.fuzzy_ahp import average_expert_weights
-from app.core.workbook_inputs import expert_matrix, with_judgments
-from backend.schemas import JUDGMENT_EDITS_FIELD, GeneratedScenario, JudgmentEdit
+from app.core.workbook_inputs import expert_matrix
+from backend.schemas import GeneratedScenario
 
 router = APIRouter(prefix="/api/generator", tags=["Generator"])
 
@@ -77,7 +77,7 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Experts": {
         "category": "Expert Panel & AHP",
-        "description": "Panel of {experts} experts, 5 per company. A buyer's experts judge the suppliers and a supplier's experts judge the buyers.",
+        "description": "Panel of {experts} experts, 1 per company. A buyer's expert judges the suppliers and a supplier's expert judges the buyers.",
     },
     "AHP_Pairwise": {
         "category": "Expert Panel & AHP",
@@ -93,7 +93,7 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "AHP_Weights_Avg": {
         "category": "Expert Panel & AHP",
-        "description": "Each company's own criterion weights per year: the average of its 5 experts' AHP weights.",
+        "description": "Each company's own criterion weights per year: its expert's AHP weights.",
     },
     "AHP_Consistency": {
         "category": "Expert Panel & AHP",
@@ -113,11 +113,7 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Fuzzy_TOPSIS_Ratings": {
         "category": "DEMATEL & Fuzzy TOPSIS",
-        "description": "Linguistic and Triangular Fuzzy Number (l, m, u) ratings that each company's own experts give every qualified company on the other side.",
-    },
-    "Terminated_Pairs": {
-        "category": "Ratings & Qualification",
-        "description": "Buyer-supplier pairs whose relationship ended, with the year it ended. They are not matched again from that year on.",
+        "description": "Linguistic and Triangular Fuzzy Number (l, m, u) ratings that each company's own expert gives every qualified company on the other side.",
     },
 }
 
@@ -198,14 +194,6 @@ def scenario_ratings(scenario: GeneratedScenario | None, scores_df: pd.DataFrame
         if rows.empty:
             raise HTTPException(status_code=422, detail=f"{scenario.judge_company_id} did not rate these companies in {scenario.year}.")
     return rows
-
-
-def edited_sheets(sheets: dict[str, pd.DataFrame], edits: list[JudgmentEdit]) -> dict[str, pd.DataFrame]:
-    """The sheets with the edited judgments; an edit that does not fit gives a 422."""
-    try:
-        return with_judgments(sheets, {(e.expert_id, e.year): np.array(e.matrix, dtype=float) for e in edits})
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 def expert_ratings(sheets: dict[str, pd.DataFrame], ids: set[str], year: int) -> pd.DataFrame:
@@ -315,9 +303,8 @@ class LoadIntoPipelineRequest(BaseModel):
     qualified_only: bool = Field(True, description="Filter out entities that failed a mandatory qualification gate in the selected year")
     persist_companies: bool = Field(False, description="Persist loaded entities to the disk repository")
     judge_company_id: str | None = Field(
-        None, description="Use only this company's own five experts; the experts of every company on the other side when omitted"
+        None, description="Use only this company's own expert; the experts of every company on the other side when omitted"
     )
-    judgment_edits: list[JudgmentEdit] = JUDGMENT_EDITS_FIELD
 
 
 @router.get("/workbook")
@@ -573,7 +560,7 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
     - Decision matrix (raw_value) from Supplier_Ratings / Buyer_Ratings and Qualification sheet
     - Judgments and weights of every expert who judges this side: the experts of all companies across the market
     - The market average of their AHP and Fuzzy AHP weights, in which every company counts the same; or, with
-      judge_company_id, that company's own experts and weights only
+      judge_company_id, that company's own expert and weights only
     - DEMATEL direct-influence matrix (average of the same experts, rounded to the integer 0-4 scale)
     """
     sheets = _get_cached_sheets(
@@ -583,7 +570,6 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
         n_buyers=payload.n_buyers,
         market_industry=payload.market_industry,
     )
-    sheets = edited_sheets(sheets, payload.judgment_edits)
     entity = payload.entity_type
     year = payload.year
     crits_order = AHP_ORDER[entity]
@@ -645,8 +631,8 @@ def load_generated_scenario_into_pipeline(payload: LoadIntoPipelineRequest) -> d
             except Exception:
                 pass
 
-    # 3. The experts of every company across the market that operates in this year, each with their own crisp judgments as in
-    # AHP_Pairwise. The weights are the market average; each company has 5 experts, so this is also the average of AHP_Weights_Avg.
+    # 3. The expert of every company across the market that operates in this year, each with their own crisp judgments as in
+    # AHP_Pairwise. The weights are the market average; each company has 1 expert, so this is also the average of AHP_Weights_Avg.
     experts_df = sheets["Experts"]
     panel_df = experts_df[(experts_df["entity_type"] == entity) & (experts_df["industry"] == industry)].sort_values("expert_id")
     pw_df = sheets["AHP_Pairwise"]

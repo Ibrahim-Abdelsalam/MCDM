@@ -1,6 +1,6 @@
-import { JudgmentEdit, MatchingSolver, RankingMethod, TerminatedPair, WorkbookSettings } from "../types/api";
+import { RankingMethod, WorkbookSettings } from "../types/api";
 
-// Everything the user can change on the Matching page. The generated workbook itself never changes
+// Settings for the Partner Rankings page. The generated workbook itself never changes
 export interface MatchingSettings {
   year: number;
   // null: the first industry that has both sides
@@ -8,19 +8,7 @@ export interface MatchingSettings {
   weightSource: "fuzzy_ahp" | "crisp_ahp";
   // Oldest year first
   yearWeights: number[];
-  // null until the user has compared the methods and chosen one
-  method: RankingMethod | null;
-  buyerPlaces: number;
-  supplierPlaces: number;
-  // Companies with another number of places than their side
-  companyPlaces: Record<string, number>;
-  // Weight of the buyers' satisfaction
-  omega: number;
-  // MILP engine for the 0-1 model; Gale-Shapley always runs
-  solver: MatchingSolver;
-  // null: the pairs of the workbook's Terminated_Pairs sheet
-  terminatedPairs: TerminatedPair[] | null;
-  judgments: JudgmentEdit[];
+  sortMethod: RankingMethod;
 }
 
 export const DEFAULT_MATCHING_SETTINGS: MatchingSettings = {
@@ -28,17 +16,10 @@ export const DEFAULT_MATCHING_SETTINGS: MatchingSettings = {
   industry: null,
   weightSource: "fuzzy_ahp",
   yearWeights: [0.2, 0.3, 0.5],
-  method: null,
-  buyerPlaces: 4,
-  supplierPlaces: 2,
-  companyPlaces: {},
-  omega: 0.5,
-  solver: "highs",
-  terminatedPairs: null,
-  judgments: [],
+  sortMethod: "TOPSIS",
 };
 
-// The TFN spread is left out: it does not change the companies, their judgments or their pairs
+// The TFN spread is left out: it does not change the companies or their judgments
 export const workbookKey = (w: WorkbookSettings): string =>
   [w.seed, w.n_suppliers, w.n_buyers, w.market_industry].join("|");
 
@@ -52,9 +33,18 @@ export const readMatchingSettings = (key: string): MatchingSettings => {
   let settings = DEFAULT_MATCHING_SETTINGS;
   try {
     const text = localStorage.getItem(STORAGE_PREFIX + key);
-    if (text) settings = { ...DEFAULT_MATCHING_SETTINGS, ...JSON.parse(text) };
+    if (text) {
+      const parsed = JSON.parse(text);
+      settings = {
+        year: parsed.year ?? DEFAULT_MATCHING_SETTINGS.year,
+        industry: parsed.industry ?? DEFAULT_MATCHING_SETTINGS.industry,
+        weightSource: parsed.weightSource ?? DEFAULT_MATCHING_SETTINGS.weightSource,
+        yearWeights: Array.isArray(parsed.yearWeights) ? parsed.yearWeights : DEFAULT_MATCHING_SETTINGS.yearWeights,
+        sortMethod: parsed.sortMethod ?? DEFAULT_MATCHING_SETTINGS.sortMethod,
+      };
+    }
   } catch (err) {
-    console.warn("Could not read the saved matching settings:", err);
+    console.warn("Could not read the saved partner ranking settings:", err);
   }
   stored.set(key, settings);
   return settings;
@@ -65,6 +55,6 @@ export const writeMatchingSettings = (key: string, settings: MatchingSettings): 
   try {
     localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(settings));
   } catch (err) {
-    console.warn("Could not save the matching settings:", err);
+    console.warn("Could not save the partner ranking settings:", err);
   }
 };

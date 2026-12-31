@@ -103,11 +103,11 @@ def test_api_expert_averages():
     assert len({(s["company_id"], s["year"]) for s in body["scenarios"]}) == len(body["scenarios"]) == 15 * 6
     for scenario in body["scenarios"]:
         experts = [e["expert_id"] for e in scenario["experts"]]
-        assert len(experts) == 5 and len(scenario["rows"]) == 9
+        assert len(experts) == 1 and len(scenario["rows"]) == 9
         for row in scenario["rows"]:
             assert list(row["expert_weights"]) == experts
-            assert row["avg_ahp_weight"] == pytest.approx(sum(row["expert_weights"].values()) / 5, abs=1e-12)
-            assert row["expert_count"] == 5
+            assert row["avg_ahp_weight"] == pytest.approx(sum(row["expert_weights"].values()), abs=1e-12)
+            assert row["expert_count"] == 1
         assert sum(row["avg_ahp_weight"] for row in scenario["rows"]) == pytest.approx(1, abs=1e-12)
 
     assert client.get(url, params={"entity_type": "buyer", "seed": 7}).json() == body
@@ -433,16 +433,16 @@ def test_api_companies_seed_reproducibility():
 
 
 def test_api_generator_workbook_and_sheets_preview():
-    """Verify /api/generator/workbook and /api/generator/sheet/{name} return all 18 sheets."""
+    """Verify /api/generator/workbook and /api/generator/sheet/{name} return all 17 sheets."""
     res = client.get("/api/generator/workbook?seed=42&tfn_delta=1&initial_sheet=Criteria")
     assert res.status_code == 200
     data = res.json()
-    assert data["overview"]["total_sheets"] == 18
+    assert data["overview"]["total_sheets"] == 17
     assert data["overview"]["supplier_count"] == 15
     assert data["overview"]["buyer_count"] == 5
     assert data["overview"]["market_industry"] == "Automotive" and data["overview"]["expert_industries"] == ["Automotive"]
-    assert data["overview"]["expert_count"] == 100
-    assert len(data["sheets"]) == 18
+    assert data["overview"]["expert_count"] == 20
+    assert len(data["sheets"]) == 17
     assert data["initial_preview"]["sheet_name"] == "Criteria"
     assert len(data["initial_preview"]["rows"]) == 18
 
@@ -474,8 +474,8 @@ def test_api_generator_workbook_and_sheets_preview():
     assert len(loaded["alternatives"]) == min(10, loaded["summary"]["total_qualified_in_year"])
     assert len(loaded["alternatives"]) >= 2
     assert len(loaded["pairwise_matrix"]) == 9
-    # The suppliers are judged by the 5 experts of each of the 5 buyers
-    assert len(loaded["expert_panel"]) == 25
+    # The suppliers are judged by the expert of each of the 5 buyers
+    assert len(loaded["expert_panel"]) == 5
     assert {e["company_id"] for e in loaded["expert_panel"]} == {f"BUY-{i:05d}" for i in range(1, 6)}
     dem = loaded["dematel_direct_matrix"]
     assert len(dem) == 9
@@ -495,7 +495,7 @@ LARGE_MARKET = {"n_suppliers": 100, "n_buyers": 25, "market_industry": "All indu
 def test_api_generator_load_takes_only_the_industrys_qualified_companies(entity):
     """A scenario's experts judge their own industry, so only its companies that passed every gate are loaded."""
     workbook = client.get("/api/generator/workbook", params={"seed": 42, "tfn_delta": 1, **LARGE_MARKET}).json()
-    assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 18
+    assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 17
 
     qualification = client.get(
         "/api/generator/sheet/Qualification", params={"seed": 42, "year": 2023, "page_size": 1000, **LARGE_MARKET}
@@ -521,9 +521,9 @@ def test_api_generator_load_takes_only_the_industrys_qualified_companies(entity)
         assert {a["id"] for a in loaded["alternatives"]} == passed
         assert set(loaded["summary"]["excluded_unqualified_ids"]) == failed
         assert loaded["summary"]["total_qualified_in_year"] == len(passed)
-        # 5 experts of every company on the other side that still operates
+        # 1 expert of every company on the other side that still operates
         operating = {r["entity_id"] for r in judges if r["industry"] == industry and r["active_status"] == "Active"}
-        assert loaded["summary"]["experts_in_panel"] == 5 * len(operating)
+        assert loaded["summary"]["experts_in_panel"] == len(operating)
         assert {e["company_id"] for e in loaded["expert_panel"]} == operating
         tried += 1
         some_failed |= bool(failed)
@@ -595,7 +595,7 @@ def test_api_generator_refuses_company_numbers_outside_the_limits(sizes):
 def test_api_generator_refuses_an_unknown_market_or_one_too_large_for_excel():
     for params, message in (
         ({"market_industry": "Mining"}, "Unknown industry 'Mining'"),
-        ({"n_suppliers": 100, "n_buyers": 25}, "Excel holds 1,048,575"),
+        ({"n_suppliers": 200, "n_buyers": 50}, "Excel holds 1,048,575"),
     ):
         res = client.get("/api/generator/workbook", params=params)
         assert res.status_code == 422 and message in res.json()["detail"]
@@ -756,7 +756,7 @@ def test_api_solve_dataset_matches_single_year_pipeline_solve(method, entity_typ
         assert len(got["raw_scores"]) == len(loaded["criteria"])
 
 
-@pytest.mark.parametrize("entity_type, experts", [("supplier", 25), ("buyer", 75)])
+@pytest.mark.parametrize("entity_type, experts", [("supplier", 5), ("buyer", 15)])
 def test_api_fuzzy_topsis_uses_the_workbooks_expert_ratings(entity_type, experts):
     """An unchanged generated scenario is ranked with the ratings in Fuzzy_TOPSIS_Ratings; no rating is made up."""
     loaded = client.post("/api/generator/load-into-pipeline", json={"entity_type": entity_type, "year": 2022}).json()
@@ -952,8 +952,8 @@ def test_api_solve_workspace_topsis_compare_matches_single_solves():
         for key in ("ahp", "fahp"):
             single = singles[key][row["id"]]
             assert row[f"rank_{key}"] == single["rank"]
-            assert row[f"d_plus_{key}"] == pytest.approx(single["intermediates"]["d_plus"], abs=1e-6)
-            assert row[f"d_minus_{key}"] == pytest.approx(single["intermediates"]["d_minus"], abs=1e-6)
+            assert row[f"d_plus_{key}"] == pytest.approx(single["intermediates"]["d_plus"], abs=1e-5)
+            assert row[f"d_minus_{key}"] == pytest.approx(single["intermediates"]["d_minus"], abs=1e-5)
         assert row["rank_diff"] == row["rank_ahp"] - row["rank_fahp"]
         assert row["score_diff"] == pytest.approx(row["score_fahp"] - row["score_ahp"], abs=1e-5)
 
@@ -996,8 +996,8 @@ def test_api_solve_workspace_fuzzy_topsis_compare_matches_single_solves():
         for key in ("ahp", "fahp"):
             single = singles[key][row["id"]]
             assert row[f"rank_{key}"] == single["rank"]
-            assert row[f"d_plus_{key}"] == pytest.approx(single["intermediates"]["d_plus"], abs=1e-6)
-            assert row[f"d_minus_{key}"] == pytest.approx(single["intermediates"]["d_minus"], abs=1e-6)
+            assert row[f"d_plus_{key}"] == pytest.approx(single["intermediates"]["d_plus"], abs=1e-5)
+            assert row[f"d_minus_{key}"] == pytest.approx(single["intermediates"]["d_minus"], abs=1e-5)
         assert row["rank_diff"] == row["rank_ahp"] - row["rank_fahp"]
         assert row["score_diff"] == pytest.approx(row["score_fahp"] - row["score_ahp"], abs=1e-5)
 

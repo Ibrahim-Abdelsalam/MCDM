@@ -25,11 +25,120 @@ import { PageHeader } from "../components/PageHeader";
 import { JudgeSelector } from "../components/JudgeSelector";
 import { PairwiseMatrixInput } from "../components/PairwiseMatrixInput";
 import { MathSym } from "../components/MathSym";
-import { ExpertAverageWeights } from "../components/ExpertAverageWeights";
 import { formatCrisp } from "../lib/saaty";
 
 const sameMatrix = (a: number[][], b: number[][]) =>
   a.length === b.length && a.every((row, i) => row.length === b[i]?.length && row.every((v, j) => Math.abs(v - b[i][j]) < 1e-9));
+
+interface MatrixOrganizationSelectorProps {
+  accent: "blue" | "emerald";
+  role: "supplier" | "buyer";
+  hasScenario: boolean;
+  judges: string[];
+  selectedJudgeId: string | null;
+  shownCompanyId: string | null;
+  expertId?: string;
+  expertRole?: string;
+  expertCr?: number;
+  disabled: boolean;
+  onSelectJudge: (companyId: string) => void;
+  onLoadGenerated: () => void;
+}
+
+const MatrixOrganizationSelector: React.FC<MatrixOrganizationSelectorProps> = ({
+  accent,
+  role,
+  hasScenario,
+  judges,
+  selectedJudgeId,
+  shownCompanyId,
+  expertId,
+  expertRole,
+  expertCr,
+  disabled,
+  onSelectJudge,
+  onLoadGenerated,
+}) => {
+  const isBlue = accent === "blue";
+  const boxClass = isBlue
+    ? "bg-blue-50/70 border-blue-200 dark:bg-blue-950/30 dark:border-blue-800"
+    : "bg-emerald-50/70 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800";
+  const textClass = isBlue ? "text-blue-900 dark:text-blue-200" : "text-emerald-900 dark:text-emerald-200";
+  const mutedClass = isBlue ? "text-blue-700/80 dark:text-blue-300/80" : "text-emerald-700/80 dark:text-emerald-300/80";
+  const selectBorder = isBlue
+    ? "border-blue-300 dark:border-blue-700 focus:ring-blue-500"
+    : "border-emerald-300 dark:border-emerald-700 focus:ring-emerald-500";
+  const idleBtn = isBlue
+    ? "bg-white text-blue-900 border-blue-200 hover:bg-blue-100/70 dark:bg-slate-800 dark:text-blue-200 dark:border-blue-800 dark:hover:bg-slate-700"
+    : "bg-white text-emerald-900 border-emerald-200 hover:bg-emerald-100/70 dark:bg-slate-800 dark:text-emerald-200 dark:border-emerald-800 dark:hover:bg-slate-700";
+
+  const orgKind = role === "supplier" ? "Buyer" : "Supplier";
+  const targetKind = role === "supplier" ? "Supplier" : "Buyer";
+  const targetPlural = role === "supplier" ? "Suppliers" : "Buyers";
+  const dropdownValue = selectedJudgeId ?? shownCompanyId ?? judges[0] ?? "";
+
+  return (
+    <div className={`p-3 rounded-xl border space-y-1.5 text-xs ${boxClass}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {hasScenario && judges.length > 0 ? (
+          <label className={`flex items-center gap-2 font-semibold ${textClass}`}>
+            <span>Judged by {orgKind}</span>
+            <select
+              value={dropdownValue}
+              onChange={(e) => onSelectJudge(e.target.value)}
+              disabled={disabled}
+              aria-label={`Judged by ${orgKind} for pairwise matrix`}
+              className={`px-2 py-1 font-mono text-xs bg-white border rounded-lg focus:ring-1 disabled:opacity-60 dark:bg-slate-800 dark:text-white ${selectBorder}`}
+            >
+              {judges.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`font-semibold ${textClass}`}>Custom / Demo Matrix</span>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onLoadGenerated}
+              className={`px-2.5 py-1 rounded-lg border font-semibold transition-colors disabled:opacity-60 cursor-pointer ${idleBtn}`}
+            >
+              Load Generated Organizations
+            </button>
+          </div>
+        )}
+
+        {hasScenario && shownCompanyId && (
+          <span className={`text-[11px] ${mutedClass}`}>
+            {expertId ? (
+              <>
+                Expert: <strong className="font-mono">{expertId}</strong>
+                {expertRole ? ` · ${expertRole}` : ""}
+                {expertCr !== undefined ? ` · CR ${expertCr.toFixed(4)}` : ""}
+              </>
+            ) : (
+              <>Showing {orgKind} <strong className="font-mono">{shownCompanyId}</strong>&apos;s expert matrix</>
+            )}
+          </span>
+        )}
+      </div>
+
+      <div className={`flex flex-wrap items-center justify-between gap-2 text-[11px] ${mutedClass}`}>
+        <span>
+          Weighting <strong>{targetKind} criteria</strong> to evaluate <strong>{targetPlural}</strong>.
+        </span>
+        {hasScenario && shownCompanyId && selectedJudgeId === null && (
+          <span className="italic">
+            Market average active — showing {shownCompanyId}&apos;s matrix
+          </span>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export const WeightsPage: React.FC = () => {
   const {
@@ -41,6 +150,12 @@ export const WeightsPage: React.FC = () => {
     setPairwiseMatrix,
     expertPanel,
     setExpertPanel,
+    scenario,
+    judges,
+    selectJudge,
+    generatorSizes,
+    loadedYear,
+    loadGeneratedWorkbookScenario,
     tfnDelta,
     setTfnDelta,
     setCrispWeights: setAppliedCrispWeights,
@@ -65,19 +180,24 @@ export const WeightsPage: React.FC = () => {
   const [comparisonView, setComparisonView] = useState<"expert" | "panel">("expert");
   const [showChart, setShowChart] = useState(false);
 
-  // A loaded scenario keeps every expert's own judgments until a cell is edited or the criteria change
+  // A loaded scenario keeps each organization's single expert matrix until a cell is edited or the criteria change
   const panel =
     expertPanel &&
     expertPanel.criteria.length === criteria.length &&
     expertPanel.criteria.every((name, i) => name === criteria[i].name)
       ? expertPanel
       : null;
-  // The shown matrix is one of the panel's experts
+  const isMarketAverageMode = Boolean(panel && !panel.companyId && panel.experts.length > 1);
+  // The shown matrix belongs to one organization's expert
   const selectedExpert = panel ? Math.max(0, panel.experts.findIndex((e) => sameMatrix(e.pairwise_matrix, pairwiseMatrix))) : 0;
-  // One result per panel expert, in panel order; the final weights are the average of theirs
+  const activeExpert = panel ? panel.experts[selectedExpert] : null;
+  const activeOrgKind = role === "supplier" ? "Buyer" : "Supplier";
+  const activeOrgLabel = scenario?.judge_company_id ?? activeExpert?.company_id ?? null;
+
+  // One result per organization when viewing the market average
   const [panelResults, setPanelResults] = useState<WeightsResponse[]>([]);
   const panelAverage: Record<string, number> = {};
-  if (panel && panelResults.length === panel.experts.length) {
+  if (isMarketAverageMode && panel && panelResults.length === panel.experts.length) {
     criteria.forEach((c) => {
       panelAverage[c.name] = panelResults.reduce((sum, r) => sum + (r.weights[c.name] ?? 0), 0) / panelResults.length;
     });
@@ -102,21 +222,30 @@ export const WeightsPage: React.FC = () => {
   const requestWeights = (matrix: number[][]) =>
     api.computeWeights({ method: "FUZZY_AHP", criteria: criteria.map((c) => c.name), matrix, tfn_delta: tfnDelta });
 
-  // The shown matrix gives the outputs below; with a panel, every expert is calculated too, for the average
+  // Calculate the shown matrix; when viewing market average across multiple organizations, compute all of them too
   const calculateAll = async (matrix: number[][]) => {
-    const [shown, ...experts] = await Promise.all([
-      requestWeights(matrix),
-      ...(panel ? panel.experts.map((e) => requestWeights(e.pairwise_matrix)) : []),
-    ]);
-    applyWeightsResponse(shown);
-    setPanelResults(experts);
+    if (isMarketAverageMode && panel) {
+      const [shown, ...experts] = await Promise.all([
+        requestWeights(matrix),
+        ...panel.experts.map((e) => requestWeights(e.pairwise_matrix)),
+      ]);
+      applyWeightsResponse(shown);
+      setPanelResults(experts);
+    } else {
+      const shown = await requestWeights(matrix);
+      applyWeightsResponse(shown);
+      setPanelResults([]);
+    }
   };
 
-  // Auto-verify initial matrix consistency on load
+  // Auto-recompute when role, criteria, scenario, or loaded organization changes (never on manual cell edits)
   useEffect(() => {
     setCalculatedWeights(weights);
     setIsDirty(false);
     setErrorMsg(null);
+    if (!isMarketAverageMode) {
+      setComparisonView("expert");
+    }
 
     if (criteria.length >= 2) {
       const matrixToUse =
@@ -131,13 +260,51 @@ export const WeightsPage: React.FC = () => {
         console.warn("Initial consistency check:", err);
       });
     }
-  }, [role, criteria]);
-
-  // Whose average the panel's is
-  const averageName = panel?.companyId ? `${panel.companyId}'s Average` : "Market Average";
+  }, [role, criteria, scenario, expertPanel]);
 
   const n = criteria.length;
   const isSupplier = role === "supplier";
+  const targetLabel = isSupplier ? "Supplier" : "Buyer";
+
+  const handleSelectOrganization = async (companyId: string) => {
+    setErrorMsg(null);
+    setLoading(true);
+    try {
+      await selectJudge(companyId);
+      setComparisonView("expert");
+      setIsDirty(false);
+      setAppliedNotice(false);
+    } catch (err: any) {
+      setErrorMsg(err.message || `Could not load ${activeOrgKind} ${companyId}'s judgments.`);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLoadGenerated = async () => {
+    setErrorMsg(null);
+    setLoading(true);
+    try {
+      await loadGeneratedWorkbookScenario({
+        seed: generatorSizes.seed,
+        tfn_delta: generatorSizes.tfnDelta,
+        n_suppliers: generatorSizes.suppliers,
+        n_buyers: generatorSizes.buyers,
+        market_industry: generatorSizes.industry,
+        entity_type: role,
+        year: loadedYear ?? 2023,
+        qualified_only: true,
+        persist_companies: false,
+      });
+      setComparisonView("expert");
+      setIsDirty(false);
+      setAppliedNotice(false);
+    } catch (err: any) {
+      setErrorMsg(err.message || "Could not load generated organizations.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // A judgment from Saaty's scale, with its exact reciprocal; the matrix is now the user's own, not the panel's
   const handleCellChange = (i: number, j: number, val: number) => {
@@ -241,9 +408,9 @@ export const WeightsPage: React.FC = () => {
     }
 
     // Both weight sets go to the system: crisp AHP for the Traditional AHP rankings, Fuzzy AHP as the final weights
-    if (panel) {
+    if (isMarketAverageMode && panel) {
       if (!panelConsistent || Object.keys(panelAverage).length === 0) {
-        setErrorMsg("Calculate the weights of every expert in the panel before applying their average.");
+        setErrorMsg("Calculate weights for all organizations before applying the market average.");
         return;
       }
       setAppliedCrispWeights(panel.crispAverage);
@@ -258,24 +425,9 @@ export const WeightsPage: React.FC = () => {
     setTimeout(() => setAppliedNotice(false), 3000);
   };
 
-  const handleSelectExpert = (index: number) => {
-    if (!panel) return;
-    const matrix = panel.experts[index].pairwise_matrix;
-    setPairwiseMatrix(matrix);
-    const known = panelResults[index];
-    if (known && !isDirty) {
-      applyWeightsResponse(known);
-      return;
-    }
-    setLoading(true);
-    requestWeights(matrix)
-      .then(applyWeightsResponse)
-      .catch((err) => setErrorMsg(err.message || "Failed to compute weights."))
-      .finally(() => setLoading(false));
-  };
-
   const critNamesList = criteria.map((c) => c.name);
-  const isPanelView = comparisonView === "panel" && Boolean(panel && Object.keys(panelAverage).length > 0);
+  const isPanelView =
+    comparisonView === "panel" && isMarketAverageMode && Boolean(panel && Object.keys(panelAverage).length > 0);
   const activeCrisp = isPanelView && panel ? panel.crispAverage : crispWeights;
   const activeFuzzy = isPanelView && panel ? panelAverage : calculatedWeights;
   const sortedCriteria =
@@ -466,61 +618,30 @@ export const WeightsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* The loaded scenario's experts, each with their own judgments as in AHP_Pairwise */}
-          {panel && (
-            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 dark:bg-blue-950/30 dark:border-blue-800 space-y-2 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-blue-900 dark:text-blue-200">
-                  Scenario {panel.scenarioId} · {panel.industry} · {panel.experts.length} experts
-                </span>
-                <label className="flex items-center gap-2 font-semibold text-blue-900 dark:text-blue-200">
-                  <span>Expert</span>
-                  <select
-                    value={selectedExpert}
-                    onChange={(e) => handleSelectExpert(Number(e.target.value))}
-                    disabled={loading}
-                    className="px-2 py-1 font-mono text-xs bg-white border border-blue-300 rounded dark:bg-slate-800 dark:border-blue-700 dark:text-white"
-                  >
-                    {panel.experts.map((expert, index) => (
-                      <option key={expert.expert_id} value={index}>
-                        {expert.expert_id} · {expert.company_id ? `${expert.company_id} · ` : ""}{expert.role} · CR {expert.cr.toFixed(4)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-            </div>
-          )}
+          {/* Buyer / Supplier Selector for Crisp AHP Pairwise Matrix */}
+          <MatrixOrganizationSelector
+            accent="blue"
+            role={role}
+            hasScenario={Boolean(scenario)}
+            judges={judges}
+            selectedJudgeId={scenario?.judge_company_id ?? null}
+            shownCompanyId={activeOrgLabel}
+            expertId={activeExpert?.expert_id}
+            expertRole={activeExpert?.role}
+            expertCr={activeExpert?.cr}
+            disabled={loading}
+            onSelectJudge={handleSelectOrganization}
+            onLoadGenerated={handleLoadGenerated}
+          />
 
           {/* Crisp Pairwise Matrix Input */}
           <PairwiseMatrixInput criteria={criteria.map((c) => c.name)} matrix={pairwiseMatrix} onChange={handleCellChange} />
-
-          {/* Per-Expert Notice for Crisp Outputs */}
-          <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-200 dark:bg-blue-950/40 dark:border-blue-800 text-xs text-blue-950 dark:text-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-bold px-2 py-0.5 rounded bg-blue-200/80 text-blue-900 dark:bg-blue-900 dark:text-blue-100 text-[10px] uppercase tracking-wider whitespace-nowrap">
-                Per-Expert Evaluation
-              </span>
-              <span className="font-semibold">
-                {panel ? (
-                  <>Individual Judgments: <strong>{panel.experts[selectedExpert]?.expert_id} · {panel.experts[selectedExpert]?.role}</strong></>
-                ) : (
-                  <>Individual Judgments: <strong>Expert EXP-00001 (Active Pairwise Matrix)</strong></>
-                )}
-              </span>
-            </div>
-            <span className="text-[11px] text-blue-700 dark:text-blue-300">
-              {panel
-                ? `Consistency & weights below are for this expert (final system weights use all ${panel.experts.length} experts average).`
-                : "Consistency & eigenvector weights below evaluate this individual expert matrix."}
-            </span>
-          </div>
 
           {/* Crisp AHP Output 1: Consistency Metrics */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Crisp AHP Output 1 · Saaty Consistency Verification ({panel ? `${panel.experts[selectedExpert]?.expert_id} · ` : "Per-Expert · "}<MathSym>CR ≤ 0.10</MathSym>)
+                Crisp AHP Output 1 · Saaty Consistency Verification ({activeOrgLabel ? `${activeOrgLabel} · ` : ""}<MathSym>CR ≤ 0.10</MathSym>)
               </h4>
               {isDirty && (
                 <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-800">
@@ -602,7 +723,7 @@ export const WeightsPage: React.FC = () => {
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Crisp AHP Output 2 · Principal Eigenvector Weights ({panel ? panel.experts[selectedExpert]?.expert_id : "Per-Expert"}: <MathSym>w^AHP</MathSym>)
+                  Crisp AHP Output 2 · {targetLabel} Criteria Weights{activeOrgLabel ? ` by ${activeOrgLabel}` : ""} (<MathSym>w^AHP</MathSym>)
                 </h4>
                 <span className="text-[11px] font-mono text-slate-500">
                   Sum = {Object.values(crispWeights).reduce((a, b) => a + b, 0).toFixed(4)}
@@ -645,12 +766,6 @@ export const WeightsPage: React.FC = () => {
               </div>
             </div>
           )}
-
-          {/* Crisp AHP Output 3: each expert's AHP weights and their average, at the panel's bottom beside the
-              Fuzzy AHP panel average */}
-          <div className="mt-auto">
-            <ExpertAverageWeights />
-          </div>
         </div>
 
         {/* ----------------------------------------------------------------- */}
@@ -683,6 +798,22 @@ export const WeightsPage: React.FC = () => {
               />
             </label>
           </div>
+
+          {/* Buyer / Supplier Selector for Fuzzy AHP Pairwise Matrix */}
+          <MatrixOrganizationSelector
+            accent="emerald"
+            role={role}
+            hasScenario={Boolean(scenario)}
+            judges={judges}
+            selectedJudgeId={scenario?.judge_company_id ?? null}
+            shownCompanyId={activeOrgLabel}
+            expertId={activeExpert?.expert_id}
+            expertRole={activeExpert?.role}
+            expertCr={activeExpert?.cr}
+            disabled={loading}
+            onSelectJudge={handleSelectOrganization}
+            onLoadGenerated={handleLoadGenerated}
+          />
 
           {/* Fuzzy Pairwise Matrix Preview (l, m, u) */}
           <div className="space-y-1.5">
@@ -733,33 +864,12 @@ export const WeightsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Per-Expert Notice for Fuzzy Outputs */}
-          <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-800 text-xs text-emerald-950 dark:text-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-bold px-2 py-0.5 rounded bg-emerald-200/80 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100 text-[10px] uppercase tracking-wider whitespace-nowrap">
-                Per-Expert Evaluation
-              </span>
-              <span className="font-semibold">
-                {panel ? (
-                  <>Buckley Outputs: <strong>{panel.experts[selectedExpert]?.expert_id} · {panel.experts[selectedExpert]?.role}</strong></>
-                ) : (
-                  <>Buckley Outputs: <strong>Expert EXP-00001 (Active Fuzzy Matrix)</strong></>
-                )}
-              </span>
-            </div>
-            <span className="text-[11px] text-emerald-700 dark:text-emerald-300">
-              {panel
-                ? `Fuzzy GM & centroid weights are for this expert (final system weights use all ${panel.experts.length} experts average).`
-                : "Fuzzy GM & centroid weights below evaluate this individual expert matrix."}
-            </span>
-          </div>
-
-          {/* Fuzzy AHP Output 1 & 2: Buckley Geometric Mean, TFN Weights, and Centroid Weights */}
+          {/* Fuzzy AHP Output: Buckley Geometric Mean, TFN Weights, and Centroid Weights */}
           {Object.keys(calculatedWeights).length > 0 && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Fuzzy AHP Outputs · Buckley Geometric Mean, TFN Weights &amp; Final Centroid ({panel ? panel.experts[selectedExpert]?.expert_id : "Per-Expert"}: <MathSym>w^FAHP</MathSym>)
+                  Fuzzy AHP Output · {targetLabel} Criteria Weights{activeOrgLabel ? ` by ${activeOrgLabel}` : ""} (<MathSym>w^FAHP</MathSym>)
                 </h4>
                 <span className="text-[11px] font-mono text-slate-500">
                   Sum = {Object.values(calculatedWeights).reduce((a, b) => a + b, 0).toFixed(4)}
@@ -817,71 +927,6 @@ export const WeightsPage: React.FC = () => {
               </div>
             </div>
           )}
-
-          {/* Expert panel: every expert's final weight and their average, which is what gets applied */}
-          {panel && Object.keys(panelAverage).length > 0 && (
-            <div className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                {averageName} · Final Weights Applied to the System
-              </h4>
-              <p className="text-[11px] text-slate-500">
-                Each expert&apos;s <strong>Fuzzy AHP</strong> weight (columns are expert IDs, EXP-…) and their average,
-                highest first. This average is what gets applied. The comparison with the crisp AHP average is at the
-                bottom of the page.
-              </p>
-              <div className="border border-slate-200 rounded-xl overflow-x-auto dark:border-slate-800">
-                <table className="w-full text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-emerald-50/60 border-b border-slate-200 dark:bg-emerald-950/30 dark:border-slate-700 text-slate-700 dark:text-slate-300">
-                      <th rowSpan={2} className="p-2 text-left font-bold">
-                        Criterion
-                      </th>
-                      <th colSpan={panel.experts.length} className="p-2 text-center font-bold text-emerald-800 dark:text-emerald-300">
-                        Each Expert&apos;s Fuzzy AHP Weight
-                      </th>
-                      <th className="p-2 text-center font-bold border-l border-slate-200 dark:border-slate-700">
-                        Panel Average
-                      </th>
-                    </tr>
-                    <tr className="bg-emerald-50/30 border-b border-slate-200 dark:bg-emerald-950/20 dark:border-slate-700 text-slate-700 dark:text-slate-300">
-                      {panel.experts.map((expert, index) => (
-                        <th
-                          key={expert.expert_id}
-                          title={`${expert.expert_id} · ${expert.company_id ? `${expert.company_id} · ` : ""}${expert.role}`}
-                          className={`p-2 text-right font-bold font-mono whitespace-nowrap ${index === selectedExpert ? "text-blue-700 dark:text-blue-300" : ""}`}
-                        >
-                          {expert.expert_id.replace("EXP-", "")}
-                        </th>
-                      ))}
-                      <th
-                        className="p-2 text-right font-bold border-l border-slate-200 dark:border-slate-700"
-                        title="Average of the experts' Fuzzy AHP weights: the weights applied to the system"
-                      >
-                        Fuzzy AHP
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {[...critNamesList]
-                      .sort((a, b) => (panelAverage[b] ?? 0) - (panelAverage[a] ?? 0))
-                      .map((cName) => (
-                      <tr key={cName} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                        <td className="p-2 font-semibold text-slate-800 dark:text-slate-200">{cName}</td>
-                        {panelResults.map((result, index) => (
-                          <td key={index} className="p-2 text-right font-mono text-slate-600 dark:text-slate-400">
-                            {(result.weights[cName] ?? 0).toFixed(4)}
-                          </td>
-                        ))}
-                        <td className="p-2 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30 border-l border-slate-200 dark:border-slate-700">
-                          {(panelAverage[cName] ?? 0).toFixed(4)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
@@ -898,7 +943,11 @@ export const WeightsPage: React.FC = () => {
                   Side-by-Side Comparison
                 </span>
                 <span className="text-xs font-semibold text-slate-500">
-                  {isPanelView ? `${averageName} of ${panel?.experts.length} Experts` : `Selected Expert: ${panel?.experts[selectedExpert]?.expert_id ?? "EXP-00001"}`}
+                  {isPanelView
+                    ? `Market Average (${panel?.experts.length} ${role === "supplier" ? "Buyers" : "Suppliers"})`
+                    : activeOrgLabel
+                    ? `Selected ${activeOrgKind}: ${activeOrgLabel}${activeExpert ? ` (${activeExpert.expert_id} · ${activeExpert.role})` : ""}`
+                    : "Active Matrix"}
                 </span>
               </div>
               <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1 flex items-center gap-2">
@@ -907,13 +956,15 @@ export const WeightsPage: React.FC = () => {
               </h3>
               <p className="text-xs text-slate-500">
                 {isPanelView
-                  ? `Comparing the averages of ${panel?.companyId ? `${panel.companyId}'s own 5 experts` : `${panel?.experts.length} experts, 5 per company`} (Scenario ${panel?.scenarioId} · ${panel?.industry}).`
-                  : `Comparing individual evaluation for ${panel?.experts[selectedExpert]?.expert_id ?? "Expert"} (${panel?.experts[selectedExpert]?.role ?? "Procurement"}).`}
+                  ? `Comparing market-average ${targetLabel} criteria weights across ${panel?.experts.length} organizations, 1 expert per organization (Scenario ${panel?.scenarioId} · ${panel?.industry}).`
+                  : activeOrgLabel
+                  ? `Comparing Crisp AHP and Fuzzy AHP ${targetLabel} criteria weights set by ${activeOrgKind} ${activeOrgLabel}${activeExpert ? ` (${activeExpert.expert_id} · ${activeExpert.role})` : ""}.`
+                  : `Comparing Crisp AHP and Fuzzy AHP ${targetLabel} criteria weights for the active pairwise matrix.`}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {panel && Object.keys(panelAverage).length > 0 && (
+              {isMarketAverageMode && panel && Object.keys(panelAverage).length > 0 && (
                 <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-xl text-xs font-semibold">
                   <button
                     type="button"
@@ -925,7 +976,7 @@ export const WeightsPage: React.FC = () => {
                     }`}
                   >
                     <User className="w-3.5 h-3.5" />
-                    <span>Per Expert ({panel.experts[selectedExpert]?.expert_id.replace("EXP-", "")})</span>
+                    <span>{activeOrgLabel ?? "Selected Organization"}</span>
                   </button>
                   <button
                     type="button"
@@ -937,7 +988,7 @@ export const WeightsPage: React.FC = () => {
                     }`}
                   >
                     <Users className="w-3.5 h-3.5" />
-                    <span>Panel Average ({panel.experts.length} Experts)</span>
+                    <span>Market Average ({panel.experts.length} {role === "supplier" ? "Buyers" : "Suppliers"})</span>
                   </button>
                 </div>
               )}
@@ -1067,7 +1118,7 @@ export const WeightsPage: React.FC = () => {
           {showChart && (
             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Visual Weights Distribution ({isPanelView ? "Panel Average" : `${panel?.experts[selectedExpert]?.expert_id ?? "Expert"}`})
+                Visual Weights Distribution ({isPanelView ? "Market Average" : activeOrgLabel ?? "Active Matrix"})
               </h4>
               <div className="h-72">
                 <ReactECharts
@@ -1085,18 +1136,17 @@ export const WeightsPage: React.FC = () => {
       {/* Apply Button Guard: applies the AHP panel's and the Fuzzy AHP panel's weights together */}
       <div className="space-y-2">
         <p className="text-xs text-center text-slate-500">
-          {panel ? (
+          {isMarketAverageMode && panel ? (
             <>
-              Applies both averages: the <strong className="text-blue-700 dark:text-blue-300">Crisp AHP</strong> one from
-              the AHP panel for the Traditional AHP rankings, and the{" "}
-              <strong className="text-emerald-700 dark:text-emerald-300">Fuzzy AHP</strong> one from the Fuzzy AHP panel as
-              the final weights.
+              Applies the market average across {panel.experts.length} {role === "supplier" ? "buyers" : "suppliers"}:{" "}
+              <strong className="text-blue-700 dark:text-blue-300">Crisp AHP</strong> for the Traditional AHP rankings,
+              and <strong className="text-emerald-700 dark:text-emerald-300">Fuzzy AHP</strong> as the final weights.
             </>
           ) : (
             <>
-              Applies both weight sets: <strong className="text-blue-700 dark:text-blue-300">Crisp AHP</strong> for the
-              Traditional AHP rankings and <strong className="text-emerald-700 dark:text-emerald-300">Fuzzy AHP</strong> as
-              the final weights.
+              Applies {activeOrgLabel ? `${activeOrgLabel}'s` : "both"} weight sets:{" "}
+              <strong className="text-blue-700 dark:text-blue-300">Crisp AHP</strong> for the Traditional AHP rankings
+              and <strong className="text-emerald-700 dark:text-emerald-300">Fuzzy AHP</strong> as the final weights.
             </>
           )}
         </p>
@@ -1132,9 +1182,9 @@ export const WeightsPage: React.FC = () => {
           >
             <ShieldCheck className="w-4 h-4" />
             <span>
-              {panel
-                ? "Apply Both Panel Averages to System (Crisp AHP & Fuzzy AHP)"
-                : "Apply Both Weight Sets to System (Crisp AHP & Fuzzy AHP)"}
+              {isMarketAverageMode && panel
+                ? `Apply Market Average Weights to System (${panel.experts.length} ${role === "supplier" ? "Buyers" : "Suppliers"})`
+                : `Apply ${activeOrgLabel ? `${activeOrgLabel}'s ` : ""}Weights to System (Crisp AHP & Fuzzy AHP)`}
             </span>
             <ArrowRight className="w-4 h-4" />
           </button>

@@ -4,9 +4,9 @@ import { useMCDM } from "../context/MCDMContext";
 
 const HAND_EDITED = "hand-edited";
 
-/** Chooses whose experts judge the loaded scenario: every company's (the market average) or one company's own five. */
+/** Chooses whose expert judges the loaded scenario: every company's (the market average) or one company's own expert. */
 export const JudgeSelector: React.FC = () => {
-  const { role, scenario, judges, expertPanel, selectJudge, matchingSettingsOf } = useMCDM();
+  const { role, scenario, judges, expertPanel, selectJudge } = useMCDM();
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -14,9 +14,8 @@ export const JudgeSelector: React.FC = () => {
   if (!scenario) return null;
 
   const judgeName = role === "supplier" ? "buyers" : "suppliers";
-  const edited = new Set(
-    matchingSettingsOf(scenario).judgments.filter((e) => e.year === scenario.year).map((e) => e.company_id)
-  );
+  const judgeLabel = role === "supplier" ? "Buyer" : "Supplier";
+  const targetLabel = role === "supplier" ? "Supplier" : "Buyer";
   const value = expertPanel ? scenario.judge_company_id ?? "" : HAND_EDITED;
 
   const handleSelect = async (companyId: string) => {
@@ -35,7 +34,7 @@ export const JudgeSelector: React.FC = () => {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-xs bg-white border border-slate-200 rounded-xl shadow-sm dark:bg-slate-900 dark:border-slate-800">
       <label className="flex items-center gap-2 font-bold text-slate-700 dark:text-slate-200">
         <Users className="w-4 h-4 text-brand-600 dark:text-brand-400" />
-        <span>Judged by</span>
+        <span>Judged by {judgeLabel}</span>
         <select
           value={value}
           onChange={(e) => handleSelect(e.target.value)}
@@ -53,7 +52,6 @@ export const JudgeSelector: React.FC = () => {
           {judges.map((id) => (
             <option key={id} value={id}>
               {id}
-              {edited.has(id) ? " (edited)" : ""}
             </option>
           ))}
         </select>
@@ -63,8 +61,8 @@ export const JudgeSelector: React.FC = () => {
         {value === HAND_EDITED
           ? "The weights come from a matrix changed on the Criteria Weights page. Choose here to go back to the experts."
           : scenario.judge_company_id
-          ? `The weights, DEMATEL matrix and fuzzy ratings of ${scenario.judge_company_id}'s own 5 experts.`
-          : `The average of every ${judgeName.slice(0, -1)}'s own 5 experts.`}
+          ? `${scenario.judge_company_id}'s expert weighting ${targetLabel} criteria (pairwise weights, DEMATEL matrix, and fuzzy ratings).`
+          : `Market average across all ${judges.length} ${judgeName} weighting ${targetLabel} criteria (1 expert per organization).`}
       </span>
       {errorMsg && <span className="w-full font-semibold text-rose-600 dark:text-rose-400">{errorMsg}</span>}
     </div>

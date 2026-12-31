@@ -61,7 +61,7 @@ def test_different_seed_changes_values_but_not_structure(standard_sheets):
 
 
 def test_standard_workbook_has_15_suppliers_and_5_buyers_in_one_industry(standard_sheets):
-    assert len(standard_sheets) == 18
+    assert len(standard_sheets) == 17
     suppliers, buyers = standard_sheets["Suppliers"], standard_sheets["Buyers"]
     assert (len(suppliers), len(buyers)) == (15, 5)
     assert set(suppliers["industry"]) == set(buyers["industry"]) == {"Automotive"}
@@ -70,10 +70,10 @@ def test_standard_workbook_has_15_suppliers_and_5_buyers_in_one_industry(standar
     assert config.to_dict() == {"tfn_delta": 1, "seed": 42, "n_suppliers": 15, "n_buyers": 5, "industry": "Automotive"}
 
 
-def test_every_company_has_its_own_five_experts_who_judge_the_other_side(standard_sheets):
+def test_every_company_has_its_own_expert_who_judges_the_other_side(standard_sheets):
     experts = standard_sheets["Experts"]
     companies = [*standard_sheets["Buyers"]["entity_id"], *standard_sheets["Suppliers"]["entity_id"]]
-    assert experts.groupby("company_id").size().to_dict() == {company: 5 for company in companies}
+    assert experts.groupby("company_id").size().to_dict() == {company: 1 for company in companies}
     judges_suppliers = experts["company_id"].str.startswith("BUY")
     assert (experts["entity_type"] == np.where(judges_suppliers, "supplier", "buyer")).all()
     assert (experts["organization_type"] == np.where(judges_suppliers, "Buyer", "Supplier")).all()
@@ -92,24 +92,18 @@ def test_companies_weigh_the_criteria_differently(standard_sheets):
 
 
 def test_each_pair_has_its_own_fuzzy_ratings(standard_sheets):
-    """Two buyers can rate the same supplier differently, because each one's own experts rate it."""
+    """Two buyers can rate the same supplier differently, because each one's own expert rates it."""
     ratings = standard_sheets["Fuzzy_TOPSIS_Ratings"].merge(standard_sheets["Experts"][["expert_id", "company_id"]], on="expert_id")
-    assert ratings.groupby(["company_id", "entity_id", "year"]).size().eq(45).all()
+    assert ratings.groupby(["company_id", "entity_id", "year"]).size().eq(9).all()
     pairs = ratings[["company_id", "entity_id"]].drop_duplicates()
     assert len(pairs) == 2 * 15 * 5 and (pairs["company_id"].str[:3] != pairs["entity_id"].str[:3]).all()
     one = ratings[(ratings["entity_id"] == "SUP-00001") & (ratings["year"] == 2023)]
     means = one.pivot_table(index="company_id", columns="criterion", values="m", aggfunc="mean")
-    assert len(means) == 5 == len(means.drop_duplicates())
-
-
-def test_terminated_pairs(standard_sheets):
-    ended = standard_sheets["Terminated_Pairs"]
-    assert list(ended.columns) == ["buyer_id", "supplier_id", "end_year"]
-    assert len(ended) == 4   # 5% of the 75 possible pairs
-    assert not ended.duplicated(["buyer_id", "supplier_id"]).any()
-    assert set(ended["buyer_id"]) <= set(standard_sheets["Buyers"]["entity_id"])
-    assert set(ended["supplier_id"]) <= set(standard_sheets["Suppliers"]["entity_id"])
-    assert ended["end_year"].between(2018, 2023).all()
+    assert len(means) == 5 and len(means.drop_duplicates()) >= 2
+    full = ratings[(ratings["company_id"].str.startswith("BUY")) & (ratings["year"] == 2023)].pivot(
+        index="company_id", columns=["entity_id", "criterion"], values="m"
+    )
+    assert len(full) == 5 == len(full.drop_duplicates())
 
 
 # 17 suppliers is the smallest number in which one supplier stops operating
@@ -134,13 +128,11 @@ def test_company_numbers_and_industry_can_be_chosen(small_sheets, standard_sheet
     # More companies give more events
     assert len(small_sheets["Events_Log"]) > len(standard_sheets["Events_Log"])
 
-    # Companies only rate, and only end relationships with, companies of their own industry
+    # Companies only rate companies of their own industry
     industry = {**dict(zip(suppliers["entity_id"], suppliers["industry"])), **dict(zip(buyers["entity_id"], buyers["industry"]))}
     company = small_sheets["Experts"].set_index("expert_id")["company_id"]
     ratings = small_sheets["Fuzzy_TOPSIS_Ratings"]
     assert len(ratings) and (ratings["expert_id"].map(company).map(industry) == ratings["entity_id"].map(industry)).all()
-    ended = small_sheets["Terminated_Pairs"]
-    assert (ended["buyer_id"].map(industry) == ended["supplier_id"].map(industry)).all()
 
 
 def test_experts_stop_judging_when_their_company_stops_operating(small_sheets):
@@ -182,8 +174,8 @@ def test_unknown_industry_is_refused():
 
 
 def test_a_market_too_large_for_an_excel_sheet_is_refused():
-    with pytest.raises(ValueError, match="2500 possible pairs need up to 1,350,000 rows in one sheet"):
-        generate_sheets(seed=1, n_suppliers=100, n_buyers=25)
+    with pytest.raises(ValueError, match="10000 possible pairs need up to 1,080,000 rows in one sheet"):
+        generate_sheets(seed=1, n_suppliers=200, n_buyers=50)
 
 
 @pytest.mark.parametrize(
@@ -227,7 +219,7 @@ def test_data_reaches_the_cr_limit_and_regenerates_matrices(standard_sheets, mon
         42, standard_sheets["Experts"], data_generator._last_years(standard_sheets["Suppliers"], standard_sheets["Buyers"])
     )
     assert sum(cr > data_generator.MAX_CR for cr in attempts) > 0
-    assert len(attempts) > len(stored) == 600
+    assert len(attempts) > len(stored) == 120
     assert stored["CR"].max() <= data_generator.MAX_CR
     pd.testing.assert_frame_equal(pairwise, standard_sheets["AHP_Pairwise"])
 
@@ -249,16 +241,16 @@ def test_average_weights_keep_companies_and_years_apart():
 def test_average_weights_sheet_covers_every_company_and_year(standard_sheets):
     average = standard_sheets["AHP_Weights_Avg"]
     assert len(average) == 20 * 6 * 9
-    assert average["expert_count"].eq(5).all()
+    assert average["expert_count"].eq(1).all()
     totals = average.groupby(["company_id", "year"])["avg_ahp_weight"].sum()
     assert np.abs(totals - 1).max() < 1e-12
 
     weights = standard_sheets["AHP_Weights"]
-    panel = [f"EXP-{i:05d}" for i in range(1, 6)]   # BUY-00001's experts
+    panel = ["EXP-00001"]   # BUY-00001's expert
     given = weights[weights["expert_id"].isin(panel) & (weights["year"] == 2018) & (weights["criterion"] == "Quality Performance")]
     row = average[(average["company_id"] == "BUY-00001") & (average["year"] == 2018) & (average["criterion"] == "Quality Performance")]
-    assert len(given) == 5 and len(row) == 1
-    assert row["avg_ahp_weight"].iloc[0] == pytest.approx(given["ahp_weight"].sum() / 5, abs=1e-12)
+    assert len(given) == 1 and len(row) == 1
+    assert row["avg_ahp_weight"].iloc[0] == pytest.approx(given["ahp_weight"].sum(), abs=1e-12)
 
 
 @pytest.mark.parametrize("entity, companies", [("supplier", 5), ("buyer", 15)])
@@ -271,7 +263,7 @@ def test_expert_weight_scenarios_match_the_sheets(standard_sheets, entity, compa
     assert len({(s["company_id"], s["year"]) for s in scenarios}) == len(scenarios) == companies * 6
     for scenario in scenarios:
         company, year = scenario["company_id"], scenario["year"]
-        assert len(scenario["experts"]) == 5
+        assert len(scenario["experts"]) == 1
         for expert in scenario["experts"]:
             who = experts.loc[expert["expert_id"]]
             assert (who["entity_type"], who["company_id"], who["industry"], who["role"]) == (entity, company, scenario["industry"], expert["role"])

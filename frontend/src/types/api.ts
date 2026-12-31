@@ -48,7 +48,7 @@ export interface ExpertWeightRow {
   expert_count: number;
 }
 
-// One company and year: the weights its own 5 experts give the other side
+// One company and year: the weights its own expert gives the other side
 export interface ExpertWeightScenario {
   company_id: string;
   scenario_id: string;
@@ -86,7 +86,7 @@ export interface WorkbookSettings {
 export interface GeneratedScenario extends WorkbookSettings {
   entity_type: EntityRole;
   year: number;
-  // The company whose own experts judge; null for the experts of every company on the other side
+  // The company whose own expert judges; null for the experts of every company on the other side
   judge_company_id: string | null;
 }
 
@@ -526,7 +526,6 @@ export interface LoadIntoPipelineRequest {
   qualified_only: boolean;
   persist_companies?: boolean;
   judge_company_id?: string;
-  judgment_edits?: JudgmentEdit[];
 }
 
 // One expert who judges a scenario, with their own crisp judgments as in AHP_Pairwise
@@ -574,21 +573,6 @@ export interface LoadIntoPipelineResponse {
 }
 
 export type RankingMethod = "TOPSIS" | "VIKOR" | "FUZZY_TOPSIS";
-export type MatchingSolver = "highs" | "gurobi";
-
-// One expert's pairwise matrix for one year, used in place of the workbook's
-export interface JudgmentEdit {
-  expert_id: string;
-  company_id: string;
-  year: number;
-  matrix: number[][];
-}
-
-export interface TerminatedPair {
-  buyer_id: string;
-  supplier_id: string;
-  end_year: number;
-}
 
 export interface MatchingMarketRequest extends WorkbookSettings {
   year: number;
@@ -596,12 +580,11 @@ export interface MatchingMarketRequest extends WorkbookSettings {
   weight_source: "fuzzy_ahp" | "crisp_ahp";
   // Oldest year first
   year_weights: number[];
-  judgment_edits: JudgmentEdit[];
 }
 
 export interface MatchingIndustry {
   industry: string;
-  // Qualified companies in the matching year
+  // Qualified companies in the target year
   buyers: number;
   suppliers: number;
   // False when a side has fewer than 2 qualified companies in one of the scored years
@@ -626,81 +609,4 @@ export interface MatchingScoresResponse {
   excluded: Array<{ id: string; entity_type: EntityRole; reason: string }>;
   // u: how buyers score suppliers; v: how suppliers score buyers
   scores: Record<RankingMethod, { u: number[][]; v: number[][] }>;
-  // Average Spearman correlation of the companies' orders; null when there is none
-  agreement: Array<{ method_1: RankingMethod; method_2: RankingMethod; buyers: number | null; suppliers: number | null }>;
-  // The workbook's Terminated_Pairs, of every industry
-  terminated_pairs: TerminatedPair[];
-}
-
-export interface MatchingSolveRequest extends MatchingMarketRequest {
-  method: RankingMethod;
-  buyer_places: number;
-  supplier_places: number;
-  company_places: Record<string, number>;
-  omega: number;
-  solver?: MatchingSolver;
-  terminated_pairs: TerminatedPair[] | null;
-}
-
-export type MatchingResultKey = "model" | "gs_buyers" | "gs_suppliers" | "no_stability";
-
-export interface MatchedPair {
-  buyer_id: string;
-  supplier_id: string;
-  u: number;
-  v: number;
-  weight: number;
-  // 1 = the buyer's first choice among the suppliers it can be matched with, and the reverse
-  buyer_choice: number;
-  supplier_choice: number;
-}
-
-export interface MatchingResult {
-  key: MatchingResultKey;
-  pairs: MatchedPair[];
-  buyer_total: number;
-  supplier_total: number;
-  objective: number;
-  blocking_pairs: Array<{ buyer_id: string; supplier_id: string }>;
-}
-
-export interface MatchingSolveResponse {
-  method: RankingMethod;
-  year: number;
-  years: number[];
-  industry: string;
-  solver?: MatchingSolver;
-  buyers: Array<{ id: string; places: number }>;
-  suppliers: Array<{ id: string; places: number }>;
-  total_pairs: number;
-  acceptable_pairs: number;
-  refused_pairs: Array<{ buyer_id: string; supplier_id: string }>;
-  results: MatchingResult[];
-  only_one_stable: boolean;
-  // Set when the stable 0-1 model did not finish; the other results are still there
-  model_error: string | null;
-  // Set when the 0-1 model without stability did not finish; the other results are still there
-  no_stability_error: string | null;
-}
-
-export type MatchingHistoryStatus = "solved" | "partial" | "unsolved";
-
-export interface MatchingHistoryEntry {
-  id: string;
-  timestamp: string;
-  status: MatchingHistoryStatus;
-  duration_ms: number;
-  request: MatchingSolveRequest;
-  response: MatchingSolveResponse;
-  errors: { model: string | null; no_stability: string | null };
-  metadata: Record<string, unknown>;
-}
-
-export interface CompanyJudgmentsResponse {
-  company_id: string;
-  year: number;
-  // The side this company's experts judge
-  judges: EntityRole;
-  criteria: string[];
-  experts: Array<{ expert_id: string; role: string; matrix: number[][]; cr: number }>;
 }

@@ -8,14 +8,14 @@ import {
   BarChart3,
   Database,
   Sparkles,
+  BookOpen,
   Building2,
   ShoppingCart,
-  History,
 } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { cn } from "../lib/utils";
 
-export type NavTab = "criteria" | "generator" | "weights" | "dematel" | "ranking" | "compare" | "matching" | "history";
+export type NavTab = "criteria" | "generator" | "weights" | "dematel" | "ranking" | "compare" | "matching";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -30,35 +30,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isOpen,
   setIsOpen,
 }) => {
-  const { role, switchRole } = useMCDM();
+  const { role, switchRole, loadDemoData, loadGeneratedWorkbookScenario } = useMCDM();
 
-  const navGroups: Array<{
-    label: string;
-    items: Array<{ id: NavTab; label: string; icon: React.ReactNode }>;
-  }> = [
-    {
-      label: "Data Setup",
-      items: [
-        { id: "criteria", label: "Criteria Definitions", icon: <Sliders className="w-5 h-5" /> },
-        { id: "generator", label: "Data Generation", icon: <Sparkles className="w-5 h-5" /> },
-      ],
-    },
-    {
-      label: "MCDM Analysis",
-      items: [
-        { id: "weights", label: "Criteria Weights", icon: <Scale className="w-5 h-5" /> },
-        { id: "dematel", label: "DEMATEL Causal", icon: <GitBranch className="w-5 h-5" /> },
-        { id: "ranking", label: "MCDM Ranking", icon: <Award className="w-5 h-5" /> },
-        { id: "compare", label: "Method Compare", icon: <BarChart3 className="w-5 h-5" /> },
-      ],
-    },
-    {
-      label: "Two-Sided Matching",
-      items: [
-        { id: "matching", label: "Matching", icon: <Handshake className="w-5 h-5" /> },
-        { id: "history", label: "Solver History", icon: <History className="w-5 h-5" /> },
-      ],
-    },
+  const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
+    { id: "criteria", label: "Criteria Definitions", icon: <Sliders className="w-5 h-5" /> },
+    { id: "generator", label: "Data Generation", icon: <Sparkles className="w-5 h-5" /> },
+    { id: "weights", label: "Criteria Weights", icon: <Scale className="w-5 h-5" /> },
+    { id: "dematel", label: "DEMATEL Causal", icon: <GitBranch className="w-5 h-5" /> },
+    { id: "ranking", label: "MCDM Ranking", icon: <Award className="w-5 h-5" /> },
+    { id: "compare", label: "Method Compare", icon: <BarChart3 className="w-5 h-5" /> },
+    { id: "matching", label: "Partner Rankings", icon: <Handshake className="w-5 h-5" /> },
   ];
 
   const isSupplier = role === "supplier";
@@ -132,39 +113,99 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Navigation list */}
-        <div className="flex-1 px-3 py-4 space-y-4 overflow-y-auto">
-          {navGroups.map((group) => (
-            <div key={group.label} className="space-y-1">
-              <div className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
-                {group.label}
-              </div>
-              {group.items.map((item) => {
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setIsOpen(false);
-                    }}
-                    className={cn(
-                      "flex items-center gap-3 w-full px-3.5 py-2.5 rounded-lg text-sm font-semibold transition-all duration-150 text-left",
-                      isActive
-                        ? isSupplier
-                          ? "bg-[#0f4662] text-white shadow-sm shadow-[#0f4662]/25"
-                          : "bg-[#39466c] text-white shadow-sm shadow-[#39466c]/25"
-                        : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-200"
-                    )}
-                  >
-                    <span className={cn(isActive ? "text-white" : "text-slate-500 dark:text-slate-400")}>
-                      {item.icon}
-                    </span>
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+        <div className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          <div className="px-3 pb-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+            Analysis Pipeline
+          </div>
+          {navItems.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setIsOpen(false);
+                }}
+                className={cn(
+                  "flex items-center gap-3 w-full px-3.5 py-2.5 rounded-lg text-sm font-semibold transition-all duration-150 text-left",
+                  isActive
+                    ? isSupplier
+                      ? "bg-[#0f4662] text-white shadow-sm shadow-[#0f4662]/25"
+                      : "bg-[#39466c] text-white shadow-sm shadow-[#39466c]/25"
+                    : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-200"
+                )}
+              >
+                <span className={cn(isActive ? "text-white" : "text-slate-500 dark:text-slate-400")}>
+                  {item.icon}
+                </span>
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+
+          <div className="pt-5 px-3 pb-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+            Quick Scenarios
+          </div>
+
+          <button
+            onClick={async () => {
+              try {
+                await loadGeneratedWorkbookScenario({
+                  seed: 42,
+                  tfn_delta: 1,
+                  entity_type: "supplier",
+                  year: 2023,
+                  count: 5,
+                  qualified_only: true,
+                  persist_companies: false,
+                });
+              } catch {
+                await switchRole("supplier");
+              }
+              setActiveTab("ranking");
+              setIsOpen(false);
+            }}
+            className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-brand-50 hover:text-brand-700 rounded-lg border border-slate-200/80 transition-all dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700/60 dark:hover:bg-slate-800 dark:hover:text-brand-400"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+            <span>Load 5-Supplier Demo</span>
+          </button>
+
+          <button
+            onClick={async () => {
+              try {
+                await loadGeneratedWorkbookScenario({
+                  seed: 42,
+                  tfn_delta: 1,
+                  entity_type: "buyer",
+                  year: 2023,
+                  count: 5,
+                  qualified_only: true,
+                  persist_companies: false,
+                });
+              } catch {
+                await switchRole("buyer");
+              }
+              setActiveTab("ranking");
+              setIsOpen(false);
+            }}
+            className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-brand-50 hover:text-brand-700 rounded-lg border border-slate-200/80 transition-all dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700/60 dark:hover:bg-slate-800 dark:hover:text-brand-400"
+          >
+            <ShoppingCart className="w-3.5 h-3.5 text-indigo-500" />
+            <span>Load 5-Buyer Demo</span>
+          </button>
+
+          <button
+            onClick={() => {
+              loadDemoData("textbook");
+              setActiveTab("ranking");
+              setIsOpen(false);
+            }}
+            className="flex items-center gap-2.5 w-full px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-brand-50 hover:text-brand-700 rounded-lg border border-slate-200/80 transition-all dark:bg-slate-800/50 dark:text-slate-300 dark:border-slate-700/60 dark:hover:bg-slate-800 dark:hover:text-brand-400"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-blue-500" />
+            <span>Load Methods.tex Example</span>
+          </button>
         </div>
 
         {/* Footer info */}

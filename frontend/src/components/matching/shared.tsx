@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { MatchingResultKey, MatchingSolver, RankingMethod, TerminatedPair } from "../../types/api";
+import { RankingMethod } from "../../types/api";
 
 export const METHOD_NAMES: Record<RankingMethod, string> = {
   TOPSIS: "TOPSIS",
@@ -8,29 +8,9 @@ export const METHOD_NAMES: Record<RankingMethod, string> = {
 };
 export const METHODS = Object.keys(METHOD_NAMES) as RankingMethod[];
 
-export const SOLVER_NAMES: Record<MatchingSolver, string> = {
-  highs: "HiGHS (SciPy)",
-  gurobi: "Gurobi",
-};
-
-export const RESULT_NAMES: Record<MatchingResultKey, string> = {
-  model: "0–1 model: the best stable matching",
-  gs_buyers: "Gale–Shapley, buyers propose",
-  gs_suppliers: "Gale–Shapley, suppliers propose",
-  no_stability: "0–1 model without the stability rule",
-};
-
 export const inputClass =
   "px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:ring-1 focus:ring-brand-500 disabled:opacity-60 dark:bg-slate-800 dark:border-slate-700 dark:text-white";
-export const quietButtonClass =
-  "inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-50 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700";
 export const tableHeadClass = "bg-slate-100/80 text-slate-700 dark:bg-slate-800/60 dark:text-slate-300";
-
-export const pairKey = (buyerId: string, supplierId: string): string => `${buyerId}|${supplierId}`;
-
-// A relationship that ended in or before the matching year is not started again
-export const refusedIn = (pairs: TerminatedPair[], year: number): Set<string> =>
-  new Set(pairs.filter((p) => p.end_year <= year).map((p) => pairKey(p.buyer_id, p.supplier_id)));
 
 export const Section: React.FC<{
   number: number;

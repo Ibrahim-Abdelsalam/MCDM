@@ -4,8 +4,8 @@ Only the inputs are drawn at random: entities, raw values, events, AHP judgments
 and expert noise. Every other column is computed from those inputs. The same seed gives a byte-identical
 workbook. Each part of the data has its own random stream, so changing one part leaves the others as they are.
 
-Every company has its own panel of 5 experts, who judge the companies on the other side of the market: a buyer's
-experts weigh the supplier criteria and rate the suppliers, a supplier's experts do the same for the buyers. They
+Every company has its own expert, who judges the companies on the other side of the market: a buyer's
+expert weighs the supplier criteria and rates the suppliers, a supplier's expert does the same for the buyers. They
 give the AHP and DEMATEL judgments and the Fuzzy TOPSIS ratings. A company only deals with its own industry.
 """
 
@@ -30,7 +30,7 @@ JUDGMENT_NOISE_RANGE = (0.25, 0.50)
 FACTOR_SCALE = 1.3
 # How far a company's priorities differ from its industry's (standard deviation of the log weights), shared by its panel
 COMPANY_SHIFT = 0.50
-PANEL_SIZE = 5
+PANEL_SIZE = 1
 DEFAULT_TFN_DELTA = 1
 # The label and event counts below are written for this many companies and scaled for any other number
 BASE_SUPPLIERS, BASE_BUYERS = 100, 25
@@ -39,13 +39,12 @@ DEFAULT_SUPPLIERS, DEFAULT_BUYERS, DEFAULT_INDUSTRY = 15, 5, "Automotive"
 ALL_INDUSTRIES = "All industries"   # spreads the companies over the 7 industries instead
 MIN_ENTITIES = 5
 MAX_SUPPLIERS, MAX_BUYERS = 500, 200
-TERMINATED_SHARE = 0.05   # of the possible buyer-supplier pairs
 EXCEL_MAX_ROWS = 1_048_575   # below the header row
 
 SHEET_ORDER = [
     "Criteria", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Qualification", "Events_Log", "Experts",
     "AHP_Pairwise", "AHP_Pairwise_Fuzzy", "AHP_Weights", "AHP_Weights_Avg", "AHP_Consistency", "Config",
-    "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings", "Terminated_Pairs",
+    "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings",
 ]
 FUZZY_TOPSIS_SCALE = [("Very Low", 1, 1, 3), ("Low", 1, 3, 5), ("Average", 3, 5, 7), ("High", 5, 7, 9), ("Very High", 7, 9, 9)]
 SAATY_TERMS = {
@@ -55,7 +54,7 @@ SAATY_TERMS = {
 INFLUENCE_TERMS = {0: "No influence", 1: "Low", 2: "Medium", 3: "High", 4: "Very high"}
 HARM_EVENTS = ("financial_downturn", "quality_incident", "regulatory_penalty", "supply_disruption")
 BENEFIT_EVENTS = ("capacity_expansion", "market_expansion", "new_certification", "technology_upgrade")
-STREAMS = {"entities": 1, "events": 2, "raw": 3, "ahp": 5, "dematel": 6, "ratings": 7, "matrix": 10, "matching": 11}
+STREAMS = {"entities": 1, "events": 2, "raw": 3, "ahp": 5, "dematel": 6, "ratings": 7, "matrix": 10}
 
 CRITERIA_ROWS = [['supplier', 'Compliance and Sustainability', 'benefit (higher raw is better)', 'yes (fail if raw < 4.0)'],
  ['supplier', 'Cost / Price Competitiveness', 'cost (lower raw is better)', 'no'],
@@ -720,8 +719,7 @@ COLUMN_WIDTHS = {'Criteria': {'A': 13.0, 'B': 43.0, 'C': 32.0, 'D': 25.0},
  'Config': {'A': 14.0, 'B': 8.0, 'C': 92.0},
  'DEMATEL_Direct': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 40.0, 'E': 40.0, 'F': 17.0, 'G': 14.0},
  'Fuzzy_TOPSIS_Scale': {'A': 18.0, 'B': 8.0, 'C': 8.0, 'D': 8.0},
- 'Fuzzy_TOPSIS_Ratings': {'A': 11.0, 'B': 14.0, 'C': 8.0, 'D': 11.0, 'E': 41.0, 'F': 18.0, 'G': 6.0, 'H': 6.0, 'I': 6.0},
- 'Terminated_Pairs': {'A': 12.0, 'B': 13.0, 'C': 11.0}}
+ 'Fuzzy_TOPSIS_Ratings': {'A': 11.0, 'B': 14.0, 'C': 8.0, 'D': 11.0, 'E': 41.0, 'F': 18.0, 'G': 6.0, 'H': 6.0, 'I': 6.0}}
 
 
 def _rng(seed: int, stream: str) -> np.random.Generator:
@@ -895,11 +893,11 @@ def _qualification(*ratings: pd.DataFrame) -> pd.DataFrame:
 
 
 def _generate_experts(suppliers: pd.DataFrame, buyers: pd.DataFrame) -> pd.DataFrame:
-    """Five experts per company. entity_type is the side they judge: a buyer's experts judge suppliers, a supplier's judge buyers."""
+    """One expert per company. entity_type is the side they judge: a buyer's expert judges suppliers, a supplier's judges buyers."""
     rows = []
     for entity, companies in (("supplier", buyers), ("buyer", suppliers)):
         for company in companies.itertuples(index=False):
-            for role in EXPERT_ROLES[entity]:
+            for role in EXPERT_ROLES[entity][:PANEL_SIZE]:
                 rows.append({
                     "expert_id": f"EXP-{len(rows) + 1:05d}", "company_id": company.entity_id, "industry": company.industry,
                     "organization_type": "Buyer" if entity == "supplier" else "Supplier", "role": role, "entity_type": entity,
@@ -991,7 +989,7 @@ def _average_weights(weights: pd.DataFrame, experts: pd.DataFrame) -> pd.DataFra
         .agg(avg_ahp_weight=("ahp_weight", "mean"), expert_count=("expert_id", "nunique"))
         .reset_index()
     )
-    # 5 experts with 4-decimal weights: the average has at most 5 decimals, so each company's year still sums to 1
+    # With PANEL_SIZE = 1 expert per company, each average equals that expert's 4-decimal weight (rounded to 5 decimals)
     average["avg_ahp_weight"] = average["avg_ahp_weight"].round(5)
     return average
 
@@ -1063,20 +1061,6 @@ def _generate_fuzzy_ratings(
     return pd.concat(parts, ignore_index=True)
 
 
-def _generate_terminated_pairs(seed: int, suppliers: pd.DataFrame, buyers: pd.DataFrame, last_year: dict[str, int]) -> pd.DataFrame:
-    """The buyer-supplier pairs whose relationship ended, each with a year in which both companies operated."""
-    rng = _rng(seed, "matching")
-    pairs = [
-        (b.entity_id, s.entity_id)
-        for b in buyers.itertuples(index=False)
-        for s in suppliers.itertuples(index=False)
-        if b.industry == s.industry
-    ]
-    chosen = np.sort(rng.choice(len(pairs), size=round(TERMINATED_SHARE * len(pairs)), replace=False))
-    rows = [(*pairs[i], int(rng.integers(YEARS[0], min(last_year[c] for c in pairs[i]) + 1))) for i in chosen]
-    return pd.DataFrame(rows, columns=["buyer_id", "supplier_id", "end_year"])
-
-
 def _check_sheet_sizes(suppliers: pd.DataFrame, buyers: pd.DataFrame) -> None:
     """Refuse a market whose largest sheets could not be saved, before the slow part starts."""
     companies = len(suppliers) + len(buyers)
@@ -1143,7 +1127,6 @@ def generate_sheets(
         "Fuzzy_TOPSIS_Ratings": _generate_fuzzy_ratings(
             seed, experts, {"supplier": supplier_ratings, "buyer": buyer_ratings}, qualification, industry_of, last_year
         ),
-        "Terminated_Pairs": _generate_terminated_pairs(seed, suppliers, buyers, last_year),
     }
 
 

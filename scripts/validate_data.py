@@ -174,14 +174,12 @@ SHEET_COLUMNS = {
     "DEMATEL_Direct": ["expert_id", "scenario_id", "year", "criterion_i", "criterion_j", "influence_value", "linguistic"],
     "Fuzzy_TOPSIS_Scale": ["linguistic_rating", "l", "m", "u"],
     "Fuzzy_TOPSIS_Ratings": ["expert_id", "scenario_id", "year", "entity_id", "criterion", "linguistic_rating", "l", "m", "u"],
-    "Terminated_Pairs": ["buyer_id", "supplier_id", "end_year"],
 }
-PANEL_SIZE = 5   # experts per company, all judging the other side of the market
+PANEL_SIZE = 1   # expert per company, judging the other side of the market
 # The expected label and event counts above are for 100 suppliers and 25 buyers. Any other number keeps their proportions.
 BASE_SUPPLIERS, BASE_BUYERS = 100, 25
 STANDARD_SUPPLIERS, STANDARD_BUYERS, STANDARD_INDUSTRY = 15, 5, "Automotive"
 ALL_INDUSTRIES = "All industries"
-TERMINATED_SHARE = 0.05
 DEACTIVATION_YEARS = (2020, 2021, 2022)
 RI = {1: 0.0, 2: 0.0, 3: 0.58, 4: 0.90, 5: 1.12, 6: 1.24, 7: 1.32, 8: 1.41, 9: 1.45, 10: 1.49}
 SAATY = {1: "Equal", 2: "Intermediate (2)", 3: "Moderate", 4: "Intermediate (4)", 5: "Strong", 6: "Intermediate (6)", 7: "Very strong", 8: "Intermediate (8)", 9: "Extreme"}
@@ -259,13 +257,11 @@ def expected_row_counts(su: pd.DataFrame, bu: pd.DataFrame, q: pd.DataFrame) -> 
     passed = q[q.is_qualified]
     # every expert of a company rates each qualified company of the other side of its industry, in the years both operate
     rated = sum(industry[r.entity_id] == industry[c] and r.year <= last[c] and r.entity_id[:3] != c[:3] for r in passed.itertuples() for c in last)
-    pairs = sum(industry[b] == industry[s] for b in bu.entity_id for s in su.entity_id)
     return {
         "Criteria": 18, "Supplier_Ratings": 9 * supplier_years, "Buyer_Ratings": 9 * buyer_years, "Qualification": supplier_years + buyer_years,
         "Events_Log": events, "Experts": PANEL_SIZE * (len(su) + len(bu)), "AHP_Pairwise": 36 * matrices, "AHP_Pairwise_Fuzzy": 36 * matrices,
         "AHP_Weights": 9 * matrices, "AHP_Weights_Avg": 9 * (supplier_years + buyer_years), "AHP_Consistency": matrices, "Config": 5,
         "DEMATEL_Direct": 81 * matrices, "Fuzzy_TOPSIS_Scale": 5, "Fuzzy_TOPSIS_Ratings": 9 * PANEL_SIZE * rated,
-        "Terminated_Pairs": round(TERMINATED_SHARE * pairs),
     }
 
 
@@ -344,9 +340,9 @@ def validate(path: Path) -> tuple[Report, dict]:
     )
     report.check("Event signs, targets, years, counts", sign_ok and target_ok and in_years and count_ok and np.allclose(ev.impact_magnitude, ev.impact_magnitude.round(2)) and ev.impact_magnitude.abs().max() <= 3, f"impact {ev.impact_magnitude.min()} to {ev.impact_magnitude.max()}")
 
-    # Experts: 5 per company. A buyer's experts judge the suppliers and a supplier's experts judge the buyers
-    expect = [(c.entity_id, c.industry, r, e) for e, companies in (("supplier", bu), ("buyer", su)) for c in companies.itertuples() for r in EXPERT_ROLES[e]]
-    report.check("Every company has its own 5 experts", list(zip(ex.company_id, ex.industry, ex.role, ex.entity_type)) == expect and (ex.organization_type == ex.entity_type.map({"supplier": "Buyer", "buyer": "Supplier"})).all())
+    # Experts: 1 per company. A buyer's expert judges the suppliers and a supplier's expert judges the buyers
+    expect = [(c.entity_id, c.industry, r, e) for e, companies in (("supplier", bu), ("buyer", su)) for c in companies.itertuples() for r in EXPERT_ROLES[e][:PANEL_SIZE]]
+    report.check("Every company has its own expert", list(zip(ex.company_id, ex.industry, ex.role, ex.entity_type)) == expect and (ex.organization_type == ex.entity_type.map({"supplier": "Buyer", "buyer": "Supplier"})).all())
 
     # AHP
     key = ["expert_id", "scenario_id", "year"]
@@ -377,15 +373,18 @@ def validate(path: Path) -> tuple[Report, dict]:
     stored_avg = x["AHP_Weights_Avg"].set_index(avg_key)
     same_groups = stored_avg.index.is_unique and set(stored_avg.index) == set(per_group.index)
     avg_gap = float((stored_avg.avg_ahp_weight.reindex(per_group.index) - per_group.total / per_group.experts).abs().max()) if same_groups else float("inf")
-    report.check("AHP_Weights_Avg is the average of each company's experts", same_groups and avg_gap <= 1e-9 and per_group.experts.eq(5).all() and (stored_avg.expert_count.reindex(per_group.index) == per_group.experts).all(), f"largest gap {avg_gap:.1e}, 5 experts per row")
+    report.check("AHP_Weights_Avg is the average of each company's experts", same_groups and avg_gap <= 1e-9 and per_group.experts.eq(PANEL_SIZE).all() and (stored_avg.expert_count.reindex(per_group.index) == per_group.experts).all(), f"largest gap {avg_gap:.1e}, {PANEL_SIZE} expert per row")
     avg_sum_gap = float((stored_avg.groupby(["company_id", "year"]).avg_ahp_weight.sum() - 1).abs().max())
     report.check("AHP_Weights_Avg sums to 1 per company and year", avg_sum_gap <= 1e-9, f"largest gap {avg_sum_gap:.1e}")
-    # Companies must differ from each other by more than the experts inside one company do, or their rankings would be the same
+    # Companies must differ from each other, or their rankings would be the same
     own = aw.merge(ex[["expert_id", "company_id", "entity_type"]], on="expert_id")
     own = own.assign(log=np.log(own.ahp_weight.clip(lower=1e-4)))
-    inside = own.groupby(["entity_type", "company_id", "year", "criterion"]).log.std().mean()
     between = own.groupby(["entity_type", "company_id", "scenario_id", "year", "criterion"]).log.mean().groupby(["entity_type", "scenario_id", "year", "criterion"]).std().mean()
-    report.check("Companies differ more than their own experts do", between > inside, f"spread of log weights {between:.2f} between companies, {inside:.2f} inside one")
+    if PANEL_SIZE > 1:
+        inside = own.groupby(["entity_type", "company_id", "year", "criterion"]).log.std().mean()
+        report.check("Companies differ more than their own experts do", between > inside, f"spread of log weights {between:.2f} between companies, {inside:.2f} inside one")
+    else:
+        report.check("Companies differ in their criterion weights", pd.notna(between) and between > 0.1, f"spread of log weights {between:.2f} between companies")
     report.check("lambda_max, CI, RI, CR match", gaps["lambda"] <= TOLERANCE and gaps["ci"] <= TOLERANCE and gaps["cr"] <= TOLERANCE and ri_ok, f"gaps {gaps['lambda']:.1e}, {gaps['ci']:.1e}, {gaps['cr']:.1e}")
     report.check("Every CR <= 0.10", max_cr <= 0.10 and ac.CR.max() <= 0.10, f"largest CR {max_cr:.4f}")
     report.check("Data reaches the CR limit (largest CR >= 0.08)", max_cr >= 0.08, f"{int((ac.CR > 0.08).sum())} matrices above 0.08")
@@ -437,7 +436,12 @@ def validate(path: Path) -> tuple[Report, dict]:
     industry = entities.industry
     expected_pairs = {(c, e, y) for e, y in qualified for c in entities.index if c[:3] != e[:3] and industry[c] == industry[e] and (c, y) in active_years}
     pairs_ok = set(rated_pairs.index) == expected_pairs and not rt.duplicated(["expert_id"] + rk).any()
-    report.check(f"Every company's {PANEL_SIZE} experts rate each qualified company across the market", pairs_ok and rated_pairs.rows.eq(9 * PANEL_SIZE).all() and rated_pairs.experts.eq(PANEL_SIZE).all() and rated_pairs.criteria.eq(9).all(), f"{len(rt)} rows = {9 * PANEL_SIZE} x {len(expected_pairs)} company pairs and years")
+    rating_check_name = (
+        "Every company's expert rates each qualified company across the market"
+        if PANEL_SIZE == 1
+        else f"Every company's {PANEL_SIZE} experts rate each qualified company across the market"
+    )
+    report.check(rating_check_name, pairs_ok and rated_pairs.rows.eq(9 * PANEL_SIZE).all() and rated_pairs.experts.eq(PANEL_SIZE).all() and rated_pairs.criteria.eq(9).all(), f"{len(rt)} rows = {9 * PANEL_SIZE} x {len(expected_pairs)} company pairs and years")
     scenario_ok = (rt.scenario_id == "SCN-" + rt.year.astype(str) + "-" + rt.entity_id.map(industry).str[:3].str.upper()).all()
     report.check("Ratings carry their scenario", scenario_ok)
     j = rt.merge(items[rk + ["raw_value"]], on=rk)
@@ -464,11 +468,6 @@ def validate(path: Path) -> tuple[Report, dict]:
     note = "" if len(joined) >= 10 else f" (only {len(joined)} events, too few to judge)"
     report.check("Cost criteria keep their cost direction", cost_criteria == ["Cost / Price Competitiveness"] and direction_ok, f"rating vs raw {rating_dir:.2f}, positive event vs raw {event_dir:.2f}{note}")
 
-    # Relationships that ended
-    ended = x["Terminated_Pairs"]
-    ended_ok = set(ended.buyer_id) <= set(bu.entity_id) and set(ended.supplier_id) <= set(su.entity_id) and not ended.duplicated(["buyer_id", "supplier_id"]).any()
-    ended_ok = ended_ok and all(industry[r.buyer_id] == industry[r.supplier_id] and {(r.buyer_id, r.end_year), (r.supplier_id, r.end_year)} <= active_years for r in ended.itertuples())
-    report.check("Terminated pairs are real pairs that ended while both operated", ended_ok, f"{len(ended)} pairs")
     extras["raw"] = ratings.sort_values(["entity_id", "year", "criterion"]).raw_value.to_numpy()
     return report, extras
 
