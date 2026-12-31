@@ -1,4 +1,4 @@
-import { JudgmentEdit, RankingMethod, TerminatedPair, WorkbookSettings } from "../types/api";
+import { JudgmentEdit, MatchingSolver, RankingMethod, TerminatedPair, WorkbookSettings } from "../types/api";
 
 // Everything the user can change on the Matching page. The generated workbook itself never changes
 export interface MatchingSettings {
@@ -16,6 +16,8 @@ export interface MatchingSettings {
   companyPlaces: Record<string, number>;
   // Weight of the buyers' satisfaction
   omega: number;
+  // MILP engine for the 0-1 model; Gale-Shapley always runs
+  solver: MatchingSolver;
   // null: the pairs of the workbook's Terminated_Pairs sheet
   terminatedPairs: TerminatedPair[] | null;
   judgments: JudgmentEdit[];
@@ -31,6 +33,7 @@ export const DEFAULT_MATCHING_SETTINGS: MatchingSettings = {
   supplierPlaces: 2,
   companyPlaces: {},
   omega: 0.5,
+  solver: "highs",
   terminatedPairs: null,
   judgments: [],
 };

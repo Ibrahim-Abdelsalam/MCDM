@@ -574,6 +574,7 @@ export interface LoadIntoPipelineResponse {
 }
 
 export type RankingMethod = "TOPSIS" | "VIKOR" | "FUZZY_TOPSIS";
+export type MatchingSolver = "highs" | "gurobi";
 
 // One expert's pairwise matrix for one year, used in place of the workbook's
 export interface JudgmentEdit {
@@ -637,6 +638,7 @@ export interface MatchingSolveRequest extends MatchingMarketRequest {
   supplier_places: number;
   company_places: Record<string, number>;
   omega: number;
+  solver?: MatchingSolver;
   terminated_pairs: TerminatedPair[] | null;
 }
 
@@ -666,14 +668,32 @@ export interface MatchingSolveResponse {
   method: RankingMethod;
   year: number;
   years: number[];
+  industry: string;
+  solver?: MatchingSolver;
   buyers: Array<{ id: string; places: number }>;
   suppliers: Array<{ id: string; places: number }>;
-  possible_pairs: number;
+  total_pairs: number;
+  acceptable_pairs: number;
   refused_pairs: Array<{ buyer_id: string; supplier_id: string }>;
   results: MatchingResult[];
   only_one_stable: boolean;
-  // Set when HiGHS did not finish; the Gale-Shapley results are still there
+  // Set when the stable 0-1 model did not finish; the other results are still there
   model_error: string | null;
+  // Set when the 0-1 model without stability did not finish; the other results are still there
+  no_stability_error: string | null;
+}
+
+export type MatchingHistoryStatus = "solved" | "partial" | "unsolved";
+
+export interface MatchingHistoryEntry {
+  id: string;
+  timestamp: string;
+  status: MatchingHistoryStatus;
+  duration_ms: number;
+  request: MatchingSolveRequest;
+  response: MatchingSolveResponse;
+  errors: { model: string | null; no_stability: string | null };
+  metadata: Record<string, unknown>;
 }
 
 export interface CompanyJudgmentsResponse {

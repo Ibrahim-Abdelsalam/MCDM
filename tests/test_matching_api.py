@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.core.ahp import AHPSolver
 from app.core.data_generator import AHP_ORDER
 from app.core.exceptions import OptimizationSolverError
-from app.core.matching import METHODS, build_instance, gale_shapley, solve_ip, yearly_scores
+from app.core.matching import METHODS, build_instance, gale_shapley, history as matching_history, solve_ip, yearly_scores
 from app.core.workbook_inputs import with_judgments
 from backend.main import app
 from backend.routers import matching
@@ -77,7 +77,8 @@ def test_scores_and_matching_are_those_of_the_matching_layer(market):
 def test_choice_numbers_count_the_partners_still_possible(market):
     body = post("solve", method="TOPSIS")
     refused = {(p["buyer_id"], p["supplier_id"]) for p in body["refused_pairs"]}
-    assert len(refused) == 4 and body["possible_pairs"] == 75
+    assert len(refused) == 4 and body["total_pairs"] == 75 and body["acceptable_pairs"] == 71
+    assert body["acceptable_pairs"] == body["total_pairs"] - len(refused) and body["industry"] == "Automotive"
     buyers, suppliers = [b["id"] for b in market["buyers"]], [s["id"] for s in market["suppliers"]]
     u, v = np.array(market["scores"]["TOPSIS"]["u"]), np.array(market["scores"]["TOPSIS"]["v"])
     for pair in body["results"][0]["pairs"]:
@@ -229,7 +230,64 @@ def test_gale_shapley_is_still_returned_when_the_solver_gives_up(monkeypatch):
 
     monkeypatch.setattr(matching, "solve_ip", give_up)
     body = post("solve", method="TOPSIS")
-    assert body["model_error"] == "time limit" and [r["key"] for r in body["results"]] == ["gs_buyers", "gs_suppliers"]
+    assert body["model_error"] == "time limit" and body["no_stability_error"] == "time limit"
+    assert [r["key"] for r in body["results"]] == ["gs_buyers", "gs_suppliers"]
+    assert matching_history.read_history()[0]["status"] == "unsolved"
+
+
+def test_each_model_solve_is_independent_and_recorded(monkeypatch):
+    real = matching.solve_ip
+
+    def stable_gives_up(market, *, stable=True, **kwargs):
+        if stable:
+            raise OptimizationSolverError("stable time limit")
+        return real(market, stable=stable, **kwargs)
+
+    monkeypatch.setattr(matching, "solve_ip", stable_gives_up)
+    body = post("solve", method="TOPSIS")
+    assert body["model_error"] == "stable time limit" and body["no_stability_error"] is None
+    assert [r["key"] for r in body["results"]] == ["gs_buyers", "gs_suppliers", "no_stability"]
+
+    def free_gives_up(market, *, stable=True, **kwargs):
+        if not stable:
+            raise OptimizationSolverError("free time limit")
+        return real(market, stable=stable, **kwargs)
+
+    monkeypatch.setattr(matching, "solve_ip", free_gives_up)
+    body = post("solve", method="VIKOR")
+    assert body["model_error"] is None and body["no_stability_error"] == "free time limit"
+    assert [r["key"] for r in body["results"]] == ["model", "gs_buyers", "gs_suppliers"]
+    entries = matching_history.read_history()
+    assert [entry["status"] for entry in entries] == ["partial", "partial"]
+
+
+def test_each_solve_is_stored_in_the_history(matching_history_path):
+    body = post("solve", method="TOPSIS", omega=0.4, buyer_places=3)
+    entries = matching_history.read_history()
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry["status"] == "solved" and entry["duration_ms"] >= 0 and entry["id"]
+    assert entry["request"]["method"] == "TOPSIS" and entry["request"]["omega"] == 0.4 and entry["request"]["buyer_places"] == 3
+    assert entry["request"]["solver"] == "highs" and body["solver"] == "highs"
+    assert entry["response"] == body
+    assert entry["errors"] == {"model": None, "no_stability": None}
+    assert entry["metadata"]["solver"] == "HiGHS via scipy.optimize.milp" and entry["metadata"]["model_solved"]
+    assert matching_history_path.exists() and len(matching_history_path.read_text().splitlines()) == 1
+    assert [item["id"] for item in client.get("/api/matching/history").json()] == [entry["id"]]
+
+
+def test_unknown_solver_is_rejected():
+    res = client.post("/api/matching/solve", json={"method": "TOPSIS", "solver": "other"})
+    assert res.status_code == 422
+
+
+def test_duplicate_judgment_edits_apply_last_and_cache_consistently(market, edit):
+    original_expert = client.get("/api/matching/judgments", params={"company_id": "BUY-00001"}).json()["experts"][0]
+    original = {"expert_id": original_expert["expert_id"], "year": 2023, "matrix": original_expert["matrix"]}
+    edited_last = post("scores", judgment_edits=[original, edit])
+    original_last = post("scores", judgment_edits=[edit, original])
+    assert edited_last["scores"] == post("scores", judgment_edits=[edit])["scores"]
+    assert original_last == market
 
 
 def test_companies_outside_the_market_are_explained():

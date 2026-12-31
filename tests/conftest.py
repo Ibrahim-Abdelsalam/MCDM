@@ -14,6 +14,16 @@ if str(repo_root) not in sys.path:
 from app.core.data_generator import ALL_INDUSTRIES, generate_sheets
 
 
+@pytest.fixture(autouse=True)
+def matching_history_path(tmp_path, monkeypatch):
+    """Keep solver-history writes out of the repository's shared history file during tests."""
+    from app.core.matching import history
+
+    path = tmp_path / "matching_history.jsonl"
+    monkeypatch.setattr(history, "HISTORY_PATH", path)
+    return path
+
+
 @pytest.fixture(scope="session")
 def standard_sheets():
     """The generated dataset of the platform: 15 suppliers and 5 buyers in one industry, seed 42."""

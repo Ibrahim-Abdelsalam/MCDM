@@ -10,7 +10,9 @@ import pandas as pd
 import pytest
 
 from app.core.data_generator import AHP_ORDER
+from app.core.exceptions import OptimizationSolverError
 from app.core.fuzzy_topsis import FuzzyTOPSISSolver
+from app.core.gurobi_runtime import check_gurobi_status
 from app.core.matching import (
     METHODS,
     MatchingInstance,
@@ -91,6 +93,25 @@ def test_worked_example_with_a_terminated_pair():
     # the matching the document rejects: B1 would drop S3 for S2, and B2 and S2 are both free
     rejected = check_matching(example, matching(example, "B1S1 B1S3"), "by hand")
     assert rejected.blocking == (("B1", "S2"), ("B2", "S2"))
+
+
+def test_gurobi_solver_agrees_with_highs_on_the_worked_example():
+    status = check_gurobi_status()
+    if not status.available or status.error:
+        pytest.skip(f"Gurobi is unavailable: {status.error}")
+    example = market([[0.9, 0.6, 0.3], [0.8, 0.4, 0.5]], [[0.7, 0.9, 0.6], [0.5, 0.2, 0.5]], [2, 1], [1, 1, 1], refused=[(1, 2)])
+    try:
+        stable = solve_ip(example, solver="gurobi")
+        free = solve_ip(example, stable=False, solver="gurobi")
+    except OptimizationSolverError as error:
+        if "runtime/license" in str(error) or "gurobipy" in str(error):
+            pytest.skip(str(error))
+        raise
+    assert stable.pairs == solve_ip(example).pairs and stable.is_stable
+    assert stable.objective == pytest.approx(1.55)
+    assert free.objective == pytest.approx(solve_ip(example, stable=False).objective)
+    with pytest.raises(ValueError, match="solver must be"):
+        solve_ip(example, solver="other")  # type: ignore[arg-type]
 
 
 def test_worked_example_4x4():

@@ -1,14 +1,7 @@
 import React, { useState } from "react";
 import { AlertTriangle, Info } from "lucide-react";
 import { MatchedPair, MatchingResult, MatchingResultKey, MatchingSolveResponse } from "../../types/api";
-import { pairKey, tableHeadClass } from "./shared";
-
-const RESULT_NAMES: Record<MatchingResultKey, string> = {
-  model: "0–1 model: the best stable matching",
-  gs_buyers: "Gale–Shapley, buyers propose",
-  gs_suppliers: "Gale–Shapley, suppliers propose",
-  no_stability: "0–1 model without the stability rule",
-};
+import { RESULT_NAMES, pairKey, tableHeadClass } from "./shared";
 
 const ordinal = (n: number): string => {
   const tens = n % 100;
@@ -35,7 +28,13 @@ export const MatchResults: React.FC<{ solution: MatchingSolveResponse }> = ({ so
       {solution.model_error && (
         <div className="flex items-start gap-2 p-3 text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded-xl dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>The 0–1 model did not finish, so only the Gale–Shapley results are shown. {solution.model_error}</span>
+          <span>The stable 0–1 model did not finish, so its result is not shown. {solution.model_error}</span>
+        </div>
+      )}
+      {solution.no_stability_error && (
+        <div className="flex items-start gap-2 p-3 text-xs text-amber-900 bg-amber-50 border border-amber-300 rounded-xl dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>The 0–1 model without the stability rule did not finish, so the stability cost is not shown. {solution.no_stability_error}</span>
         </div>
       )}
 

@@ -19,6 +19,7 @@ import {
   GenerateCompaniesRequest,
   LoadIntoPipelineRequest,
   LoadIntoPipelineResponse,
+  MatchingHistoryEntry,
   MatchingIndustry,
   MatchingMarketRequest,
   MatchingScoresResponse,
@@ -324,13 +325,19 @@ export const api = {
     return handleResponse<MatchingScoresResponse>(res);
   },
 
-  solveMatching: async (data: MatchingSolveRequest): Promise<MatchingSolveResponse> => {
+  solveMatching: async (data: MatchingSolveRequest, signal?: AbortSignal): Promise<MatchingSolveResponse> => {
     const res = await fetch(`${API_BASE}/matching/solve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
+      signal,
     });
     return handleResponse<MatchingSolveResponse>(res);
+  },
+
+  getMatchingHistory: async (limit = 100): Promise<MatchingHistoryEntry[]> => {
+    const res = await fetch(`${API_BASE}/matching/history?limit=${limit}`);
+    return handleResponse<MatchingHistoryEntry[]>(res);
   },
 
   // A company's experts with their matrices as generated, without the user's edits

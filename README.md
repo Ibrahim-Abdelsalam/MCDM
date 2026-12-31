@@ -128,7 +128,9 @@ python scripts/run_matching.py --year 2023 --buyer-places 4 --supplier-places 2 
 
 1. **Scores.** Each company ranks the qualified companies on the other side of its industry with its own five experts' average Fuzzy AHP weights, by TOPSIS, VIKOR and Fuzzy TOPSIS, separately for the matching year and the two years before it. The three years are weighted 0.2 / 0.3 / 0.5. An earlier year in which the partner failed a gate counts as 0; a company that fails in the matching year is not in the market.
 2. **Market.** One method gives both sides' satisfaction. Pairs in `Terminated_Pairs` that ended in or before the matching year are refused. Every company has a number of places.
-3. **Matching.** Gale–Shapley (either side proposing) and the 0–1 model, which finds the stable matching with the highest total satisfaction. Every result is checked for blocking pairs by separate code.
+3. **Matching.** Gale–Shapley (either side proposing) and the 0–1 model, which finds the stable matching with the highest total satisfaction. On the Matching page, scoring updates automatically, but the matching starts only when you press **Run matching**; changing any matching input clears the old result until you press it again. The stable and unrestricted 0–1 solves are independent, so one can fail without losing the other. The 0–1 model runs on HiGHS through SciPy by default, or on Gurobi through `app/core/gurobi_runtime.py` when chosen in the Matching page (`solver`: `"highs"` or `"gurobi"` in the API). Every result is checked for blocking pairs by separate code.
+
+Every `/api/matching/solve` attempt is appended to `app/data/matching_history.jsonl`, including partial and failed solver runs. Each line stores the full request, the response or solver errors, a status (`solved`, `partial`, or `unsolved`), timing, and metadata, so teammates see earlier cases after pulling the repository. The dedicated Solver History page (sidebar, Two-Sided Matching group) shows the stored cases (including both Gale–Shapley directions) newest first; read them with `GET /api/matching/history` or inspect the file directly. Set `MCDM_MATCHING_HISTORY` to use another path.
 
 ## MCDM methods
 
@@ -179,6 +181,7 @@ All API routes are under `/api`. The table lists the main endpoints; the OpenAPI
 | GET | `/api/matching/industries` | Industries of a workbook, and which can be matched in a year |
 | POST | `/api/matching/scores` | Every company's scores for its possible partners by three methods, and their agreement |
 | POST | `/api/matching/solve` | Match the market by the 0–1 model and Gale–Shapley |
+| GET | `/api/matching/history` | Previous matching solves and their metadata, newest first |
 | GET | `/api/matching/judgments` | One company's five expert matrices as generated |
 
 CORS is configured for the local development origins on ports 5173, 3000, and 8000.
@@ -286,7 +289,7 @@ A saved company record has this shape:
 - The generated workbook currently uses fixed 3% supplier attrition.
 - There is no authentication, user accounts, or database.
 - The sample criteria and data are fixed to the project's supplier and buyer definitions; criteria can be edited through the UI and API, but the workbook generator's canonical layout assumes the nine project criteria.
-- The matching model uses HiGHS, which comes with SciPy. `app/core/gurobi_runtime.py` and its tests are not used by the matching layer.
+- The matching model uses HiGHS by default, which comes with SciPy. Gurobi is an optional engine through `app/core/gurobi_runtime.py`; it needs `gurobipy` and a working license.
 
 ## License
 

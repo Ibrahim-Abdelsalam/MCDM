@@ -6,6 +6,8 @@ user can compare the methods and choose one. /solve matches the market with the 
 
 from __future__ import annotations
 
+import logging
+import time
 from collections import OrderedDict
 from threading import Lock
 from typing import Any, Literal
@@ -17,7 +19,7 @@ from pydantic import BaseModel, Field
 from app.core.ahp import AHPSolver
 from app.core.data_generator import AHP_ORDER, DEFAULT_TFN_DELTA, YEARS
 from app.core.exceptions import OptimizationSolverError
-from app.core.matching import METHODS, MatchingInstance, MatchingResult, build_instance, gale_shapley, method_agreement, solve_ip, yearly_scores
+from app.core.matching import METHODS, MatchingInstance, MatchingResult, build_instance, gale_shapley, history as matching_history, method_agreement, solve_ip, yearly_scores
 from app.core.matching.market import BUYER_PLACES, SUPPLIER_PLACES
 from app.core.matching.scores import MIN_COMPANIES, YEAR_WEIGHTS, YearlyScores, qualified_companies
 from app.core.workbook_inputs import expert_matrix
@@ -25,6 +27,7 @@ from backend.routers.generator import _get_cached_sheets, edited_sheets, scenari
 from backend.schemas import JUDGMENT_EDITS_FIELD, JudgmentEdit, WorkbookSettings
 
 router = APIRouter(prefix="/api/matching", tags=["Matching"])
+logger = logging.getLogger(__name__)
 
 FIRST_YEAR = min(YEARS) + len(YEAR_WEIGHTS) - 1   # the first year with enough years before it
 
@@ -53,6 +56,7 @@ class MatchRequest(MarketRequest):
     supplier_places: int = Field(SUPPLIER_PLACES, ge=0, le=500, description="Partners every supplier can serve")
     company_places: dict[str, int] = Field(default_factory=dict, description="Companies with another number of places")
     omega: float = Field(0.5, ge=0.0, le=1.0, description="Weight of the buyers' satisfaction in the 0-1 model")
+    solver: Literal["highs", "gurobi"] = Field("highs", description="MILP engine for the 0-1 model: HiGHS (SciPy) or Gurobi")
     terminated_pairs: list[TerminatedPair] | None = Field(None, description="Replaces the workbook's Terminated_Pairs when given")
 
 
@@ -83,7 +87,9 @@ def _market(request: MarketRequest) -> tuple[dict[str, Any], str, YearlyScores]:
             detail=f"Unknown industry '{industry}'. Industries with both suppliers and buyers in this workbook: {', '.join(industries) or 'none'}.",
         )
     sheets = edited_sheets(original, request.judgment_edits)
-    edits = frozenset((e.expert_id, e.year, tuple(map(tuple, e.matrix))) for e in request.judgment_edits)
+    # edited_sheets keeps the last edit for the same (expert, year), so the cache key must use that canonical mapping too
+    latest_edits = {(e.expert_id, e.year): tuple(tuple(row) for row in e.matrix) for e in request.judgment_edits}
+    edits = tuple(sorted((expert_id, year, matrix) for (expert_id, year), matrix in latest_edits.items()))
     key = (tuple(request.workbook().values()), request.year, industry, request.weight_source, edits)
     with _CACHE_LOCK:
         scores = _SCORES_CACHE.get(key)
@@ -194,10 +200,12 @@ def _result(key: str, market: MatchingInstance, result: MatchingResult) -> dict[
 def match_market(request: MatchRequest) -> dict[str, Any]:
     """Match the market by the 0-1 model and by Gale-Shapley from both sides.
 
-    The 0-1 model without the stability rule is solved too, to show what stability costs. If HiGHS cannot finish in time,
-    model_error says so and the Gale-Shapley results are still returned.
+    The 0-1 model without the stability rule is solved too, to show what stability costs. Each 0-1 solve is independent:
+    if one gives up, its error is returned and the other results are still returned. Every attempt is recorded in the
+    shared matching history.
     """
-    sheets, _, scores = _market(request)
+    started = time.perf_counter()
+    sheets, industry, scores = _market(request)
     known = {"buyer": set(sheets["Buyers"]["entity_id"]), "supplier": set(sheets["Suppliers"]["entity_id"])}
     unknown = sorted(set(request.company_places) - known["buyer"] - known["supplier"])
     if unknown:
@@ -230,26 +238,79 @@ def match_market(request: MatchRequest) -> dict[str, Any]:
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
-    results = {"gs_buyers": gale_shapley(market, "buyers"), "gs_suppliers": gale_shapley(market, "suppliers")}
+    model_result = None
     model_error = None
     try:
-        results = {"model": solve_ip(market), **results, "no_stability": solve_ip(market, stable=False)}
+        model_result = solve_ip(market, solver=request.solver)
     except OptimizationSolverError as error:
         model_error = str(error)
 
-    return {
+    gs_buyers = gale_shapley(market, "buyers")
+    gs_suppliers = gale_shapley(market, "suppliers")
+
+    free_result = None
+    no_stability_error = None
+    try:
+        free_result = solve_ip(market, stable=False, solver=request.solver)
+    except OptimizationSolverError as error:
+        no_stability_error = str(error)
+
+    solved: dict[str, MatchingResult] = {}
+    if model_result is not None:
+        solved["model"] = model_result
+    solved["gs_buyers"] = gs_buyers
+    solved["gs_suppliers"] = gs_suppliers
+    if free_result is not None:
+        solved["no_stability"] = free_result
+
+    total_pairs = int(market.acceptable.size)
+    acceptable_pairs = int(market.acceptable.sum())
+    response = {
         "method": request.method,
         "year": request.year,
         "years": list(scores.years),
+        "industry": industry,
+        "solver": request.solver,
         "buyers": [{"id": b, "places": q} for b, q in zip(market.buyers, market.buyer_places)],
         "suppliers": [{"id": s, "places": q} for s, q in zip(market.suppliers, market.supplier_places)],
-        "possible_pairs": int(market.acceptable.size),
+        "total_pairs": total_pairs,
+        "acceptable_pairs": acceptable_pairs,
         "refused_pairs": [{"buyer_id": market.buyers[b], "supplier_id": market.suppliers[s]} for b, s in zip(*np.nonzero(~market.acceptable))],
-        "results": [_result(key, market, result) for key, result in results.items()],
+        "results": [_result(key, market, result) for key, result in solved.items()],
         # deferred acceptance gives each side its best stable matching, so when both agree there is no other
-        "only_one_stable": bool((results["gs_buyers"].matched == results["gs_suppliers"].matched).all()),
+        "only_one_stable": bool((gs_buyers.matched == gs_suppliers.matched).all()),
         "model_error": model_error,
+        "no_stability_error": no_stability_error,
     }
+    if model_result is not None and free_result is not None:
+        status = "solved"
+    elif model_result is not None or free_result is not None:
+        status = "partial"
+    else:
+        status = "unsolved"
+    try:
+        matching_history.record_solve(
+            request.model_dump(mode="json"),
+            response,
+            status=status,
+            duration_ms=(time.perf_counter() - started) * 1000,
+            metadata={
+                "solver": "HiGHS via scipy.optimize.milp" if request.solver == "highs" else "Gurobi via app.core.gurobi_runtime",
+                "industry": industry,
+                "judgment_edit_count": len(request.judgment_edits),
+                "model_solved": model_result is not None,
+                "no_stability_solved": free_result is not None,
+            },
+        )
+    except OSError:
+        logger.exception("Could not write the matching history")
+    return response
+
+
+@router.get("/history")
+def matching_history_entries(limit: int = Query(100, ge=1, le=1000)) -> list[dict[str, Any]]:
+    """The most recent matching solves, newest first, from the shared history file."""
+    return matching_history.read_history(limit)
 
 
 @router.get("/judgments")

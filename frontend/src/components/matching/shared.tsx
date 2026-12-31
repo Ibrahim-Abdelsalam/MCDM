@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { RankingMethod, TerminatedPair } from "../../types/api";
+import { MatchingResultKey, MatchingSolver, RankingMethod, TerminatedPair } from "../../types/api";
 
 export const METHOD_NAMES: Record<RankingMethod, string> = {
   TOPSIS: "TOPSIS",
@@ -7,6 +7,18 @@ export const METHOD_NAMES: Record<RankingMethod, string> = {
   FUZZY_TOPSIS: "Fuzzy TOPSIS",
 };
 export const METHODS = Object.keys(METHOD_NAMES) as RankingMethod[];
+
+export const SOLVER_NAMES: Record<MatchingSolver, string> = {
+  highs: "HiGHS (SciPy)",
+  gurobi: "Gurobi",
+};
+
+export const RESULT_NAMES: Record<MatchingResultKey, string> = {
+  model: "0–1 model: the best stable matching",
+  gs_buyers: "Gale–Shapley, buyers propose",
+  gs_suppliers: "Gale–Shapley, suppliers propose",
+  no_stability: "0–1 model without the stability rule",
+};
 
 export const inputClass =
   "px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:ring-1 focus:ring-brand-500 disabled:opacity-60 dark:bg-slate-800 dark:border-slate-700 dark:text-white";

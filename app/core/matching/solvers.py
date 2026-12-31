@@ -1,4 +1,4 @@
-"""Two ways to a stable many-to-many matching: Gale-Shapley, and the 0-1 model solved with HiGHS (through SciPy)."""
+"""Two ways to a stable many-to-many matching: Gale-Shapley, and the 0-1 model solved with HiGHS (through SciPy) or Gurobi."""
 
 from __future__ import annotations
 
@@ -48,7 +48,52 @@ def gale_shapley(instance: MatchingInstance, proposing: Literal["buyers", "suppl
     return check_matching(instance, matched if proposing == "buyers" else matched.T, f"Gale-Shapley, {proposing} propose")
 
 
-def solve_ip(instance: MatchingInstance, *, stable: bool = True, time_limit: float = 60.0) -> MatchingResult:
+def _solve_gurobi(
+    n: int,
+    n_vars: int,
+    matrix,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    cost: np.ndarray,
+    time_limit: float,
+) -> np.ndarray:
+    """Solve the same 0-1 model through the managed Gurobi runtime and return the x values."""
+    from app.core.gurobi_runtime import gurobi_model
+
+    try:
+        import gurobipy as gp
+    except ImportError as exc:  # pragma: no cover - depends on local environment
+        raise OptimizationSolverError("gurobipy is not installed in the active Python environment.") from exc
+
+    with gurobi_model("mcdm_matching_ip", time_limit=time_limit, mip_gap=0.0) as (model, _env):
+        variables = model.addVars(n_vars, vtype=gp.GRB.BINARY, name="v")
+        for row in range(matrix.shape[0]):
+            start, end = matrix.indptr[row], matrix.indptr[row + 1]
+            expression = gp.quicksum(float(matrix.data[k]) * variables[int(matrix.indices[k])] for k in range(start, end))
+            if lower[row] == upper[row]:
+                model.addConstr(expression == float(lower[row]))
+            else:
+                if np.isfinite(lower[row]):
+                    model.addConstr(expression >= float(lower[row]))
+                if np.isfinite(upper[row]):
+                    model.addConstr(expression <= float(upper[row]))
+        model.setObjective(
+            gp.quicksum(float(cost[j]) * variables[j] for j in range(n_vars)),
+            gp.GRB.MINIMIZE,
+        )
+        model.optimize()
+        if model.Status != gp.GRB.OPTIMAL:
+            raise OptimizationSolverError(f"Gurobi did not prove an optimal matching (status {model.Status}).")
+        return np.array([variables[i].X for i in range(n)])
+
+
+def solve_ip(
+    instance: MatchingInstance,
+    *,
+    stable: bool = True,
+    time_limit: float = 60.0,
+    solver: Literal["highs", "gurobi"] = "highs",
+) -> MatchingResult:
     """The stable matching with the highest total satisfaction, proven optimal.
 
     max  sum w x                                   over the acceptable pairs (b, s)
@@ -60,7 +105,10 @@ def solve_ip(instance: MatchingInstance, *, stable: bool = True, time_limit: flo
     C6   x, y, z are 0 or 1
 
     stable=False leaves out C3-C5, to show what the stability rule costs.
+    solver chooses the MILP engine: HiGHS through SciPy, or Gurobi through app.core.gurobi_runtime.
     """
+    if solver not in ("highs", "gurobi"):
+        raise ValueError(f"solver must be 'highs' or 'gurobi' (got {solver!r}).")
     b, s = np.nonzero(instance.acceptable)
     n = len(b)
     if n == 0:
@@ -91,21 +139,29 @@ def solve_ip(instance: MatchingInstance, *, stable: bool = True, time_limit: flo
         ),
         shape=(offsets[-1], n_vars),
     ).tocsr()
+    lower = np.concatenate([block[3] for block in blocks])
+    upper = np.concatenate([block[4] for block in blocks])
     cost = np.zeros(n_vars)
     cost[:n] = -instance.weight[b, s]
-    found = milp(
-        cost,
-        constraints=LinearConstraint(matrix, np.concatenate([block[3] for block in blocks]), np.concatenate([block[4] for block in blocks])),
-        integrality=np.ones(n_vars),   # C6
-        bounds=Bounds(0, 1),
-        options={"mip_rel_gap": 0.0, "time_limit": time_limit},
-    )
-    if not found.success:   # a stable matching always exists, so this is a time limit or a solver failure
-        raise OptimizationSolverError(f"HiGHS did not prove an optimal matching: {found.message}")
+
+    if solver == "highs":
+        found = milp(
+            cost,
+            constraints=LinearConstraint(matrix, lower, upper),
+            integrality=np.ones(n_vars),   # C6
+            bounds=Bounds(0, 1),
+            options={"mip_rel_gap": 0.0, "time_limit": time_limit},
+        )
+        if not found.success:   # a stable matching always exists, so this is a time limit or a solver failure
+            raise OptimizationSolverError(f"HiGHS did not prove an optimal matching: {found.message}")
+        x_values = found.x[:n]
+    else:
+        x_values = _solve_gurobi(n, n_vars, matrix, lower, upper, cost, time_limit)
+    engine = "HiGHS" if solver == "highs" else "Gurobi"
 
     matched = np.zeros_like(instance.acceptable)
-    matched[b, s] = found.x[:n] > 0.5
+    matched[b, s] = x_values > 0.5
     result = check_matching(instance, matched, "0-1 model" if stable else "0-1 model without the stability rule")
     if stable and not result.is_stable:
-        raise OptimizationSolverError(f"HiGHS returned a matching with blocking pairs: {result.blocking}")
+        raise OptimizationSolverError(f"{engine} returned a matching with blocking pairs: {result.blocking}")
     return result

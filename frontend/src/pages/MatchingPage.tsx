@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, RotateCcw } from "lucide-react";
+import { Play, RefreshCw, RotateCcw } from "lucide-react";
 import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
 import { DEFAULT_MATCHING_SETTINGS, MatchingSettings } from "../lib/matchingSettings";
@@ -38,7 +38,7 @@ export const MatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void }> = 
   const settings = matchingSettingsOf(workbook);
   const update = (change: Partial<Omit<MatchingSettings, "judgments">>) => updateMatchingSettings(workbook, change);
 
-  const { year, industry, weightSource, yearWeights, judgments, method, buyerPlaces, supplierPlaces, companyPlaces, omega, terminatedPairs } = settings;
+  const { year, industry, weightSource, yearWeights, judgments, method, buyerPlaces, supplierPlaces, companyPlaces, omega, solver, terminatedPairs } = settings;
   const marketRequest: MatchingMarketRequest = useMemo(
     () => ({
       ...workbook,
@@ -58,6 +58,7 @@ export const MatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void }> = 
   const [solveError, setSolveError] = useState<string | null>(null);
   const [solving, setSolving] = useState(false);
   const latestSolve = useRef(0);
+  const solveController = useRef<AbortController | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,37 +104,61 @@ export const MatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void }> = 
   const market = scored?.market ?? null;
   const scoring = scoresError === null && scored?.request !== marketRequest;
 
+  // Any change to the inputs makes the previous matching outdated, so it is cleared until Run matching is pressed again
   useEffect(() => {
-    const run = ++latestSolve.current;
+    latestSolve.current += 1;
+    solveController.current?.abort();
+    solveController.current = null;
+    setSolving(false);
     setSolveError(null);
-    if (!method) setSolution(null);
-    if (!method || !scored || scored.request !== marketRequest) return;
+    setSolution(null);
+  }, [scored, marketRequest, method, buyerPlaces, supplierPlaces, companyPlaces, omega, solver, terminatedPairs]);
+
+  useEffect(
+    () => () => {
+      latestSolve.current += 1;
+      solveController.current?.abort();
+    },
+    []
+  );
+
+  const runMatching = () => {
+    if (!method || !scored || scored.request !== marketRequest || solving) return;
+    const run = ++latestSolve.current;
+    solveController.current?.abort();
+    const controller = new AbortController();
+    solveController.current = controller;
+    setSolveError(null);
     setSolving(true);
-    const timer = setTimeout(() => {
-      api
-        .solveMatching({
+    api
+      .solveMatching(
+        {
           ...marketRequest,
           method,
           buyer_places: buyerPlaces,
           supplier_places: supplierPlaces,
           company_places: companyPlaces,
           omega,
+          solver,
           terminated_pairs: terminatedPairs,
-        })
-        .then((res) => {
-          if (run === latestSolve.current) setSolution(res);
-        })
-        .catch((err) => {
-          if (run !== latestSolve.current) return;
-          setSolution(null);
-          setSolveError(err.message || "Could not match the market.");
-        })
-        .finally(() => {
-          if (run === latestSolve.current) setSolving(false);
-        });
-    }, 150);
-    return () => clearTimeout(timer);
-  }, [scored, marketRequest, method, buyerPlaces, supplierPlaces, companyPlaces, omega, terminatedPairs]);
+        },
+        controller.signal
+      )
+      .then((res) => {
+        if (run === latestSolve.current && !controller.signal.aborted) setSolution(res);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || run !== latestSolve.current) return;
+        setSolution(null);
+        setSolveError(err.message || "Could not match the market.");
+      })
+      .finally(() => {
+        if (run === latestSolve.current && !controller.signal.aborted) {
+          setSolving(false);
+          if (solveController.current === controller) solveController.current = null;
+        }
+      });
+  };
 
   const buyers = market?.buyers.map((c) => c.id) ?? [];
   const suppliers = market?.suppliers.map((c) => c.id) ?? [];
@@ -151,17 +176,26 @@ export const MatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void }> = 
     <div className="space-y-6 max-w-7xl mx-auto">
       <PageHeader
         title="Buyer–Supplier Matching"
-        description="Every company ranks its possible partners with its own experts' weights. You choose the ranking method, and the market is matched so that no buyer and supplier would rather leave their partners for each other."
+        description="Every company ranks its possible partners with its own experts' weights. You choose the ranking method, press Run matching, and the market is matched so that no buyer and supplier would rather leave their partners for each other."
         actions={
-          <button
-            type="button"
-            onClick={handleReset}
-            disabled={!isChanged}
-            className="flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-white border rounded-xl bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-40"
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>Reset everything on this page</span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("history")}
+              className="flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-white border rounded-xl bg-white/10 border-white/20 hover:bg-white/20"
+            >
+              <span>Solver history</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={!isChanged}
+              className="flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-white border rounded-xl bg-white/10 border-white/20 hover:bg-white/20 disabled:opacity-40"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Reset everything on this page</span>
+            </button>
+          </>
         }
       />
 
@@ -266,7 +300,7 @@ export const MatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void }> = 
           <Section
             number={2}
             title="Compare the ranking methods and choose one"
-            description="The chosen method gives both sides' satisfaction: how much each buyer wants each supplier, and the reverse."
+            description="The chosen method gives both sides' satisfaction: how much each buyer wants each supplier, and the reverse. Then press Run matching in step 3."
             busy={scoring}
           >
             <MethodPanel market={market} chosen={method} onChoose={(m) => update({ method: m })} refused={refusedIn(pairs, market.year)} />
@@ -275,8 +309,19 @@ export const MatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void }> = 
           <Section
             number={3}
             title={method ? `Matching with ${METHOD_NAMES[method]}` : "Matching"}
-            description="The 0–1 model finds the stable matching with the highest total satisfaction Z. Gale–Shapley finds the best stable matching for the side that proposes."
-            actions={solving ? <RefreshCw className="w-4 h-4 animate-spin text-slate-400" /> : undefined}
+            description="The 0–1 model finds the stable matching with the highest total satisfaction Z. Gale–Shapley finds the best stable matching for the side that proposes. Press Run matching to solve after choosing a method or changing any input."
+            actions={
+              <button
+                type="button"
+                onClick={runMatching}
+                disabled={!method || !scored || scored.request !== marketRequest || scoring || solving}
+                title={!method ? "Choose a ranking method in step 2 first" : scoring ? "Wait until scoring finishes" : "Solve the 0–1 model and both Gale–Shapley directions"}
+                className="flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl transition-all shadow-md shadow-emerald-600/25 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {solving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4 fill-current" />}
+                <span>{solving ? "Matching..." : solution ? "Run matching again" : "Run matching"}</span>
+              </button>
+            }
             busy={scoring}
           >
             <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -292,6 +337,18 @@ export const MatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void }> = 
                 <span>Buyers&apos; share in Z (ω)</span>
                 <NumberField label="Buyers' share in Z" value={omega} min={0} max={1} step={0.1} onCommit={(v) => update({ omega: v })} />
               </label>
+              <label className="flex items-center gap-1.5" title="MILP engine for the 0–1 model; Gale–Shapley is unaffected. Gurobi uses the local Gurobi license.">
+                <span>0–1 model solver</span>
+                <select
+                  aria-label="0-1 model solver"
+                  value={solver}
+                  onChange={(e) => update({ solver: e.target.value as MatchingSettings["solver"] })}
+                  className={inputClass}
+                >
+                  <option value="highs">HiGHS (SciPy)</option>
+                  <option value="gurobi">Gurobi</option>
+                </select>
+              </label>
             </div>
             <CompanyPlaces
               buyers={buyers}
@@ -304,7 +361,12 @@ export const MatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void }> = 
             {solveError && <ErrorBox>{solveError}</ErrorBox>}
             {!method && (
               <p className="p-4 text-sm text-center text-slate-600 border border-dashed border-slate-300 rounded-xl dark:text-slate-300 dark:border-slate-700">
-                Choose a ranking method in step 2 to see the matching.
+                Choose a ranking method in step 2, then press Run matching to see the 0–1 model and both Gale–Shapley results.
+              </p>
+            )}
+            {method && !solution && !solving && !scoring && !solveError && (
+              <p className="p-4 text-sm text-center text-slate-600 border border-dashed border-slate-300 rounded-xl dark:text-slate-300 dark:border-slate-700">
+                Press Run matching to compute the 0–1 model and both Gale–Shapley matchings with {METHOD_NAMES[method]}.
               </p>
             )}
             {solution && <MatchResults solution={solution} />}
@@ -313,7 +375,7 @@ export const MatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void }> = 
           <Section
             number={4}
             title="Terminated pairs"
-            description="A buyer and supplier whose relationship ended are not matched again from that year on. The matching updates as soon as you change the list."
+            description="A buyer and supplier whose relationship ended are not matched again from that year on. The matching uses this list when you press Run matching."
             busy={scoring}
           >
             <TerminatedPairsEditor
