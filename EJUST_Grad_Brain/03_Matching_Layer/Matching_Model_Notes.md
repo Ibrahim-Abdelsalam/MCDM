@@ -13,6 +13,52 @@ Remote `origin/MCDM-MATCH` advanced one commit (`133ed2b` "Add company experts a
 - **Audit verdict (2026-12-31):** IP C1–C6, Gale–Shapley and the shared blocking-pair checker are mathematically consistent with the proposed model; matching tests **46 passed, 1 warning** after follow-up fixes (full suite **673 passed, 5 xfailed**). Non-blocking issues and interpretation notes (partial-failure result handling, loose market validation, `possible_pairs` label, failed-gate semantics, minimum 2 companies, default attrition 0, stale AGENTS) are recorded in [[Matching_Layer_Audit_2026-12-31]].
 - **Follow-up fixes applied (2026-12-31):** independent 0–1 solves (`model_error` / `no_stability_error`), solve history in `app/data/matching_history.jsonl` + `GET /api/matching/history`, `total_pairs` / `acceptable_pairs`, canonical last-wins judgment edits. Deferred-must-solve #6: `workbookKey`/`tfn_delta` comment and `TerminatedPairsEditor` filter. #2/#5 await user decision.
 
+## Replan input contract — treat matching layer as absent (2026-12-31)
+
+Decision: while the peer cleans commit `133ed2b`, replan the matching layer from scratch and do not rely on existing matching modules, router, UI, `MatchingInstance`, `Terminated_Pairs` staying in place, or the earlier 15/5/18-sheet decisions. Only Phase 1 data/MCDM pieces that survive cleaning are assumed available.
+
+### Core model parameters and sources
+
+| Parameter | Meaning | Source / where it will exist | New or existing? |
+| :--- | :--- | :--- | :--- |
+| `year` `T` | Matching year | User selector / API request; data years from existing `Config`/generator | New matching setting; existing data |
+| `industry` / market scope | Same-industry market filter | Existing `Buyers.industry` + `Suppliers.industry`; UI selector/API | Existing data; new selector |
+| `B` | Eligible buyers | Filter `Buyers` to industry and active in `T`, joined to `Qualification` with `is_qualified=True` in `T` | Derived from existing sheets |
+| `S` | Eligible suppliers | Filter `Suppliers` same way | Derived from existing sheets |
+| `A` | Acceptable pairs `A ⊆ B×S` | Rule: same industry, both eligible, not refused/terminated; if kept, `Terminated_Pairs(buyer_id, supplier_id, end_year)` with `end_year <= T` excluded. Optional explicit `Matching_Acceptable_Pairs` if pair-level control is needed | Existing eligibility data + new terminated/acceptability input/rule |
+| `q_b` | Buyer places (integer ≥ 0) | New `Matching_Capacities(entity_id, entity_type, places)` sheet, or generated from existing `Buyers.company_size` + new capacity mapping + `seed` via `STREAMS["matching"]=11`; UI/API overrides | New matching input |
+| `q_s` | Supplier places (integer ≥ 0) | Same for `Suppliers` | New matching input |
+| `u_bs` | Buyer satisfaction with supplier, `(0,1]` | Derived by selected MCDM method from existing `Supplier_Ratings`, `Criteria` (supplier criteria), buyer's experts' weights in `Experts`/`AHP_Weights`/`AHP_Weights_Avg` (Fuzzy AHP or AHP), and `Fuzzy_TOPSIS_Ratings` for Fuzzy TOPSIS; aggregated over scored years with year weights and clipped above 0 | Derived from existing Phase 1 data + new matching settings |
+| `v_bs` | Supplier satisfaction with buyer, `(0,1]` | Derived symmetrically from existing `Buyer_Ratings`, buyer criteria, supplier's experts' weights, fuzzy ratings | Derived from existing Phase 1 data + new matching settings |
+| `omega` `ω` | Weight of buyers' side in `Z`, `[0,1]` | New matching setting (UI/API/config), default 0.5 | New matching setting |
+| `w_bs` | `ω u_bs + (1−ω) v_bs` | Derived in builder | Derived, never stored as source |
+| Strict preferences / ranks | Order of acceptable partners by `u` and `v`, plus tie-break rule | Derived from `u`/`v`; new config string for deterministic tie-break (e.g. entity ID ascending) | Derived + new policy setting |
+| `S_b+(s)`, `B_s+(b)` | Strictly preferred acceptable partners | Derived from ranks and `A` | Derived |
+| `x_bs, y_bs, z_bs` | Match and fullness binary variables | Solver variables, not data inputs | Internal model variables |
+| Solver choice / limits | Engine (e.g. HiGHS or Gurobi through `gurobi_runtime.py`), time limit, MIP gap | New matching run setting/API, not mathematical input | New execution setting |
+
+### Existing Phase 1 data to reuse (no duplication)
+- Company universe/attributes: `Buyers`, `Suppliers` (`entity_id`, `industry`, `country`, `company_size`, `active_status`, `deactivation_year`).
+- Eligibility: `Qualification` (`is_qualified` by entity/year), generated from `Supplier_Ratings`/`Buyer_Ratings` gated criteria in `Criteria`.
+- Criteria directions/gates: `Criteria`; `Config` (`seed`, `tfn_delta`).
+- Ratings and expert data: `Supplier_Ratings`, `Buyer_Ratings`, `Experts`, `AHP_Weights`, `AHP_Weights_Avg`, `AHP_Pairwise`, `Fuzzy_TOPSIS_Scale`, `Fuzzy_TOPSIS_Ratings`; existing `app/core/` TOPSIS/VIKOR/Fuzzy TOPSIS/AHP/Fuzzy AHP solvers.
+- If `Terminated_Pairs` survives cleanup use it; otherwise add it (or an equivalent refusal rule/table) as a new matching input.
+
+### New matching preprocessing settings needed to turn Phase 1 data into `u_bs`, `v_bs`
+- `method`: `TOPSIS` / `VIKOR` / `FUZZY_TOPSIS`.
+- `weight_source`: `fuzzy_ahp` / `crisp_ahp`.
+- `scored_years` / `year_weights`: if single-year, only `T` with weight 1; if multi-year, explicit list (current implementation used `T-2, T-1, T` with `0.2/0.3/0.5`, but that is not assumed after cleanup).
+- Method parameter: VIKOR strategy weight `v` (existing Phase 1 parameter; expose in matching settings if VIKOR is used).
+- `score_floor` / normalization rule: new small positive epsilon or clipping rule to guarantee `u_bs, v_bs ∈ (0,1]`.
+- `acceptability_rule`: default all eligible same-industry pairs except refused/terminated; thresholds would add new `min_u`/`min_v` parameters only if chosen.
+- `tie_break`: deterministic ordering for equal scores; required for C3/C4 and Gale–Shapley comparison.
+
+### Recommended persistence vs derivation
+- Persist only source-like matching inputs: `Matching_Capacities` (or placed on company sheets), optional `Terminated_Pairs`/acceptable pairs, and a `Matching_Settings`/`Config` block for defaults (`method`, `weight_source`, `year_weights`, `omega`, default places, tie-break, score floor).
+- Derive `B, S, A, u_bs, v_bs, w_bs`, strict ranks, `S_b+(s)`, `B_s+(b)` in a single `build_matching_instance(...)` builder; save a request snapshot/hash with each solve for reproducibility, not a duplicate source table.
+- If MCDM-derived satisfaction is not used, then add explicit new `Buyer_Satisfaction(buyer_id, supplier_id, year?)` and `Supplier_Satisfaction(...)` tables; otherwise no new `u/v` table is needed.
+- New generation, if capacities/terminated pairs are synthetic, must use isolated `STREAMS["matching"] = 11` and existing `Config.seed`.
+
 ## Planned Additions to `data_generator.py`
 New isolated stream: **`STREAMS["matching"] = 11`**.
 - `generate_capacities(seed, suppliers, buyers)` → buyer `q_b`, supplier `q_s` quotas scaled by company size (`BUYER_CAPACITY_BY_SIZE`, `SUPPLIER_CAPACITY_BY_SIZE`).
