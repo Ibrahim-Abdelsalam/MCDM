@@ -17,6 +17,8 @@ Remote `origin/MCDM-MATCH` advanced one commit (`133ed2b` "Add company experts a
 
 Decision: while the peer cleans commit `133ed2b`, replan the matching layer from scratch and do not rely on existing matching modules, router, UI, `MatchingInstance`, `Terminated_Pairs` staying in place, or the earlier 15/5/18-sheet decisions. Only Phase 1 data/MCDM pieces that survive cleaning are assumed available.
 
+Editable open-decisions note: [[Matching_Replan_Open_Decisions]]. LaTeX summary: repo-root `matching_input_parameters.tex`. Phase 1 caveat: pre-`133ed2b` `Experts`/AHP/Fuzzy TOPSIS data are **industry-level panels**, not company-specific weight panels; company-level experts were added in `133ed2b` and are not assumed to survive cleanup. See decisions 5–6 in the open-decisions note.
+
 ### Core model parameters and sources
 
 | Parameter | Meaning | Source / where it will exist | New or existing? |
@@ -28,8 +30,8 @@ Decision: while the peer cleans commit `133ed2b`, replan the matching layer from
 | `A` | Acceptable pairs `A ⊆ B×S` | Rule: same industry, both eligible, not refused/terminated; if kept, `Terminated_Pairs(buyer_id, supplier_id, end_year)` with `end_year <= T` excluded. Optional explicit `Matching_Acceptable_Pairs` if pair-level control is needed | Existing eligibility data + new terminated/acceptability input/rule |
 | `q_b` | Buyer places (integer ≥ 0) | New `Matching_Capacities(entity_id, entity_type, places)` sheet, or generated from existing `Buyers.company_size` + new capacity mapping + `seed` via `STREAMS["matching"]=11`; UI/API overrides | New matching input |
 | `q_s` | Supplier places (integer ≥ 0) | Same for `Suppliers` | New matching input |
-| `u_bs` | Buyer satisfaction with supplier, `(0,1]` | Derived by selected MCDM method from existing `Supplier_Ratings`, `Criteria` (supplier criteria), buyer's experts' weights in `Experts`/`AHP_Weights`/`AHP_Weights_Avg` (Fuzzy AHP or AHP), and `Fuzzy_TOPSIS_Ratings` for Fuzzy TOPSIS; aggregated over scored years with year weights and clipped above 0 | Derived from existing Phase 1 data + new matching settings |
-| `v_bs` | Supplier satisfaction with buyer, `(0,1]` | Derived symmetrically from existing `Buyer_Ratings`, buyer criteria, supplier's experts' weights, fuzzy ratings | Derived from existing Phase 1 data + new matching settings |
+| `u_bs` | Buyer satisfaction with supplier, `(0,1]` | Derived by selected MCDM method from existing `Supplier_Ratings`, `Criteria` (supplier criteria), buyer-side weights in `AHP_Weights`/`AHP_Weights_Avg` (rows with `entity_type=supplier`; industry-level in Phase 1, not buyer-company-specific), and `Fuzzy_TOPSIS_Ratings` for Fuzzy TOPSIS; aggregated over scored years with year weights and clipped above 0 | Derived from existing Phase 1 data + new matching settings |
+| `v_bs` | Supplier satisfaction with buyer, `(0,1]` | Derived symmetrically from existing `Buyer_Ratings`, buyer criteria, supplier-side weights (`entity_type=buyer`; industry-level in Phase 1), and fuzzy ratings | Derived from existing Phase 1 data + new matching settings; company-specific weights would be new |
 | `omega` `ω` | Weight of buyers' side in `Z`, `[0,1]` | New matching setting (UI/API/config), default 0.5 | New matching setting |
 | `w_bs` | `ω u_bs + (1−ω) v_bs` | Derived in builder | Derived, never stored as source |
 | Strict preferences / ranks | Order of acceptable partners by `u` and `v`, plus tie-break rule | Derived from `u`/`v`; new config string for deterministic tie-break (e.g. entity ID ascending) | Derived + new policy setting |
@@ -84,6 +86,9 @@ Binaries `x_bs, y_bs, z_bs ∈ {0,1}` for each `(b,s) ∈ A` (`3|A|` vars).
 Solver uses `app/core/gurobi_runtime.py` (`gurobi_model`). Wrap behind `MatchingSolver.solve(instance, config) -> MatchingResult` in `app/core/matching/`, plus shared `verify_stability(instance, matches)` audit. Worked example test expects `Z = 1.55`, matched `{(B1,S1),(B1,S2)}`.
 
 ## Open Decisions (resolve before coding)
+
+> Superseded for the replan by [[Matching_Replan_Open_Decisions]] (2026-12-31). The list below is the original pre-implementation plan.
+
 1. Pair-specific `(u_bs, v_bs)` formula vs. pure 1-D MCDM scores (1-D makes everyone share rankings → IP = GS trivially).
 2. Exclusion rule for Terminated pairs now that `Relationships` sheet is gone (fixed random rate e.g. 5%, cross-industry exclusion, or editable list).
 3. Default `q_b, q_s` ranges per company size and same- vs. cross-industry scope.
