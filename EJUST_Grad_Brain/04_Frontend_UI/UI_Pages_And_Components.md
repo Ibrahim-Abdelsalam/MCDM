@@ -1,11 +1,11 @@
 # UI Pages & Components
 
-## Current
-- Pages: `WeightsPage`, `RankingPage`, `CriteriaPage`, `ComparePage`, `DematelPage`, `GeneratorPage`, `MatchingPage`, `MatchingGraphPage`, `MatchingHistoryPage` (sidebar tabs `matching`, `graph`, `history`).
-- Components: `PageHeader`, `Sidebar`, `Navbar`, `FuzzyTopsisExpertPairwiseCard`, `FuzzyTopsisStepsCard`, `MatrixManager`, `VikorCompareSection`, `ExpertAverageWeights`, `DataSourceBadge`, `MathSym`.
-- Matching components (`components/matching/`): `MethodPanel`, `SatisfactionInput` (5-step satisfaction provenance flow + `u`/`v` heatmaps in Section 2), `MatchResults`, `MatchingGraph`, `CompanyPlaces`, `TerminatedPairsEditor`, `JudgmentEditor`, `SolverHistory`, `shared`.
-- Matching state: `MatchingWorkspaceContext.tsx` shares scoring/solve/selected result between the Matching table and Graph pages.
-- State: `context/MCDMContext.tsx` holds one active role at a time (supplier **or** buyer).
+## Current (updated 2026-12-31, pushed as `34bebe5` on `MCDM-MATCH`)
+- Pages: `WeightsPage`, `RankingPage`, `CriteriaPage`, `ComparePage`, `DematelPage`, `GeneratorPage`, `MatchingPage` (labeled **Partner Rankings** in sidebar).
+- Components: `PageHeader`, `Sidebar`, `Navbar`, `JudgeSelector`, `FuzzyTopsisExpertPairwiseCard`, `FuzzyTopsisStepsCard`, `MatrixManager`, `PairwiseMatrixInput`, `VikorCompareSection`, `DataSourceBadge`, `MathSym`. (`ExpertAverageWeights` removed — 1 expert per organization.)
+- `WeightsPage`: both Crisp AHP and Fuzzy AHP panels include `MatrixOrganizationSelector` (`Judged by Buyer` / `Judged by Supplier` dropdown following the sidebar's Target Evaluation Pool, with explicit `"Weighting Supplier/Buyer criteria to evaluate Suppliers/Buyers"` subtitle) directly above the pairwise matrix, followed by that selected organization's output criteria weights table.
+- Matching components (`components/matching/`): `shared` (solver/graph/history/agreement UI removed).
+- State: `context/MCDMContext.tsx` holds one active role at a time (supplier **or** buyer); `switchRole` reloads the generated workbook scenario for that side (falling back to demo data).
 
 ## Planned Matching Page (from matching_implementation_plan)
 - Add `"matching"` to `NavTab` in `Sidebar.tsx`, mount `MatchingPage` in `App.tsx`.

@@ -6,6 +6,8 @@ updated: 2026-12-31
 
 # Matching Layer Audit (`133ed2b`, 2026-12-31)
 
+> **Status update (2026-12-31, pushed as `34bebe5` on `MCDM-MATCH`):** The matching solver layer audited below (and the `f79c231` history/solver-selector additions) has been stripped back to a clean **Partner Rankings** view (`MatchingPage.tsx`, `/api/matching/scores`, `/api/matching/industries`). Removed `solvers.py`, `market.py`, `scripts/run_matching.py`, `POST /api/matching/solve`, `GET /api/matching/judgments`, `Terminated_Pairs` (back to **17 sheets / 7 RNG streams**), `JudgmentEditor` / `with_judgments`, `MethodPanel`, and the `"How alike the methods order the partners"` table. Changed `PANEL_SIZE` to **1 expert per organization**. Verified: **637 passed, 5 xfailed** (ignoring `tests/test_gurobi_runtime.py` because `gurobipy` is missing in `/opt/anaconda3`), `validate_data.py --seeds 1 42 123` **ALL CHECKS PASSED**, frontend build succeeded.
+
 Audit of the pulled `MCDM-MATCH` matching layer against the proposed 0–1 stable-matching model in [[Matching_Model_Notes]] and [[Gurobi_vs_GaleShapley]].
 
 ## Verdict
