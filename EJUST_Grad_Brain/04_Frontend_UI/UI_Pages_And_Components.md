@@ -5,6 +5,7 @@
 - Components: `PageHeader`, `Sidebar`, `Navbar`, `JudgeSelector`, `FuzzyTopsisExpertPairwiseCard`, `FuzzyTopsisStepsCard`, `MatrixManager`, `PairwiseMatrixInput`, `VikorCompareSection`, `DataSourceBadge`, `MathSym`. (`ExpertAverageWeights` removed — 1 expert per organization.)
 - `WeightsPage`: both Crisp AHP and Fuzzy AHP panels include `MatrixOrganizationSelector` (`Judged by Buyer` / `Judged by Supplier` dropdown following the sidebar's Target Evaluation Pool, with explicit `"Weighting Supplier/Buyer criteria to evaluate Suppliers/Buyers"` subtitle) directly above the pairwise matrix, followed by that selected organization's output criteria weights table.
 - Matching components (`components/matching/`): `shared` (solver/graph/history/agreement UI removed).
+- Sidebar (`Sidebar.tsx`, `86d0a2e`): navigation grouped into **Data Setup**, **MCDM Analysis**, and **Two-Sided Matching** (Partner Rankings); **Quick Scenarios** demo buttons removed.
 - State: `context/MCDMContext.tsx` holds one active role at a time (supplier **or** buyer); `switchRole` reloads the generated workbook scenario for that side (falling back to demo data).
 
 ## Planned Matching Page (from matching_implementation_plan)
