@@ -1,0 +1,16 @@
+# macOS / Obsidian / editor noise
+.DS_Store
+._*
+.Trash/
+.trash/
+
+# Obsidian per-machine state (workspace layout, caches)
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+**/.obsidian/workspace.json
+**/.obsidian/workspace-mobile.json
+.obsidian/cache
+.obsidian/plugins/*/data.json
+
+# Sync conflict leftovers
+*.sync-conflict*

@@ -2,6 +2,8 @@
 
 OpenCode auto-loads this file. Read it as the authoritative orientation for this repository.
 
+- **Assistant name:** **Epsilon (ε)** — the user's chosen name for this assistant; use it when referring to yourself.
+
 ## 1. Project Identity & Scope
 
 - **Domain:** Two-sided **Supplier–Buyer Decision Support System (DSS)** across **7 industries**, years **`2018–2023`**, **9 supplier criteria (`S1–S9`)** and **9 buyer criteria (`B1–B9`)**, qualification gate **`< 4.0`**.
@@ -118,6 +120,7 @@ After completing **every** user request, and **before sending the final response
 1. **Ask:** Did this turn produce durable project knowledge or change project state? Include: repo/code/commit/issue changes, test results or bugs, data/generator/matching decisions, report/CorTeX progress or review findings, new files/links/paths, resolution of open questions, or corrections to existing vault notes.
 2. **If yes:** update the relevant note(s) inside `EJUST_Grad_Brain/` (create a new note only when no existing note fits), update wikilinks/indexes (`00_Dashboard/PROJECT_BRAIN_OBSIDIAN.md`, `00_Dashboard/Agenda_And_Status.md`, relevant catalog/status note) and `updated:` frontmatter dates.
 3. **Log it:** append one dated bullet to `EJUST_Grad_Brain/00_Dashboard/Brain_Update_Log.md` with the trigger (user request summary) and notes updated.
-4. **If nothing durable changed:** make no vault edit (no noisy log entry). Do not invent updates.
-5. **Boundaries:** vault edits stay inside `EJUST_Grad_Brain/`; never store passwords, tokens, secrets, or raw credentials in the vault; do not edit tracked repo files/CorTeX just to update the brain unless the user explicitly requested that edit.
-6. In the final response, add a brief line such as `Brain: updated <note>` or `Brain: no update needed` so the user can see the check ran.
+4. **Push it:** after any vault edit, sync it through the MCDM repo (the vault is tracked there): `git pull --rebase --autostash`, `git add EJUST_Grad_Brain/...`, commit only the vault paths you changed, and push the current branch so the peer's machine and Claude Desktop stay in sync. Do not stage unrelated code changes.
+5. **If nothing durable changed:** make no vault edit (no noisy log entry) and no push. Do not invent updates.
+6. **Boundaries:** vault edits stay inside `EJUST_Grad_Brain/`; never store passwords, tokens, secrets, or raw credentials in the vault; do not edit tracked repo files/CorTeX just to update the brain unless the user explicitly requested that edit.
+7. In the final response, add a brief line such as `Brain: updated <note>` or `Brain: no update needed` so the user can see the check ran.

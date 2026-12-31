@@ -1,0 +1,92 @@
+---
+title: CorTeX Writing Workspace Status
+tags: [cortex, latex, report, writing, progress]
+updated: 2026-12-30
+---
+
+# CorTeX Writing Workspace Status
+
+- **Platform:** [CorTeX](https://cortex.corca.ai) — browser-based LaTeX collaboration.
+- **Project:** `Graduation 2`
+- **Project ID:** `prj_8fa28e409c00416aa4b7ff85d2488b6c`
+- **Share link:** <https://cortex.corca.ai/share#TX-RDBevADOi11fT52rINzRcWRXqLYLiH-rT0sMdAW4>
+- **Access:** link redirects to Google sign-in; the user signs in in the OpenCode in-app browser, then the project is visible. No credentials/tokens should be stored in this vault.
+- **Last inspected:** 2026-12-30 (read-only; no edits made in CorTeX).
+
+## Project files
+
+- `Final_Draft.tex` — active document (new report skeleton)
+- `Draft_Grad1.tex` — previous full Grad 1 draft (source content; review diagnostics target this file)
+- Images: `AHP_Figure.png.jpeg`, `Fuzzy_AHP_Figure.png.jpeg`, `Arch.png`, `Mckinsey Report Figure 1.jpg`, `Mckinsey Report Figure 2.jpg`, `TOPSIS.drawio.png`, `VIKOR Diagram.drawio.png`, `logo(2).png`
+
+## Current writing state (2026-12-30)
+
+- **`Final_Draft.tex` is a restructured skeleton, not a completed draft.**
+  - Title updated to: **"A Two-Sided Supplier–Buyer Decision Support System Integrating Fuzzy MCDM and Stable Many-to-Many Matching"**
+  - Title page, front matter, 7 main chapters, references, and Appendices A–E are defined.
+  - Virtually all sections currently contain `[Text Here]` placeholders; body has not yet been migrated from `Draft_Grad1.tex`.
+  - Bibliography currently only has `\bibitem{ref1} [Text Here]`.
+  - Academic year on title page is `2026–2027` with a source comment to change back to `2025–2026` if required — **needs confirmation**.
+- **`Draft_Grad1.tex` still holds the old full draft content** (pre-cleanup framing: includes ML/RL/blockchain and removed `Business_Vars` / `Relationships` material).
+
+## Final_Draft.tex outline
+
+- Front matter: Acknowledgement, Abstract, Table of Contents/List of Figures/Tables, Abbreviations, Nomenclature
+- **1 Introduction:** Background and Motivation; Problem Context; Problem Statement; Research Objectives; Scope and Main Contributions; Report Outline
+- **2 Literature Review:** Review Methodology and PRISMA Screening; Supplier and Buyer Evaluation; MCDM Methods; Two-Sided and Stable Matching Approaches; Comparative Literature Matrix; Consolidated Research Gaps
+- **3 Methodology:** End-to-End Framework Overview; Qualification Gates and Acceptable Pairs; Criteria Definition and Operationalization; Criteria Weighting (AHP, Fuzzy AHP, DEMATEL); Entity Evaluation and Ranking (TOPSIS, Fuzzy TOPSIS, VIKOR); Multi-Year Aggregation and Pairwise Preference Construction; Many-to-Many Stable Matching Model (0–1 IP) — sets/parameters/variables, mathematical formulation, illustrative worked example; Gale–Shapley Baseline Algorithms; Post-Matching Stability and Feasibility Verification; Comparative Analysis Framework
+- **4 Data Generation and Validation:** Why Synthetic Data and Platform Requirements; Generator Overview, Seeds, and Workbook Schema; Companies, Criteria, and Qualification Gates; Yearly Performance Scores, Dynamics, and Events; Business Variables, Expert Judgments, and Relationships; Matching Input Data (Capacities, Compatibility, and Exclusions); Data Validation Checks and Modelling Assumptions
+- **5 System Architecture and Implementation:** System Architecture Overview; Core Computation Modules; Matching Solver Integration (Gurobi IP and Gale–Shapley); Backend API Design; Frontend User Interface; Error Handling, Robustness, and Fallbacks; Software Testing and Solver Verification
+- **6 Results and Analysis:** Criteria Weights, Consistency, and DEMATEL Analysis; Supplier and Buyer Ranking Comparison; Matching Results: Gurobi IP vs. Gale–Shapley; Sensitivity and Ablation Analysis; Computational Performance and Scalability; Method Selection Guidelines and Parameter Recommendations; Managerial Insights and Trade-Offs
+- **7 Conclusion and Future Work:** Summary of Findings (Phase 1 Fuzzy MCDM; Phase 2 Matching, Solver Integration, Validation); Limitations; Future Work
+- **References**
+- **Appendices:** A Workbook Data Dictionary; B Complete AHP Pairwise Matrices and Expert Profiles; C Extended Mathematical Proofs and Examples; D Additional User Interface Screenshots; E Validation and Test Summary
+
+## CorTeX review diagnostics (on Draft_Grad1.tex)
+
+- **20 items to review** shown, all **undefined citations**; **199 advisories** collapsed.
+- Unique missing citation keys (19 keys, 20 occurrences):
+  - `jain2018supplier` (line 1104)
+  - `tavana2016hybrid` (1106)
+  - `cavalcante2019supervised` (1131)
+  - `harris2020array` (1157)
+  - `oneill2014pcg` (1194)
+  - `ec2003sme` (1547)
+  - `kraljic1983purchasing` (1571)
+  - `yahia2025framework` (1612)
+  - `dickson1966analysis` (1615)
+  - `ho2010multi` (1615)
+  - `hald2009towards` (1618)
+  - `huttinger2012drivers` (1618)
+  - `pulles2016impact` (1618)
+  - `hwang1981multiple` (1684)
+  - `deboer2001review` (1707)
+  - `tang2006perspectives` (1796 and 2019)
+  - `jassbi2014dynamic` (1798)
+  - `jimenez2017multiperiod` (1798)
+  - `mckinsey2020risk` (2017)
+
+## Issues to fix in the writing
+
+1. **Migrate content** from `Draft_Grad1.tex` into `Final_Draft.tex` section by section (still mostly `[Text Here]`).
+2. **Rewrite §4.5** — still titled "Business Variables, Expert Judgments, and Relationships", but `Business_Vars` / `Relationships` sheets were removed from the cleaned repo. Replace with actual 17-sheet generator content (entities, ratings, Events_Log, experts, AHP/DEMATEL/fuzzy ratings).
+3. **Fix bibliography** — add missing keys / rebuild references; final `Final_Draft.tex` bibliography is placeholder-only.
+4. **Confirm academic year** (`2026–2027` vs `2025–2026`) on title page.
+5. **Sync Phase 2 sections after implementation** — §3.7–3.10, §4.6, §5.3, §6.3 depend on matching builder/IP/Gale–Shapley (#28, #7, #34, #36, #39); write methodology now but results only after code/tests exist.
+6. Keep all numbers consistent with cleaned repo (**17 sheets / 7 RNG streams**), not old Drive 20-sheet snapshot or old ML content.
+
+## Next writing actions
+
+- [ ] Port Introduction/Literature from `Draft_Grad1.tex` into `Final_Draft.tex` and remove ML/RL/blockchain framing.
+- [ ] Port/rewrite Methodology chapters (criteria, weighting, TOPSIS/Fuzzy TOPSIS/VIKOR).
+- [ ] Rewrite Data Generation chapter for the 17-sheet / 7-stream generator.
+- [ ] Rebuild bibliography and eliminate the 20 undefined citations.
+- [ ] Fill System Architecture and implementation sections from actual repo modules/routes/pages.
+- [ ] Leave Results/Phase 2 sections ready for real matching outputs.
+
+## Links
+
+- [[Report_Outline]]
+- [[Duplicates_And_Versions]]
+- [[Prism_LaTeX_Catalog]]
+- [[Agenda_And_Status]]
