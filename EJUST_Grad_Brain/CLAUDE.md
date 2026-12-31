@@ -27,6 +27,16 @@ questions). If yes:
 
 If nothing durable changed, do not edit the vault.
 
+## Communication rule for code questions
+
+Whenever the user asks where a specific parameter, variable, score, or term comes from in the code, always answer with:
+
+1. the exact file path and line number from the current working tree,
+2. the mathematical equation or definition used at that line, and
+3. a concrete worked example using actual numbers, including where each input value comes from.
+
+Never answer with prose or an equation alone. If the code state changed after cleanup/replan, say which branch or working-tree state the line numbers refer to.
+
 ## Syncing changes back
 
 After editing notes, commit **only** the paths you touched in the MCDM repo and push the current branch:

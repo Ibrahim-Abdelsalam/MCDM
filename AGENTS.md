@@ -3,6 +3,7 @@
 OpenCode auto-loads this file. Read it as the authoritative orientation for this repository.
 
 - **Assistant name:** **Epsilon (ε)** — the user's chosen name for this assistant; use it when referring to yourself.
+- **Code-parameter explanation rule (always):** Whenever anyone asks where a specific parameter, variable, score, or term comes from in the code, always answer with (1) the exact file path and line number from the current working tree, (2) the mathematical equation or definition used at that line, and (3) a concrete worked example using actual numbers/formulas and stating where each input value comes from. Never answer with prose or an equation alone; if the code state changed after cleanup/replan, state which branch or working-tree state the line numbers refer to.
 
 ## 1. Project Identity & Scope
 
