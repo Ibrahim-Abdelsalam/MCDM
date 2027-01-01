@@ -36,17 +36,17 @@ updated: 2027-01-01
 ## 3. Matching input builder tests (Phase 2 Step 1–2)
 
 - O3a scoring: each buyer's matrix includes only mutually acceptable qualified suppliers; each supplier's matrix includes only mutually acceptable qualified buyers; non-consenting partners excluded from normalisation/ideal points; both sides compare against owned weights/ratings.
-- Three methods (`TOPSIS`, `VIKOR`, `FUZZY_TOPSIS`), `weight_source` (`fuzzy_ahp` default / `crisp_ahp`), VIKOR `v` default 0.5, `score_floor=1e-4`; P7 M1 native inputs primary; M2 harmonised sensitivity if approved.
+- Three methods (`TOPSIS`, `VIKOR`, `FUZZY_TOPSIS`), `weight_source` (`fuzzy_ahp` default / `crisp_ahp`), VIKOR `v` default 0.5, `score_floor=1e-4`; P7 M1 native inputs primary; **M2 harmonised sensitivity required in Step 8** (TOPSIS/VIKOR also on defuzzified fuzzy ratings) and must be tested.
 - D1 multi-year: default `n_years=3`, weights `[0.2,0.3,0.5]`, selectable 1–3; unqualified historical years skipped and weights renormalised (no zero-fill); target-year qualification; same-industry; no future-year leakage.
 - Consent/settings/filters: all manual override validation; industry/year/p changes invalidate cache; request with low-degree company returns structured error before solver runs.
-- `MatchingInstance`: frozen dataclass/fields `B,S,A,u,v,w,q_b,q_s`, strict preference orders with deterministic `(score desc, entity_id asc)`, `S_b+(s)`/`B_s+(b)`; worked numeric assertions against hand-computed TOPSIS/VIKOR/Fuzzy TOPSIS; tie diagnostics.
+- `MatchingInstance`: frozen dataclass/fields `B,S,A,u,v,w,q_b,q_s`, strict preference orders using data-driven tie-break (primary score; equal -> lexicographic criteria vector by the judge's criterion weights, direction-aware raw values, same scored years/weights; entity_id only final fallback when all data identical), `S_b+(s)`/`B_s+(b)`; worked numeric assertions against hand-computed TOPSIS/VIKOR/Fuzzy TOPSIS; tie diagnostics.
 
 ## 4. Matching solver tests
 
 - IP formulation: worked example `Z = 1.55`, matched `{(B1,S1),(B1,S2)}`; 4×4 example `Z = 5.10`; capacity C1–C2, fullness C3–C4, stability C5, binary C6.
 - `verify_stability`: no blocking pair check agrees with brute-force enumeration on random small markets; invalid matches caught.
 - Engines: Gurobi primary via `gurobi_runtime.py` (`gurobi_env`/`gurobi_model`); forced Gurobi failure falls back to HiGHS and records `engine_used`, `fallback_used`, `fallback_reason`; both fail → distinct `MODEL_INFEASIBLE` vs `SOLVER_ERROR` with both engine messages/statuses; successful fallback; time-limit/non-optimal handling; deterministic outcome across engines with tie rule.
-- All 3 methods solved separately and comparison data outputs; `omega` boundaries 0/1 and 0.5; `v` variation; equal-Z multiple optima behavior (report/secondary rule per R8); tie-break permutation sensitivity test.
+- All 3 methods solved separately and comparison data outputs; `omega` boundaries 0/1 and 0.5; `v` variation; equal-Z multiple optima behavior (per R8-2 final decision); data-driven tie-break tests (equal composite score with different criterion values, cost vs benefit direction, multi-year weights) plus tie sensitivity; MIP gap exact/approximate warnings and time-limit/no-limit stop behavior.
 - Gale–Shapley baseline (when built): buyer-proposing and supplier-proposing variants with capacity clones; validity, capacity, stability; agreement on stable matchings in small markets; IP-vs-GS comparison output.
 
 ## 5. API tests
@@ -54,6 +54,7 @@ updated: 2027-01-01
 - Endpoint contracts: acceptable-pairs preview, scores, solve, three-method comparison, industries/years; request validation and defaults; no state mutation from read-only preview; consistent response schema.
 - Error handling: 422 `LOW_DEGREE_ACCEPTABLE_SET` with offending IDs/sides/years/counts + `recommended_fixes`; 422 invalid year/industry; `MODEL_INFEASIBLE` vs `SOLVER_ERROR` classification; API override consent pairs/parameters.
 - Cache behavior: same request cached; changed year/industry/`p`/consent/weights/method/`omega`/`v` invalidates key; concurrency/thread-safety.
+- History: every solve saved (file/database) with full settings/engine/status/fallback reason/result; history page/API lists and reloads entries; clearing/read-only behavior; old history behavior restored.
 - Workbook endpoints: 18 sheets reflected in overview/list/preview/export; existing generator API tests updated only for intended sheet/capacity changes.
 
 ## 6. Frontend and UI tests

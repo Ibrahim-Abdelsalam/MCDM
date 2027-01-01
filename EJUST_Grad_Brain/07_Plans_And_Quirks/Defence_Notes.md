@@ -52,3 +52,12 @@ updated: 2027-01-01
 - **Settings location (R7):** the new **Matching layer side panel** holds all matching settings and sends them with API requests; defaults in code; workbook remains 18 sheets. The deleted **Matching Graph** will be restored later and share the same matching state/settings/results.
 - **Solver time limit (R10):** default 300 seconds; user can change it; a “no limit” option is available with a warning message and a stop/cancel button.
 - **Tie handling (R8):** plain ID tie-break rejected as too shallow; explore tie-aware weak-preference stable matching (or data-driven secondary criterion) before finalising; user asked to invent/consider a better way.
+
+## Matching — tie-handling, history, M2, and Gale–Shapley priority (2027-01-01)
+
+- **Preference tie-break (R8-1):** data-driven, not arbitrary ID: primary composite satisfaction descending; if equal (rounded to 12 decimals), compare candidates lexicographically on the judge's own criteria ordered by criterion weight descending, direction-aware multi-year weighted raw criterion values; entity ID only as final fallback if all data identical. Report tie diagnostics and run tie-sensitivity checks.
+- **Equal-Z solver ties (R8-2):** still pending; recommend meaningful deterministic secondary objective (e.g. maximize total matched pairs after fixing optimal `Z`) or report ties; decide before solver implementation.
+- **Solve history:** Interpretation A confirmed — save every solve (settings, engine, status, fallback reason, results) to history file/database and restore the history page.
+- **M2 harmonised sensitivity:** user confirmed it will be done in Step 8 (not optional): run TOPSIS and VIKOR on defuzzified fuzzy ratings to compare methods on identical input alongside M1 primary.
+- **Gale–Shapley priority:** explicitly deferred for now, but definitely to be applied later; build our own 0–1 IP model first “the right way”. GS proposer side/capacity-clone choices can be settled when GS work starts.
+- **MIP gap:** explanation pending user choice; recommend selectable default `0` exact with warning if changed (approximate solution).
