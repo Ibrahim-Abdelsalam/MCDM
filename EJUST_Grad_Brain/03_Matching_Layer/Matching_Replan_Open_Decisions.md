@@ -1,13 +1,15 @@
 ---
 title: Matching Replan Open Decisions (2026-12-31)
 tags: [matching, replan, open-decisions, todo]
-updated: 2026-12-31
+updated: 2027-01-01
 ---
 
 # Matching Replan Open Decisions (2026-12-31)
 
 > [!warning] Editable note — revisit before coding
 > These decisions assume the matching layer from `133ed2b` is absent and we rebuild from Phase 1 only. Fill in each answer/date below before implementing. Companion LaTeX document: repo-root `matching_input_parameters.tex`; parameter tables: [[Matching_Model_Notes#Replan input contract — treat matching layer as absent (2026-12-31)]].
+>
+> **Current repo check (2027-01-01, `MCDM-MATCH` at `86d0a2e` + `e342acc`):** after the peer rollback (`34bebe5`), `Experts` has **1 expert per organization** and `AHP_Weights` / `Fuzzy_TOPSIS_Ratings` are **company-level**, so `app/core/matching/scores.py` computes pair-specific `u` and `v` for Partner Rankings using each company's own expert weights. The solver layer (`market.py`, `solvers.py`, `/api/matching/solve`, `Terminated_Pairs`) is absent. The earlier "Phase 1 experts are industry-level" caveat applies only to pre-`133ed2b` code if cleanup reverts further.
 
 ## Status checklist
 
@@ -42,8 +44,8 @@ updated: 2026-12-31
 - **Answer / date:** _to fill_
 
 ### 5. Phase 1 industry-level scores vs new company/pair-specific satisfaction
-- Phase 1 `Experts` has industry-level panels (5 experts per industry and side), not company-level panels. `AHP_Weights`, `AHP_Weights_Avg`, and `Fuzzy_TOPSIS_Ratings` give industry-level weights and per-company ratings, not company-specific or pair-specific satisfaction.
-- **Options:** (A) use Phase 1 industry-level scores as-is (likely 1-D: `u_bs` depends only on supplier `s`, `v_bs` only on buyer `b`; weakens IP vs GS comparison); (B) add company-specific expert weights/panels; (C) add pair-specific satisfaction tables or a compatibility formula.
+- Currently on `MCDM-MATCH` (`86d0a2e`, after rollback `34bebe5`), `Experts` has **1 expert per organization** (buyer experts judge suppliers; supplier experts judge buyers) and `AHP_Weights` / `Fuzzy_TOPSIS_Ratings` are company-level, so `scores.py` already gives company-specific `u` and `v` (each buyer's own weights × ratings of each supplier; each supplier's own weights × ratings of each buyer). No new company-level data is needed for Option A.
+- **Options:** (A) use current company-level scores as-is (pair-specific through company weights × ratings; default); (B) switch back to industry-level expert panels (would require generator/weights change and loses company heterogeneity); (C) add explicit pair-specific satisfaction/compatibility tables or formula.
 - **Answer / date:** _to fill_
 
 ### 6. Fixed vs user-selectable preprocessing defaults

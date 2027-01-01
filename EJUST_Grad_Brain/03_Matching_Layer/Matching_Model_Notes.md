@@ -2,6 +2,10 @@
 
 Source PDF: [[matching_implementation_plan]] (`03_Matching_Layer/matching_implementation_plan.pdf`).
 
+## Current repo after peer rollback (verified 2027-01-01, `86d0a2e` + `e342acc`)
+- `app/core/matching/scores.py` remains for Partner Rankings: `yearly_scores` + `satisfaction` compute `u`/`v` with **1 expert per organization** and company-level AHP/Fuzzy AHP weights and ratings (20 experts for 15 suppliers + 5 buyers).
+- No solver layer: `market.py`, `solvers.py`, `/api/matching/solve`, `Terminated_Pairs`, matching history, and Solver History UI are absent. `17` sheets / `7` RNG streams preserved. This corrects the earlier note that Phase 1 experts were industry-level: current `MCDM-MATCH` has company-level experts; the industry-level caveat applies only to pre-`133ed2b` code.
+
 ## Implemented in `133ed2b` (analyzed and pulled 2026-12-31)
 Remote `origin/MCDM-MATCH` advanced one commit (`133ed2b` "Add company experts and the buyer-supplier matching layer", authored by mohamedshamlyy); local `MCDM-MATCH` was pulled fast-forward to `133ed2b` and is clean. Audit findings: [[Matching_Layer_Audit_2026-12-31]].
 

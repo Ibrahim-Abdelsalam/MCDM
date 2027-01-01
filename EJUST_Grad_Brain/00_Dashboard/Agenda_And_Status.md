@@ -3,6 +3,7 @@
 Updated: 2026-12-31
 
 ## Matching Layer Rollback to Partner Rankings (`34bebe5` on `MCDM-MATCH`, 2026-12-31)
+- **Current state (2027-01-01, `86d0a2e` + `e342acc`):** `scores.py` remains for Partner Rankings; **1 expert per organization** with company-level AHP/Fuzzy AHP weights and ratings; no solver layer, `Terminated_Pairs`, or matching history; 17 sheets / 7 streams. The replan open-decisions note now reflects that company-level weights already exist (decision 5 updated).
 - Aborted an unfinished `git cherry-pick 133ed2b`, restored working tree to `133ed2b`, and deleted the 4 files added in `f79c231` (`history.py`, `matching_history.jsonl`, `SolverHistory.tsx`, `MatchingHistoryPage.tsx`). Rebased onto `origin/MCDM-MATCH` (`4f7ecde`) as commit **`34bebe5`** (single-repo shared brain layout preserved).
 - Stripped out the matching solver layer (`solvers.py`, `market.py`, `scripts/run_matching.py`, `POST /api/matching/solve`, `GET /api/matching/judgments`), `Terminated_Pairs` (18 → **17 sheets**, removed `STREAMS["matching"] = 11` keeping original 7 streams), `JudgmentEditor` / `with_judgments`, `TerminatedPairsEditor`, `MatchResults`, `CompanyPlaces`, `MethodPanel`, and the `"How alike the methods order the partners"` Spearman table.
 - Switched `PANEL_SIZE` from `5` to **1 expert per organization** in `app/core/data_generator.py` and `scripts/validate_data.py` (with UI wording updated across `JudgeSelector`, `GeneratorPage`, `WeightsPage`, `FuzzyTopsisExpertPairwiseCard`, and `FuzzyTopsisStepsCard`).
