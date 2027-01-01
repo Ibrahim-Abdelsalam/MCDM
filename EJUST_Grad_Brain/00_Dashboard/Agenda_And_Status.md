@@ -1,6 +1,6 @@
 # Agenda & Status
 
-Updated: 2026-12-31
+Updated: 2027-01-01
 
 ## Matching Layer Rollback to Partner Rankings (`34bebe5` on `MCDM-MATCH`, 2026-12-31)
 - **Current state (2027-01-01, `86d0a2e` + `e342acc`):** `scores.py` remains for Partner Rankings; **1 expert per organization** with company-level AHP/Fuzzy AHP weights and ratings; no solver layer, `Terminated_Pairs`, or matching history; 17 sheets / 7 streams. The replan open-decisions note now reflects that company-level weights already exist (decision 5 updated).
@@ -96,3 +96,4 @@ Brain maintenance protocol: [[Brain_Update_Protocol]] · log: [[Brain_Update_Log
 - Decision update (2027-01-01): R3 approved standing pair-level consent table; R5 approved M1 native inputs primary (+ P7 caveat; M2 optional later); R7 confirmed settings in Matching layer side panel/API request (18 sheets; future Matching Graph shares state); R10 time limit default 300 s configurable with no-limit warning + stop button; solve history 'yes' needs clarification. R8-1 tie handling open: user rejected plain ID tie-break as shallow; tie-aware weak-stability being explored (see [[Matching_Replan_Open_Decisions]]).
 - Decision update (2027-01-01): R8-1 tie-break chosen = data-driven secondary criterion (lexicographic own-weight-ordered criteria values; ID only last resort); solve history Interpretation A confirmed (save all solves + history page); M2 harmonised sensitivity confirmed required in Step 8; Gale–Shapley deferred for now, IP model first; MIP gap explanation given and awaiting choice; R8-2 equal-Z tie option pending.
 - Decision update (2027-01-01): MIP gap = G-selectable confirmed (default 0 exact, user-changeable, >0 approximate warning + gap/UB display; writing/defence note added). R8-2 equal-Z two-stage secondary objective direction accepted; recommended secondary measure = maximize total matched pairs Sigma x_bs, pending user choice.
+- Decision update (2027-01-01): R8-2 approved = three-stage lexicographic solve: Stage 1 max `Z`; Stage 2 fix `Z*`, max matched pairs `Σ x_bs` (S1); Stage 3 fix `Z*, M*`, max distinct matched companies `Σ_b m_b + Σ_s m_s` (S2). User requires a detailed system-generated worked example with step-by-step mathematics; spec created in [[Matching_Worked_Example_Plan]]. Step 0 fully locked; ready for Step 1 implementation.

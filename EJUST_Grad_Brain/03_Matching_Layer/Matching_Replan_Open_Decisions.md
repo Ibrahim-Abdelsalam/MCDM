@@ -148,20 +148,31 @@ The user rejected plain lexicographic `entity_id` tie-breaking as too shallow an
 3. **Tie-refinement robustness / Monte Carlo:** keep strict solver, but report outcomes across multiple tie refinements (all/seeded permutations of tied partners) instead of pretending one is unique; report match frequency and `Z` range. Good as validation/sensitivity layer, heavier and still needs a representative for UI.
 4. **Plain deterministic ID tie-break:** current shallow option; transparent but arbitrary and potentially unfair; rejected as primary if a better method can be implemented.
 
-**R8-2 (equal-`Z` solver optima)** will be decided after R8-1: e.g., if weak-stability is chosen, the IP objective resolves tied preferences, and remaining equal-`Z` solutions can use a meaningful deterministic secondary objective (e.g., max matched pairs / min dissatisfaction) or report ties + sensitivity.
+**R8-2 (equal-`Z` solver optima)** was resolved after R8-1 — see the confirmed three-stage rule below.
 
-## R8-2 equal-Z solver optima (still OPEN, explanation 2027-01-01)
+## R8-2 equal-Z solver optima (CONFIRMED 2027-01-01: three-stage `Z` → S1 pairs → S2 distinct companies)
 
-Even after R8-1 fixes preference ties, two different matchings can still achieve exactly the same maximum objective `Z*`. The solver may then return either optimal matching (and Gurobi vs HiGHS fallback could differ). Options:
+Even after R8-1 fixes preference ties, two different matchings can still achieve exactly the same maximum objective `Z*`. Plain report-ties was rejected. The user approved **both S1 and S2 in ordered stages** (2027-01-01):
 
-- **Report ties only:** accept any optimal matching, record tie diagnostics/sensitivity; simplest but fallback/tests can produce different matched pair lists with the same `Z`.
-- **Deterministic secondary objective (selected direction 2027-01-01, measure still to pick):** two-stage solve — first maximize `Z`; fix `Z = Z*`; then maximize a **meaningful** secondary objective. This does not change optimal `Z` but makes the returned matching reproducible across engines.
-  - **Option S1 — maximize total matched pairs `Σ x_bs` (recommended):** among equal-`Z` optimal matchings, fill the most places/contracts (fewest unused registered places; more buyer–supplier links). Simple linear objective, intuitive to defend as coverage secondary goal. Example: two matchings both `Z=2.00`; A has 3 matched pairs, B has 2 → choose A without sacrificing `Z`.
-  - **Option S2 — maximize matched pairs then distinct matched companies / max-min fairness:** adds fairness/coverage beyond pair count; more complex (extra variables/constraints), optional tertiary.
-  - **Option S3 — maximize unweighted `Σ(u+v)x`:** useful only when `ω ≠ 0.5`; at default `ω=0.5`, `Z = 0.5 Σ(u+v)x`, so this does not break equal-`Z` ties.
-  - If still tied after the chosen secondary objective, report tie diagnostics; use a documented last-resort canonical rule only for reproducible output (not as the main scientific tie-break).
+- **Stage 1 — maximize welfare:** `max Z = Σ_{(b,s)∈A} w_bs x_bs` subject to C1–C6 → optimal value `Z*`.
+- **Stage 2 — S1 maximize total matched pairs:** add constraint `Z = Z*` (with a documented numerical tolerance; since Stage 1 proved `Z*` optimal, use a tolerance that cannot admit a worse solution, e.g. `Z ≥ Z* − tol`, and record `tol`); maximize `M = Σ_{(b,s)∈A} x_bs` → optimal value `M*`.
+- **Stage 3 — S2 maximize distinct matched companies:** keep `Z = Z*` and `M = M*`; add company-served binary indicators for every `b ∈ B, s ∈ S`:
+  - `m_b ≥ x_bs` for every acceptable `(b,s)`, and `m_b ≤ Σ_{s:(b,s)∈A} x_bs`;
+  - `m_s ≥ x_bs` for every acceptable `(b,s)`, and `m_s ≤ Σ_{b:(b,s)∈A} x_bs`;
+  - maximize `D = Σ_b m_b + Σ_s m_s` → optimal value `D*`.
+  - These indicators count each matched company **once**, regardless of how many partners it has. Do not reuse existing pair-level fullness switches `y_bs, z_bs`; use `m_b, m_s` (or `p_b, p_s`).
+- **All original constraints remain enforced in every stage:** capacities C1–C2, fullness C3–C4, stability C5, integrality C6, plus consent/acceptable-pair restrictions.
+- **If still tied after Stage 3:** report tie diagnostics and use a documented canonical last-resort rule only for deterministic reproducible output (not as the scientific objective).
 
-**Status (2027-01-01):** two-stage secondary objective direction accepted; user has no preference yet on which secondary measure. **Recommended: S1 = maximize total matched pairs `Σ x_bs`** (with tie diagnostics if still tied).
+**Priority semantics:** any gain in `Z` beats all pair/company changes; among equal `Z*`, more matched pairs wins; only when both `Z*` and `M*` are tied does serving more distinct companies decide.
+
+**Illustrative compact example:** with equal `Z* = 1.50` and `M* = 2`, matching `{(B1,S1),(B1,S2)}` serves 3 distinct companies (`B1,S1,S2`), while `{(B1,S1),(B2,S2)}` serves 4 (`B1,B2,S1,S2`); Stage 3 selects the 4-company matching without changing `Z*` or `M*`.
+
+**Detailed system worked example required (user 2027-01-01):** produce a step-by-step mathematical worked example using actual system outputs, with every number traceable to workbook/API/solver results. Specification and checklist: [[Matching_Worked_Example_Plan]].
+
+**Earlier alternatives considered (not selected):**
+- **Report ties only:** accept any optimal matching and record tie diagnostics/sensitivity; simplest but fallback/tests could return different pair lists with equal `Z`.
+- **Option S3 — maximize unweighted `Σ(u+v)x`:** not useful at default `ω = 0.5` because `Z = 0.5 Σ(u+v)x`.
 
 ## MIP gap explained (R10 — G-selectable CONFIRMED 2027-01-01)
 
@@ -194,11 +205,11 @@ Supplier-side top choice is `BUY-00003` for all suppliers under all three method
 
 1. **Data generator inputs:** add `capacity` columns to `Buyers`/`Suppliers`, add `Matching_Acceptable_Pairs` (G1, stream 11, default `p=0.85`), update sheet-count tests to 18, keep frozen Excel untouched.
 2. **Matching input builder:** O3a acceptable-set scoring, D1 multi-year qualified-year averaging/no zero-fill, dynamic L2 low-degree validation with recommended fixes, frozen `MatchingInstance`.
-3. **IP solver:** managed Gurobi 0–1 IP (C1–C6) + automatic HiGHS fallback + distinct `MODEL_INFEASIBLE`/`SOLVER_ERROR` + shared stability verifier + tie handling.
+3. **IP solver:** managed Gurobi 0–1 IP (C1–C6) + automatic HiGHS fallback + distinct `MODEL_INFEASIBLE`/`SOLVER_ERROR` + shared stability verifier + three-stage tie handling (`Z` → S1 matched pairs → S2 distinct companies) + detailed system-generated worked example per [[Matching_Worked_Example_Plan]].
 4. **Gale–Shapley baseline:** shared `MatchingSolver` interface, capacity clones, both proposing sides, stability verification, comparison with IP.
 5. **API:** endpoints/schemas for acceptable-pairs preview, scores, solve, 3-method comparison, structured errors and recommendation fixes; consistent cache keys.
 6. **Frontend:** Matching page controls, consent read-only preview/API override support, solve/compare tables, dynamic error display/recommended-edit actions.
-7. **Sensitivity & report evidence:** threshold `min_u`/`min_v`, G1 `p`, capacities, `omega`, year weights, ties, P7 M2 if approved; document in defence.
+7. **Sensitivity & report evidence:** threshold `min_u`/`min_v`, G1 `p`, capacities, `omega`, year weights, ties, P7 M2 harmonised sensitivity (required); document in defence and produce the [[Matching_Worked_Example_Plan]] exhibit.
 8. **Whole-project testing suite — see [[Testing_Suite_Plan]]** (requested 2027-01-01): comprehensive automated/manual checks of every layer and decision, including all existing tests, frozen fixtures, solver fallback/error paths, API/frontend, end-to-end flow, sensitivity experiments, performance, and defence evidence.
 
 ## Remaining decisions (as of 2027-01-01)
@@ -212,7 +223,7 @@ Supplier-side top choice is `BUY-00003` for all suppliers under all three method
 | R5 | **P7 method input basis** | **ANSWERED 2027-01-01: M1 native inputs primary** (TOPSIS/VIKOR raw ratings; Fuzzy TOPSIS expert fuzzy ratings) with report caveat; **M2 harmonised sensitivity (TOPSIS/VIKOR on defuzzified fuzzy ratings) will be done in Step 8 (user confirmed 2027-01-01, no longer optional)** | M1 confirmed; M2 required in Step 8 |
 | R6 | **Time-window defaults** | **ANSWERED 2027-01-01: approved default `n_years=3`, weights `[0.2,0.3,0.5]`, selectable 1–3; skip historical years with too few qualified companies and renormalise per D1** | Confirmed |
 | R7 | **Settings location** | **ANSWERED 2027-01-01: settings live in the new Matching layer side panel and are sent per API request; defaults in code; no workbook settings sheet (workbook stays 18 sheets). Future Matching Graph (deleted during rebuild) will be restored and share the same settings/results/state.** | Confirmed |
-| R8 | **Tie-break & multi-optimum confirmation** | **R8-1 ANSWERED 2027-01-01: data-driven secondary criterion** (lexicographic criterion comparison from actual ratings/criterion weights; ID only last-resort fallback if every criterion identical). **R8-2 equal-Z solver optimum still pending** (choose report-ties vs meaningful deterministic secondary objective).** | Implement data-driven tie-break; decide R8-2 next |
+| R8 | **Tie-break & multi-optimum confirmation** | **R8-1 ANSWERED 2027-01-01: data-driven secondary criterion** (lexicographic criterion comparison from actual ratings/criterion weights; ID only last-resort fallback if every criterion identical). **R8-2 ANSWERED 2027-01-01: three-stage lexicographic solve — Stage 1 max `Z`; Stage 2 fix `Z=Z*`, max matched pairs `Σ x_bs` (S1); Stage 3 fix `Z=Z*, M=M*`, max distinct matched companies `Σ_b m_b + Σ_s m_s` (S2) using binary company-served indicators; report ties if still tied after Stage 3.** Detailed system-generated worked example required — see [[Matching_Worked_Example_Plan]]. | Confirmed |
 | R9 | **Solver fallback & error wording** | **ANSWERED 2027-01-01: any Gurobi failure to prove optimal → automatic HiGHS attempt; if both fail, return an error that clearly distinguishes model infeasibility from solver/engine failure and includes both engine messages/statuses.** Record `engine_used` and fallback reason | Confirmed with error classification |
 | R10 | **Later/implementation details** | **Time limit:** default 300 s, user-changeable, plus “no limit” warning + stop button. **MIP gap:** G-selectable confirmed 2027-01-01 — default gap `0`, user-changeable, warning + achieved gap/upper bound when `gap > 0`; writing/defence note added. **Solve history:** Interpretation A confirmed — save every solve to history (file/database) and restore history page. **UI:** Matching layer side panel + future Matching Graph sharing state. **Gale–Shapley:** deferred but definitely later; start with 0–1 IP model first. | Recorded; build IP model first |
 

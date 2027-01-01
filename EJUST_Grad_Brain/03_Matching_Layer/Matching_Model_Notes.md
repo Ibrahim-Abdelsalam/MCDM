@@ -89,6 +89,14 @@ Binaries `x_bs, y_bs, z_bs ∈ {0,1}` for each `(b,s) ∈ A` (`3|A|` vars).
 
 Solver uses `app/core/gurobi_runtime.py` (`gurobi_model`). Wrap behind `MatchingSolver.solve(instance, config) -> MatchingResult` in `app/core/matching/`, plus shared `verify_stability(instance, matches)` audit. Worked example test expects `Z = 1.55`, matched `{(B1,S1),(B1,S2)}`.
 
+### Three-stage lexicographic tie handling (R8-2 CONFIRMED 2027-01-01)
+
+- **Stage 1:** `max Z = Σ_{(b,s)∈A} w_bs x_bs` subject to C1–C6 → `Z*`.
+- **Stage 2:** add `Z = Z*` (numerical tolerance documented); `max M = Σ x_bs` → `M*`.
+- **Stage 3:** keep `Z = Z*, M = M*`; add `m_b, m_s ∈ {0,1}` for every company with `m_b ≥ x_bs`, `m_b ≤ Σ_{s:(b,s)∈A} x_bs`, `m_s ≥ x_bs`, `m_s ≤ Σ_{b:(b,s)∈A} x_bs`; `max D = Σ_b m_b + Σ_s m_s` → `D*`.
+- New `m_b, m_s` indicators count each matched company once and must not reuse the pair-level fullness switches `y_bs, z_bs`. All original constraints remain enforced. If still tied after Stage 3, report tie diagnostics and use a documented canonical last-resort rule only for reproducible output.
+- Detailed system-generated worked example requirement: [[Matching_Worked_Example_Plan]] (user requested 2027-01-01).
+
 ## Open Decisions (resolve before coding)
 
 > Superseded for the replan by [[Matching_Replan_Open_Decisions]] (2026-12-31). The list below is the original pre-implementation plan.

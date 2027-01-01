@@ -44,9 +44,11 @@ updated: 2027-01-01
 ## 4. Matching solver tests
 
 - IP formulation: worked example `Z = 1.55`, matched `{(B1,S1),(B1,S2)}`; 4×4 example `Z = 5.10`; capacity C1–C2, fullness C3–C4, stability C5, binary C6.
+- Three-stage tie rule (R8-2 confirmed): Stage 1 max `Z`; Stage 2 fix `Z=Z*` (tolerance documented) max `M=Σ x_bs`; Stage 3 fix `Z=Z*, M=M*` max `D=Σ_b m_b + Σ_s m_s` with indicator constraints `m_b ≥ x_bs`, `m_b ≤ Σ_s x_bs`, `m_s ≥ x_bs`, `m_s ≤ Σ_b x_bs`; construct explicit equal-`Z*` candidates to verify Stage 2 picks more pairs and equal-`Z*`/equal-`M*` candidates to verify Stage 3 picks more distinct companies; confirm tight tolerance does not change `Z*`; tie diagnostics when still tied.
+- **Detailed system-generated worked example (user request 2027-01-01):** automatically verify a small actual-system instance end-to-end with hand arithmetic for scores→`u/v/w`→C1–C6→Stages 1–3, source-traceable numbers, report exhibit, and reproducible script; full spec/checklist in [[Matching_Worked_Example_Plan]].
 - `verify_stability`: no blocking pair check agrees with brute-force enumeration on random small markets; invalid matches caught.
 - Engines: Gurobi primary via `gurobi_runtime.py` (`gurobi_env`/`gurobi_model`); forced Gurobi failure falls back to HiGHS and records `engine_used`, `fallback_used`, `fallback_reason`; both fail → distinct `MODEL_INFEASIBLE` vs `SOLVER_ERROR` with both engine messages/statuses; successful fallback; time-limit/non-optimal handling; deterministic outcome across engines with tie rule.
-- All 3 methods solved separately and comparison data outputs; `omega` boundaries 0/1 and 0.5; `v` variation; equal-Z multiple optima behavior (per R8-2 final decision); data-driven tie-break tests (equal composite score with different criterion values, cost vs benefit direction, multi-year weights) plus tie sensitivity; MIP gap exact/approximate warnings and time-limit/no-limit stop behavior.
+- All 3 methods solved separately and comparison data outputs; `omega` boundaries 0/1 and 0.5; `v` variation; equal-Z multiple optima behavior (three-stage R8-2: `Z` → pairs → distinct companies); data-driven tie-break tests (equal composite score with different criterion values, cost vs benefit direction, multi-year weights) plus tie sensitivity; MIP gap exact/approximate warnings and time-limit/no-limit stop behavior.
 - Gale–Shapley baseline (when built): buyer-proposing and supplier-proposing variants with capacity clones; validity, capacity, stability; agreement on stable matchings in small markets; IP-vs-GS comparison output.
 
 ## 5. API tests
@@ -74,8 +76,8 @@ updated: 2027-01-01
 ## 8. Sensitivity and defence evidence tests
 
 - Planned threshold sensitivity (`min_u`/`min_v` on top of consent) implemented and tested; report accepted-pair counts/matched pairs/`Z`/stability changes.
-- G1 `p` sweep (e.g. 0.75, 0.80, 0.85, 0.90), capacity range sweep, `omega` sweep, year-weight/window sweep, P7 M2 harmonised sensitivity (if approved), tie-break permutations.
-- Save reproducible result tables/artefacts for report/defence; verify numbers cited in `Defence_Notes.md` match code/test outputs.
+- G1 `p` sweep (e.g. 0.75, 0.80, 0.85, 0.90), capacity range sweep, `omega` sweep, year-weight/window sweep, P7 M2 harmonised sensitivity (required), tie-break permutations.
+- Save reproducible result tables/artefacts for report/defence; verify numbers cited in `Defence_Notes.md` match code/test outputs; produce the detailed [[Matching_Worked_Example_Plan]] system-generated exhibit.
 
 ## 9. Acceptance checklist and commands
 
@@ -84,6 +86,7 @@ updated: 2027-01-01
 - [ ] `pytest` full report recorded; `scripts/validate_data.py --seeds 1 42 123` passes.
 - [ ] `cd frontend && npx tsc --noEmit && npm run build` passes; browser smoke clean.
 - [ ] All 8 roadmap steps and decision constraints have explicit test coverage.
+- [ ] Detailed system-generated [[Matching_Worked_Example_Plan]] exhibit produced and checked.
 - [ ] Sensitivity tables reproducible for report/defence.
 
 Reference commands:
@@ -100,3 +103,4 @@ git diff --stat -- tests/*.xlsx
 - [[Defence_Notes]]
 - [[Agenda_And_Status]]
 - [[Matching_Model_Notes]]
+- [[Matching_Worked_Example_Plan]]

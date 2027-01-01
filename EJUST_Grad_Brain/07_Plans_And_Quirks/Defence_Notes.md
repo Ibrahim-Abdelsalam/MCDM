@@ -56,7 +56,7 @@ updated: 2027-01-01
 ## Matching — tie-handling, history, M2, and Gale–Shapley priority (2027-01-01)
 
 - **Preference tie-break (R8-1):** data-driven, not arbitrary ID: primary composite satisfaction descending; if equal (rounded to 12 decimals), compare candidates lexicographically on the judge's own criteria ordered by criterion weight descending, direction-aware multi-year weighted raw criterion values; entity ID only as final fallback if all data identical. Report tie diagnostics and run tie-sensitivity checks.
-- **Equal-Z solver ties (R8-2):** still pending; recommend meaningful deterministic secondary objective (e.g. maximize total matched pairs after fixing optimal `Z`) or report ties; decide before solver implementation.
+- **Equal-Z solver ties (R8-2):** later confirmed 2027-01-01 as a three-stage lexicographic solve; see the final matching note section below.
 - **Solve history:** Interpretation A confirmed — save every solve (settings, engine, status, fallback reason, results) to history file/database and restore the history page.
 - **M2 harmonised sensitivity:** user confirmed it will be done in Step 8 (not optional): run TOPSIS and VIKOR on defuzzified fuzzy ratings to compare methods on identical input alongside M1 primary.
 - **Gale–Shapley priority:** explicitly deferred for now, but definitely to be applied later; build our own 0–1 IP model first “the right way”. GS proposer side/capacity-clone choices can be settled when GS work starts.
@@ -65,4 +65,10 @@ updated: 2027-01-01
 ## Matching — MIP gap and equal-Z tie notes (2027-01-01)
 
 - **MIP gap decision (G-selectable):** default gap `0` ensures the returned matching is proven optimal (`Z = Z*`) for reproducible Gurobi vs HiGHS comparison. User can change the gap (`> 0`) for approximation on larger markets; when `gap > 0` the system must show **“Approximate solution — not proven optimal”** and display achieved gap and upper bound. Report/defence should explain `gap = (UB − Z_best)/|UB|`, the tradeoff between proven optimality and speed, and label approximate runs clearly.
-- **Equal-Z solver ties (R8-2):** two-stage secondary objective accepted in direction; recommended secondary measure is **maximize total matched pairs `Σ x_bs`** among matchings with optimal `Z*` (coverage without sacrificing welfare); exact measure pending final confirmation. If still tied after secondary objective, report tie diagnostics and only use a documented canonical last-resort rule for deterministic output.
+- **Equal-Z solver ties (R8-2):** confirmed as three-stage lexicographic solve — see final section below.
+
+## Matching — R8-2 three-stage tie objective CONFIRMED and worked-example requirement (2027-01-01)
+
+- **R8-2 confirmed:** three-stage lexicographic solve: Stage 1 maximize total welfare `Z`; Stage 2 fix `Z = Z*` and maximize total matched pairs `Σ x_bs` (S1); Stage 3 fix `Z = Z*` and `M = M*`, maximize distinct matched companies `Σ_b m_b + Σ_s m_s` (S2) using binary indicators `m_b`, `m_s` bounded by the matched-pair variables. All original capacity/fullness/stability/consent constraints stay enforced. If still tied after Stage 3, report tie diagnostics and use only a documented canonical last-resort rule for reproducible output.
+- **Defence explanation:** priority semantics are lexicographic — `Z` is never sacrificed; among equally optimal welfare matchings, fill more places; only when both welfare and pair count are tied, spread matches across more distinct companies.
+- **Detailed worked example required:** user requested a step-by-step mathematical worked example with every detail traceable to actual system outputs (inputs → scores `u,v,w` → constraints → Stage 1 `Z*` → Stage 2 `M*` → Stage 3 `D*` → final verification). Specification: [[Matching_Worked_Example_Plan]].

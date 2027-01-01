@@ -33,6 +33,7 @@ Every graduation-project file across your Mac (**325 local files** total, plus *
 - **Brain maintenance:** automatic post-turn vault check protocol in [[Brain_Update_Protocol]] and log [[Brain_Update_Log]]
 - **Final defence notes:** [[Defence_Notes]]
 - **Step 8 whole-project testing plan:** [[Testing_Suite_Plan]]
+- **Matching worked example plan:** [[Matching_Worked_Example_Plan]]
 - **Downloaded paper library (2026-12-30):** 32 matching/MCDM reference PDFs consolidated in `08_Papers/`, indexed in [[Paper_Catalog]]
 - **Peer / Claude Desktop sharing:** [[Peer_Access_Claude]] (brain lives inside the single private `MCDM` repo + Claude `CLAUDE.md` onboarding; separate `MCDM-Brain` repo retired)
 - **Git branch audit (2026-12-30):** [[Branch_Audit_2026-12-30]] (remote/local branch status and cleanup recommendations)
@@ -87,6 +88,7 @@ EJUST_Grad_Brain/
 │   ├── matching_implementation_plan.pdf
 │   ├── Gurobi_vs_GaleShapley.md
 │   ├── Matching_Replan_Open_Decisions.md
+│   ├── Matching_Worked_Example_Plan.md
 │   └── Matching_Model_Methodological_Review_2026-12-31.md
 ├── 04_Frontend_UI/
 │   └── UI_Pages_And_Components.md
