@@ -31,6 +31,7 @@ Every graduation-project file across your Mac (**325 local files** total, plus *
 - **Symlink:** `/Users/ibrahim/Desktop/Uni/Graduation/Code_and_Data/MCDM_System/MCDM` → `/Users/ibrahim/Documents/GitHub/MCDM`
 - **CorTeX writing workspace:** project `Graduation 2` (`Final_Draft.tex` new skeleton, `Draft_Grad1.tex` old full draft) — status and review findings in [[CorTeX_Project_Status]]
 - **Brain maintenance:** automatic post-turn vault check protocol in [[Brain_Update_Protocol]] and log [[Brain_Update_Log]]
+- **Final defence notes:** [[Defence_Notes]]
 - **Downloaded paper library (2026-12-30):** 32 matching/MCDM reference PDFs consolidated in `08_Papers/`, indexed in [[Paper_Catalog]]
 - **Peer / Claude Desktop sharing:** [[Peer_Access_Claude]] (brain lives inside the single private `MCDM` repo + Claude `CLAUDE.md` onboarding; separate `MCDM-Brain` repo retired)
 - **Git branch audit (2026-12-30):** [[Branch_Audit_2026-12-30]] (remote/local branch status and cleanup recommendations)

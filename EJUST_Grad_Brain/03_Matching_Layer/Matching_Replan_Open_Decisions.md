@@ -16,8 +16,8 @@ updated: 2027-01-01
 | # | Decision | Status | Answer / date |
 | :--- | :--- | :--- | :--- |
 | 1 | Single-year or multi-year satisfaction, and missing-year handling | ANSWERED 2027-01-01 | C + C2: configurable multi-year window + weights; average only qualified years with renormalised weights (no zero-fill) |
-| 2 | Capacities: explicit sheet, generated from company size, or fixed defaults; meaning of a place | PARTIAL 2027-01-01 | Generated per company at registration; **not** derived from `company_size`; range/storage to confirm |
-| 3 | Exact acceptability rule (all eligible except terminated, thresholds, or explicit list) | PARTIAL 2027-01-01 | B: mutual satisfaction thresholds; literature-based options given; threshold values / P6 recompute to confirm |
+| 2 | Capacities: explicit sheet, generated from company size, or fixed defaults; meaning of a place | ANSWERED 2027-01-01 | Generated per company, independent of `company_size`; column on `Buyers`/`Suppliers` (17 sheets); buyers uniform `{2,3,4,5}`, suppliers uniform `{1,2,3,4}` via `STREAMS["matching"] = 11`; place = max simultaneous partners |
+| 3 | Exact acceptability rule (all eligible except terminated, thresholds, or explicit list) | PARTIAL 2027-01-01 | User chose **C (explicit consent / deal-breaker list)**; generation rule, persistence, relation to thresholds pending |
 | 4 | Does `Terminated_Pairs` survive cleanup, and permanent ban vs cooldown | ANSWERED 2027-01-01 | A: leave `Terminated_Pairs` out (17 sheets, no termination table) |
 | 5 | Phase 1 industry-level scores vs new company/pair-specific satisfaction | ANSWERED 2027-01-01 | A: use current company-level pair-specific scores as-is |
 | 6 | Which preprocessing settings are fixed vs user-selectable | PARTIAL 2027-01-01 | All 3 methods kept for comparison; VIKOR `v` selectable default 0.5; `omega` selectable default 0.5; floor fixed 1e-4; Gurobi primary → HiGHS auto fallback → error if both fail; same-industry fixed; weight_source pending after explanation |
@@ -32,11 +32,15 @@ updated: 2027-01-01
 ### 2. Capacities: generated or stored, and what does a place mean?
 - **Options:** (A) explicit editable `Matching_Capacities(entity_id, entity_type, places)`; (B) generated from `company_size` with documented mapping, seed, and isolated matching stream; (C) fixed defaults per side.
 - **Also decide:** whether a place is a partner, contract, or quantity, plus default `q_b` / `q_s`.
-- **Answer / date (2027-01-01):** Generated per company as part of company registration, **independent of `company_size`** (user: "we won't use company size, it's an output the company registers itself with"). Pending confirm: registration capacity range/distribution (drawn via `STREAMS["matching"] = 11`), whether to store as a column on `Buyers`/`Suppliers` (keeps 17 sheets) or a separate `Matching_Capacities` sheet, and confirm "place" = max number of concurrent partners.
+- **Answer / date (2027-01-01):** **Generated per company at registration, independent of `company_size`.** Confirmed:
+  - A "place" (`q_b`, `q_s`) = **maximum number of simultaneous partners** in that run; quota `q_b=3` means up to 3 suppliers at once (in Gale–Shapley, 3 identical single-slot clones).
+  - Stored as a **column directly on `Buyers` and `Suppliers`** (keeps 17 sheets; company registers itself with its capacity).
+  - Range/distribution via new isolated `STREAMS["matching"] = 11`, independent of size: **buyers uniform `{2,3,4,5}`**, **suppliers uniform `{1,2,3,4}`**.
+  - **Defence note:** add to final defence notes that capacity is a company-registered attribute and ranges are a documented synthetic assumption (see [[Defence_Notes]]).
 
 ### 3. Exact acceptability rule for pairs
 - **Options:** (A) all eligible same-industry pairs except terminated/refused; (B) minimum satisfaction thresholds `min_u` / `min_v` or combined `min_w`; (C) explicit `Matching_Acceptable_Pairs` / consent list.
-- **Answer / date (2027-01-01):** **B** — threshold rule. Literature/real-life options provided (see below); pending confirm: mutual reservation thresholds (`min_u` + `min_v` vs combined `min_w`), absolute vs company-relative (percentile/top-k) values, and whether MCDM scores are recomputed over reduced `A` (review P6).
+- **Answer / date (2027-01-01):** User switched from B (threshold) to **C — explicit consent / deal-breaker list** (`Matching_Acceptable_Pairs` / mutual consent table; grounded in `23.pdf`, `238.pdf`, `122.pdf`; "Let's try that"). Pending sub-decisions: how the synthetic consent table is generated (random probability vs capacity-anchored shortlist vs attribute deal-breakers), persistence (new 18th sheet vs in-memory), whether it is editable/overridable, and whether any satisfaction thresholds remain as an optional second filter. P6 scoring-order choice still open (see below).
 - **Literature/real-life grounding:**
   - Stable matching with incomplete lists: an unacceptable pair is one that an agent prefers being unmatched to; acceptability is mutual, hospital/resident capacities are upper quotas (Manlove/HR; EJOR 2019 SMTI survey; Roth & Sotomayor).
   - Local paper `23.pdf` (Yahia et al. 2025): threshold filtering before AHP preference ranking and many-to-many allocation.
@@ -58,14 +62,29 @@ updated: 2027-01-01
 ### 6. Fixed vs user-selectable preprocessing defaults
 - Decide whether `method` (`TOPSIS`/`VIKOR`/`FUZZY_TOPSIS`), `weight_source` (crisp/fuzzy AHP), VIKOR `v`, `omega`, `score_floor`, `tie_break`, and solver engine/limits are per-solve UI/API settings or frozen protocol defaults.
 - **Answer / date (2027-01-01):**
-  - `method`: **keep all 3 outputs computed for comparison** (user: "we need the 3 outputs to compare"); P7 input-basis question still to settle (native inputs vs harmonised defuzzified fuzzy input for TOPSIS/VIKOR).
-  - `weight_source`: explanation requested; pending choice.
+  - `method`: **keep all 3 outputs computed for comparison** (user: "we need the 3 outputs to compare"); pending: whether matching is solved independently for all 3 methods and compared, and P7 input basis (native vs harmonised sensitivity).
+  - `weight_source`: explained (crisp eigenvector vs Fuzzy AHP Buckley geometric mean + COA defuzzify; seed-42 differences shown); pending final choice (recommend selectable default `fuzzy_ahp`, current UI).
   - VIKOR `v`: **selectable, default 0.5** until user changes it.
   - `omega`: **selectable, default 0.5** until user changes it.
   - `score_floor`: **fixed `1e-4`**, thresholds do acceptability filtering.
   - `tie_break`: deterministic rule `(score desc, entity_id asc)` plus a tie-sensitivity plan (see Implementation plans).
   - Solver engine: **Gurobi primary** via `gurobi_runtime.py`; **automatic fallback to HiGHS** if Gurobi fails for any reason; **if HiGHS also fails, show an error message**.
   - Scope: **same-industry frozen**.
+
+## P6 — scoring-order options (explained 2027-01-01; still OPEN)
+
+Relative MCDM methods use the alternative set as reference:
+- TOPSIS vector-normalises each column by `sqrt(Σ_i x_ij²)` over the alternatives rated (`app/core/topsis.py:777–780`), ideal best/worst per column (lines `785–786`), closeness `P_i = S-_i/(S+_i + S-_i)` (`789–800`).
+- VIKOR ideals `best_j = max_i x_ij` / `worst_j = min_i x_ij` (`app/core/vikor.py:245–246`), regret `d_ij = w_j |best_j − x_ij| / |span_j|` (`250–253`), `Q_i`/score from min/max `S,R` (`265–270`).
+- Fuzzy TOPSIS also normalises by column maxima/minima and picks FPIS/FNIS from the weighted fuzzy matrix (`app/core/fuzzy_topsis.py:362–411`, `434+`).
+
+Worked example (seed 42, Automotive 2023, `BUY-00001` with `EXP-00001` fuzzy weights, TOPSIS): full 15 suppliers → drop `SUP-00007`, `SUP-00004`, `SUP-00012` (12 remain): `SUP-00002` score `0.7000 → 0.6437` (−0.0563), `SUP-00001` `0.5351 → 0.4617` (−0.0734), mean absolute change of kept suppliers `0.0603`. Removing barred pairs shifts remaining scores.
+
+- **O1 — One-shot:** compute MCDM over all qualified same-industry partners for scored years, then filter by consent/threshold. Simple; matches current Partner Rankings; P6 caveat: excluded pairs remain in reference set.
+- **O2 — Iterative fixed point:** filter → recompute on remaining → repeat until `A` stops changing. Risk of shrinking/cycles, order dependence; not standard; not recommended.
+- **O3 — Exogenous-first:** define `A` from consent/deal-breakers (independent of scores), then compute `u/v` only over acceptable partners.
+  - O3a per-judge: for buyer `b`, alternatives = mutually acceptable suppliers; for supplier `s`, alternatives = mutually acceptable buyers. Cleanest for P6, but requires each judge to have ≥2 alternatives per scored year (guard/exclude otherwise) and differs from current Partner Rankings full-market scores.
+  - O3b global acceptable subset: compute over all companies appearing in `A` on that side, then keep only pairs in `A`. Simpler middle ground.
 
 ## Implementation plans (from Step 0 answers)
 
