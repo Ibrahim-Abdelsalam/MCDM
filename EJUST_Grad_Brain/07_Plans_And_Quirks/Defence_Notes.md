@@ -44,3 +44,11 @@ updated: 2027-01-01
 - **3-method comparison (R4):** solve the matching separately for TOPSIS, VIKOR, and Fuzzy TOPSIS and show method comparison tables; label P7 input-basis caveat (TOPSIS/VIKOR raw vs Fuzzy TOPSIS expert fuzzy ratings).
 - **Solver fallback (R9):** Gurobi primary, automatic HiGHS fallback on any Gurobi non-optimal failure; if both fail, report distinct `MODEL_INFEASIBLE` (no feasible stable matching/data condition) vs `SOLVER_ERROR` (engine/license/timeout/runtime issue) messages including both engine details.
 - **Dynamic low-degree message (R2):** show actual offending companies/counts and recommended edits computed from current workbook; consider default `p=0.85` instead of 0.75 if a clean default seed-42 demo is desired (at 0.75 seed 42 has 3 low-degree suppliers; at 0.85 it has none).
+
+## Matching — side panel, consent table, method inputs, and solver controls (2027-01-01)
+
+- **Consent sheet (R3):** standing pair-level `Matching_Acceptable_Pairs` with columns `buyer_id, supplier_id, buyer_consents, supplier_consents, is_acceptable`; no year column; filtered by industry and target-year qualification. G1 default `p=0.85`, stream 11.
+- **Method comparison inputs (R5):** M1 native inputs as primary — TOPSIS/VIKOR use raw ratings, Fuzzy TOPSIS uses expert-specific fuzzy ratings; report/defence must clearly state that method differences include both algorithm and input-rating effects; M2 harmonised sensitivity optional later.
+- **Settings location (R7):** the new **Matching layer side panel** holds all matching settings and sends them with API requests; defaults in code; workbook remains 18 sheets. The deleted **Matching Graph** will be restored later and share the same matching state/settings/results.
+- **Solver time limit (R10):** default 300 seconds; user can change it; a “no limit” option is available with a warning message and a stop/cancel button.
+- **Tie handling (R8):** plain ID tie-break rejected as too shallow; explore tie-aware weak-preference stable matching (or data-driven secondary criterion) before finalising; user asked to invent/consider a better way.
