@@ -433,16 +433,16 @@ def test_api_companies_seed_reproducibility():
 
 
 def test_api_generator_workbook_and_sheets_preview():
-    """Verify /api/generator/workbook and /api/generator/sheet/{name} return all 17 sheets."""
+    """Verify /api/generator/workbook and /api/generator/sheet/{name} return all 18 sheets."""
     res = client.get("/api/generator/workbook?seed=42&tfn_delta=1&initial_sheet=Criteria")
     assert res.status_code == 200
     data = res.json()
-    assert data["overview"]["total_sheets"] == 17
+    assert data["overview"]["total_sheets"] == 18
     assert data["overview"]["supplier_count"] == 15
     assert data["overview"]["buyer_count"] == 5
     assert data["overview"]["market_industry"] == "Automotive" and data["overview"]["expert_industries"] == ["Automotive"]
     assert data["overview"]["expert_count"] == 20
-    assert len(data["sheets"]) == 17
+    assert len(data["sheets"]) == 18
     assert data["initial_preview"]["sheet_name"] == "Criteria"
     assert len(data["initial_preview"]["rows"]) == 18
 
@@ -495,7 +495,7 @@ LARGE_MARKET = {"n_suppliers": 100, "n_buyers": 25, "market_industry": "All indu
 def test_api_generator_load_takes_only_the_industrys_qualified_companies(entity):
     """A scenario's experts judge their own industry, so only its companies that passed every gate are loaded."""
     workbook = client.get("/api/generator/workbook", params={"seed": 42, "tfn_delta": 1, **LARGE_MARKET}).json()
-    assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 17
+    assert workbook["overview"]["total_sheets"] == len(workbook["sheets"]) == 18
 
     qualification = client.get(
         "/api/generator/sheet/Qualification", params={"seed": 42, "year": 2023, "page_size": 1000, **LARGE_MARKET}

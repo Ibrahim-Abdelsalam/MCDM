@@ -32,6 +32,9 @@ FACTOR_SCALE = 1.3
 COMPANY_SHIFT = 0.50
 PANEL_SIZE = 1
 DEFAULT_TFN_DELTA = 1
+DEFAULT_CONSENT_PROBABILITY = 0.85
+SUPPLIER_CAPACITY_RANGE = (1, 4)
+BUYER_CAPACITY_RANGE = (2, 5)
 # The label and event counts below are written for this many companies and scaled for any other number
 BASE_SUPPLIERS, BASE_BUYERS = 100, 25
 # The standard market: every company in one industry, so that all of them can deal with each other
@@ -44,7 +47,7 @@ EXCEL_MAX_ROWS = 1_048_575   # below the header row
 SHEET_ORDER = [
     "Criteria", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Qualification", "Events_Log", "Experts",
     "AHP_Pairwise", "AHP_Pairwise_Fuzzy", "AHP_Weights", "AHP_Weights_Avg", "AHP_Consistency", "Config",
-    "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings",
+    "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings", "Matching_Acceptable_Pairs",
 ]
 FUZZY_TOPSIS_SCALE = [("Very Low", 1, 1, 3), ("Low", 1, 3, 5), ("Average", 3, 5, 7), ("High", 5, 7, 9), ("Very High", 7, 9, 9)]
 SAATY_TERMS = {
@@ -54,7 +57,7 @@ SAATY_TERMS = {
 INFLUENCE_TERMS = {0: "No influence", 1: "Low", 2: "Medium", 3: "High", 4: "Very high"}
 HARM_EVENTS = ("financial_downturn", "quality_incident", "regulatory_penalty", "supply_disruption")
 BENEFIT_EVENTS = ("capacity_expansion", "market_expansion", "new_certification", "technology_upgrade")
-STREAMS = {"entities": 1, "events": 2, "raw": 3, "ahp": 5, "dematel": 6, "ratings": 7, "matrix": 10}
+STREAMS = {"entities": 1, "events": 2, "raw": 3, "ahp": 5, "dematel": 6, "ratings": 7, "matrix": 10, "matching": 11}
 
 CRITERIA_ROWS = [['supplier', 'Compliance and Sustainability', 'benefit (higher raw is better)', 'yes (fail if raw < 4.0)'],
  ['supplier', 'Cost / Price Competitiveness', 'cost (lower raw is better)', 'no'],
@@ -704,8 +707,8 @@ DEMATEL_PRIORS = {'supplier': {'Technical Capability / Process Capability': {'Qu
                                          'Payment Performance': 1}}}
 
 COLUMN_WIDTHS = {'Criteria': {'A': 13.0, 'B': 43.0, 'C': 32.0, 'D': 25.0},
- 'Suppliers': {'A': 11.0, 'B': 26.0, 'C': 14.0, 'D': 14.0, 'E': 15.0, 'F': 19.0},
- 'Buyers': {'A': 11.0, 'B': 26.0, 'C': 13.0, 'D': 14.0, 'E': 15.0, 'F': 19.0},
+ 'Suppliers': {'A': 11.0, 'B': 26.0, 'C': 14.0, 'D': 14.0, 'E': 15.0, 'F': 19.0, 'G': 10.0},
+ 'Buyers': {'A': 11.0, 'B': 26.0, 'C': 13.0, 'D': 14.0, 'E': 15.0, 'F': 19.0, 'G': 10.0},
  'Supplier_Ratings': {'A': 11.0, 'B': 10.0, 'C': 43.0, 'D': 14.0, 'E': 15.0, 'F': 13.0},
  'Buyer_Ratings': {'A': 11.0, 'B': 10.0, 'C': 40.0, 'D': 14.0, 'E': 11.0, 'F': 13.0},
  'Qualification': {'A': 11.0, 'B': 10.0, 'C': 14.0},
@@ -719,7 +722,8 @@ COLUMN_WIDTHS = {'Criteria': {'A': 13.0, 'B': 43.0, 'C': 32.0, 'D': 25.0},
  'Config': {'A': 14.0, 'B': 8.0, 'C': 92.0},
  'DEMATEL_Direct': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 40.0, 'E': 40.0, 'F': 17.0, 'G': 14.0},
  'Fuzzy_TOPSIS_Scale': {'A': 18.0, 'B': 8.0, 'C': 8.0, 'D': 8.0},
- 'Fuzzy_TOPSIS_Ratings': {'A': 11.0, 'B': 14.0, 'C': 8.0, 'D': 11.0, 'E': 41.0, 'F': 18.0, 'G': 6.0, 'H': 6.0, 'I': 6.0}}
+ 'Fuzzy_TOPSIS_Ratings': {'A': 11.0, 'B': 14.0, 'C': 8.0, 'D': 11.0, 'E': 41.0, 'F': 18.0, 'G': 6.0, 'H': 6.0, 'I': 6.0},
+ 'Matching_Acceptable_Pairs': {'A': 11.0, 'B': 11.0, 'C': 15.0, 'D': 16.0, 'E': 13.0}}
 
 
 def _rng(seed: int, stream: str) -> np.random.Generator:
@@ -804,6 +808,41 @@ def _generate_entities(seed: int, entity: str, n: int, industry: str = ALL_INDUS
         hidden[entity_id] = {"factors": _hidden_factors(rng, entity, size)}
     return pd.DataFrame(rows), hidden
 
+
+
+def _generate_matching_inputs(
+    seed: int,
+    suppliers: pd.DataFrame,
+    buyers: pd.DataFrame,
+    consent_probability: float = DEFAULT_CONSENT_PROBABILITY,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Generate registered capacities and the standing same-industry consent pair table from the matching stream.
+
+    The consent table is drawn first (buyers outer, suppliers inner, entity_id order) so the G1 consent
+    draws stay identical to the earlier prototype; capacities use a spawned child of the same stream.
+    """
+    if not 0.0 <= float(consent_probability) <= 1.0:
+        raise ValueError(f"consent_probability must be between 0 and 1 (got {consent_probability!r}).")
+    rng = _rng(seed, "matching")
+    rows = []
+    for buyer in buyers.itertuples(index=False):
+        for supplier in suppliers.itertuples(index=False):
+            if buyer.industry != supplier.industry:
+                continue
+            buyer_consents = bool(rng.random() < consent_probability)
+            supplier_consents = bool(rng.random() < consent_probability)
+            rows.append({
+                "buyer_id": buyer.entity_id,
+                "supplier_id": supplier.entity_id,
+                "buyer_consents": buyer_consents,
+                "supplier_consents": supplier_consents,
+                "is_acceptable": buyer_consents and supplier_consents,
+            })
+    pairs = pd.DataFrame(rows, columns=["buyer_id", "supplier_id", "buyer_consents", "supplier_consents", "is_acceptable"])
+    capacity_rng = rng.spawn(1)[0]
+    supplier_capacity = capacity_rng.integers(SUPPLIER_CAPACITY_RANGE[0], SUPPLIER_CAPACITY_RANGE[1] + 1, size=len(suppliers))
+    buyer_capacity = capacity_rng.integers(BUYER_CAPACITY_RANGE[0], BUYER_CAPACITY_RANGE[1] + 1, size=len(buyers))
+    return suppliers.assign(capacity=supplier_capacity), buyers.assign(capacity=buyer_capacity), pairs
 
 def _last_years(*entities: pd.DataFrame) -> dict[str, int]:
     """The last year each company operates."""
@@ -1080,6 +1119,7 @@ def generate_sheets(
     n_suppliers: int = DEFAULT_SUPPLIERS,
     n_buyers: int = DEFAULT_BUYERS,
     industry: str = DEFAULT_INDUSTRY,
+    consent_probability: float = DEFAULT_CONSENT_PROBABILITY,
 ) -> dict[str, pd.DataFrame]:
     """Generate every sheet of the workbook as a DataFrame, for the given number of suppliers and buyers in one industry or in all of them."""
     for name, n, limit in (("n_suppliers", n_suppliers, MAX_SUPPLIERS), ("n_buyers", n_buyers, MAX_BUYERS)):
@@ -1097,6 +1137,7 @@ def generate_sheets(
     ])
     suppliers, supplier_hidden = _generate_entities(seed, "supplier", n_suppliers, industry)
     buyers, buyer_hidden = _generate_entities(seed, "buyer", n_buyers, industry)
+    suppliers, buyers, matching_pairs = _generate_matching_inputs(seed, suppliers, buyers, consent_probability)
     _check_sheet_sizes(suppliers, buyers)
     hidden = {**supplier_hidden, **buyer_hidden}
     last_year = _last_years(suppliers, buyers)
@@ -1127,6 +1168,7 @@ def generate_sheets(
         "Fuzzy_TOPSIS_Ratings": _generate_fuzzy_ratings(
             seed, experts, {"supplier": supplier_ratings, "buyer": buyer_ratings}, qualification, industry_of, last_year
         ),
+        "Matching_Acceptable_Pairs": matching_pairs,
     }
 
 
@@ -1238,9 +1280,10 @@ def generate_workbook(
     n_suppliers: int = DEFAULT_SUPPLIERS,
     n_buyers: int = DEFAULT_BUYERS,
     industry: str = DEFAULT_INDUSTRY,
+    consent_probability: float = DEFAULT_CONSENT_PROBABILITY,
 ) -> Path:
     """Generate the full workbook for a seed and write it to path."""
-    return write_workbook(generate_sheets(seed, tfn_delta, n_suppliers, n_buyers, industry), path)
+    return write_workbook(generate_sheets(seed, tfn_delta, n_suppliers, n_buyers, industry, consent_probability), path)
 
 
 def expert_weight_scenarios(sheets: dict[str, pd.DataFrame], entity_type: str) -> list[dict]:

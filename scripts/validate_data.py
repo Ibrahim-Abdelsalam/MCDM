@@ -158,8 +158,8 @@ EXPERT_ROLES = {'supplier': ['Procurement', 'Quality', 'Supply Chain', 'Operatio
 YEARS = [2018, 2019, 2020, 2021, 2022, 2023]
 SHEET_COLUMNS = {
     "Criteria": ["entity_type", "criterion", "direction", "qualification_gate"],
-    "Suppliers": ["entity_id", "industry", "country", "company_size", "active_status", "deactivation_year"],
-    "Buyers": ["entity_id", "industry", "country", "company_size", "active_status", "deactivation_year"],
+    "Suppliers": ["entity_id", "industry", "country", "company_size", "active_status", "deactivation_year", "capacity"],
+    "Buyers": ["entity_id", "industry", "country", "company_size", "active_status", "deactivation_year", "capacity"],
     "Supplier_Ratings": ["entity_id", "year", "criterion", "scenario_id", "raw_value", "gate_status"],
     "Buyer_Ratings": ["entity_id", "year", "criterion", "scenario_id", "raw_value", "gate_status"],
     "Qualification": ["entity_id", "year", "is_qualified"],
@@ -174,6 +174,7 @@ SHEET_COLUMNS = {
     "DEMATEL_Direct": ["expert_id", "scenario_id", "year", "criterion_i", "criterion_j", "influence_value", "linguistic"],
     "Fuzzy_TOPSIS_Scale": ["linguistic_rating", "l", "m", "u"],
     "Fuzzy_TOPSIS_Ratings": ["expert_id", "scenario_id", "year", "entity_id", "criterion", "linguistic_rating", "l", "m", "u"],
+    "Matching_Acceptable_Pairs": ["buyer_id", "supplier_id", "buyer_consents", "supplier_consents", "is_acceptable"],
 }
 PANEL_SIZE = 1   # expert per company, judging the other side of the market
 # The expected label and event counts above are for 100 suppliers and 25 buyers. Any other number keeps their proportions.
@@ -257,11 +258,13 @@ def expected_row_counts(su: pd.DataFrame, bu: pd.DataFrame, q: pd.DataFrame) -> 
     passed = q[q.is_qualified]
     # every expert of a company rates each qualified company of the other side of its industry, in the years both operate
     rated = sum(industry[r.entity_id] == industry[c] and r.year <= last[c] and r.entity_id[:3] != c[:3] for r in passed.itertuples() for c in last)
+    matching_pairs = int(sum((bu.industry == ind).sum() * (su.industry == ind).sum() for ind in bu.industry.unique()))
     return {
         "Criteria": 18, "Supplier_Ratings": 9 * supplier_years, "Buyer_Ratings": 9 * buyer_years, "Qualification": supplier_years + buyer_years,
         "Events_Log": events, "Experts": PANEL_SIZE * (len(su) + len(bu)), "AHP_Pairwise": 36 * matrices, "AHP_Pairwise_Fuzzy": 36 * matrices,
         "AHP_Weights": 9 * matrices, "AHP_Weights_Avg": 9 * (supplier_years + buyer_years), "AHP_Consistency": matrices, "Config": 5,
         "DEMATEL_Direct": 81 * matrices, "Fuzzy_TOPSIS_Scale": 5, "Fuzzy_TOPSIS_Ratings": 9 * PANEL_SIZE * rated,
+        "Matching_Acceptable_Pairs": matching_pairs,
     }
 
 
@@ -288,6 +291,7 @@ def validate(path: Path) -> tuple[Report, dict]:
     cr, su, bu, sr, br, q, ev, ex = (x[k] for k in ("Criteria", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Qualification", "Events_Log", "Experts"))
     pw, fz, aw, ac = (x[k] for k in ("AHP_Pairwise", "AHP_Pairwise_Fuzzy", "AHP_Weights", "AHP_Consistency"))
     cfg, dm, sc, rt = (x[k] for k in ("Config", "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings"))
+    mp = x["Matching_Acceptable_Pairs"]
     ratings = pd.concat([sr, br], ignore_index=True)
     direction = {r.criterion: r.direction.split()[0] for r in cr.itertuples()}
     gated = {r.criterion for r in cr.itertuples() if r.qualification_gate.startswith("yes")}
@@ -311,6 +315,14 @@ def validate(path: Path) -> tuple[Report, dict]:
     stopped = sorted(DEACTIVATION_YEARS[i % 3] for i in range(round(3 * n_suppliers / BASE_SUPPLIERS)))
     status_ok = ((su.active_status == "Inactive") == su.deactivation_year.notna()).all() and sorted(su.deactivation_year.dropna().astype(int)) == stopped and bu.active_status.eq("Active").all()
     report.check("Active status and years", status_ok, f"{len(stopped)} inactive suppliers")
+    cap_ok = (su.capacity == su.capacity.round()).all() and (bu.capacity == bu.capacity.round()).all()
+    cap_ok &= su.capacity.between(1, 4).all() and bu.capacity.between(2, 5).all()
+    report.check("Registered capacities", cap_ok, f"suppliers 1-4, buyers 2-5")
+    expected_pairs = {(b.entity_id, s.entity_id) for b in bu.itertuples(index=False) for s in su.itertuples(index=False) if b.industry == s.industry}
+    actual_pairs = set(zip(mp.buyer_id, mp.supplier_id))
+    bool_ok = all(set(mp[col].dropna().unique()) <= {True, False} for col in ("buyer_consents", "supplier_consents", "is_acceptable"))
+    pairs_ok = actual_pairs == expected_pairs and len(mp) == len(expected_pairs) and mp.is_acceptable.eq(mp.buyer_consents & mp.supplier_consents).all()
+    report.check("Matching acceptable pairs table", bool_ok and pairs_ok, f"{len(mp)} same-industry pairs, {int(mp.is_acceptable.sum())} mutually acceptable")
 
     # raw_value
     span = ratings.groupby("entity_id").year.agg(["min", "max", "nunique"])

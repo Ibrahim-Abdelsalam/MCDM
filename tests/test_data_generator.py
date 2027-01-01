@@ -61,13 +61,45 @@ def test_different_seed_changes_values_but_not_structure(standard_sheets):
 
 
 def test_standard_workbook_has_15_suppliers_and_5_buyers_in_one_industry(standard_sheets):
-    assert len(standard_sheets) == 17
+    assert len(standard_sheets) == 18
     suppliers, buyers = standard_sheets["Suppliers"], standard_sheets["Buyers"]
     assert (len(suppliers), len(buyers)) == (15, 5)
     assert set(suppliers["industry"]) == set(buyers["industry"]) == {"Automotive"}
     assert len(standard_sheets["Events_Log"]) == 41
     config = standard_sheets["Config"].set_index("parameter")["value"]
     assert config.to_dict() == {"tfn_delta": 1, "seed": 42, "n_suppliers": 15, "n_buyers": 5, "industry": "Automotive"}
+
+
+def test_matching_inputs_have_capacities_and_standing_consent_pairs(standard_sheets):
+    suppliers, buyers = standard_sheets["Suppliers"], standard_sheets["Buyers"]
+    assert set(suppliers["capacity"].unique()) <= {1, 2, 3, 4}
+    assert set(buyers["capacity"].unique()) <= {2, 3, 4, 5}
+    assert suppliers["capacity"].notna().all() and buyers["capacity"].notna().all()
+
+    pairs = standard_sheets["Matching_Acceptable_Pairs"]
+    assert list(pairs.columns) == ["buyer_id", "supplier_id", "buyer_consents", "supplier_consents", "is_acceptable"]
+    assert len(pairs) == 75 and pairs[["buyer_id", "supplier_id"]].drop_duplicates().shape[0] == 75
+    assert pairs["is_acceptable"].eq(pairs["buyer_consents"] & pairs["supplier_consents"]).all()
+    assert int(pairs["is_acceptable"].sum()) == 47
+
+    lower_p = generate_sheets(seed=42, consent_probability=0.75)["Matching_Acceptable_Pairs"]
+    assert len(lower_p) == 75 and int(lower_p["is_acceptable"].sum()) == 36
+    assert lower_p["buyer_consents"].le(pairs["buyer_consents"]).all()
+    assert lower_p["supplier_consents"].le(pairs["supplier_consents"]).all()
+
+
+def test_matching_consent_pairs_are_same_industry_only(small_sheets):
+    pairs = small_sheets["Matching_Acceptable_Pairs"]
+    industry = {
+        **dict(zip(small_sheets["Suppliers"]["entity_id"], small_sheets["Suppliers"]["industry"])),
+        **dict(zip(small_sheets["Buyers"]["entity_id"], small_sheets["Buyers"]["industry"])),
+    }
+    assert (pairs["buyer_id"].map(industry) == pairs["supplier_id"].map(industry)).all()
+    expected = sum(
+        (small_sheets["Buyers"]["industry"] == ind).sum() * (small_sheets["Suppliers"]["industry"] == ind).sum()
+        for ind in small_sheets["Buyers"]["industry"].unique()
+    )
+    assert len(pairs) == expected
 
 
 def test_every_company_has_its_own_expert_who_judges_the_other_side(standard_sheets):

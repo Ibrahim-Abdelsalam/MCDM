@@ -53,11 +53,11 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
     },
     "Suppliers": {
         "category": "Entities & Criteria",
-        "description": "Master directory of {suppliers} industrial supplier entities with industry, country, company size, and lifecycle status.",
+        "description": "Master directory of {suppliers} industrial supplier entities with industry, country, company size, lifecycle status, and registered matching capacity.",
     },
     "Buyers": {
         "category": "Entities & Criteria",
-        "description": "Master directory of {buyers} enterprise buyer entities with industry, country, company size, and lifecycle status.",
+        "description": "Master directory of {buyers} enterprise buyer entities with industry, country, company size, lifecycle status, and registered matching capacity.",
     },
     "Supplier_Ratings": {
         "category": "Ratings & Qualification",
@@ -115,6 +115,10 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
         "category": "DEMATEL & Fuzzy TOPSIS",
         "description": "Linguistic and Triangular Fuzzy Number (l, m, u) ratings that each company's own expert gives every qualified company on the other side.",
     },
+    "Matching_Acceptable_Pairs": {
+        "category": "Ratings & Qualification",
+        "description": "Standing same-industry buyer-supplier consent table with buyer_consents, supplier_consents, and is_acceptable; filtered by industry and target-year qualification during matching.",
+    },
 }
 
 FILTERABLE_CANDIDATES = (
@@ -124,9 +128,13 @@ FILTERABLE_CANDIDATES = (
     "industry",
     "country",
     "company_size",
+    "capacity",
     "active_status",
     "gate_status",
     "is_qualified",
+    "buyer_consents",
+    "supplier_consents",
+    "is_acceptable",
     "event_type",
     "expert_id",
     "entity_id",
