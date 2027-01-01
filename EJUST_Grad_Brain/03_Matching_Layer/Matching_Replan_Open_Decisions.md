@@ -203,7 +203,7 @@ Supplier-side top choice is `BUY-00003` for all suppliers under all three method
 
 ## Implementation roadmap (steps 1–8)
 
-1. **Data generator inputs:** add `capacity` columns to `Buyers`/`Suppliers`, add `Matching_Acceptable_Pairs` (G1, stream 11, default `p=0.85`), update sheet-count tests to 18, keep frozen Excel untouched.
+1. **Data generator inputs — DONE 2027-01-01 (`fae2b01`):** added `capacity` columns to `Buyers` (2–5) / `Suppliers` (1–4), added `Matching_Acceptable_Pairs` (G1, stream 11, default `p=0.85`; 18th sheet), updated validator/API metadata/tests to 18 sheets; seed 42 default gives 47/75 accepted, `p=0.75` gives 36/75; frozen Excel untouched. Verified full suite 641 passed, 5 xfailed; validator seeds 1/42/123 passed.
 2. **Matching input builder:** O3a acceptable-set scoring, D1 multi-year qualified-year averaging/no zero-fill, dynamic L2 low-degree validation with recommended fixes, frozen `MatchingInstance`.
 3. **IP solver:** managed Gurobi 0–1 IP (C1–C6) + automatic HiGHS fallback + distinct `MODEL_INFEASIBLE`/`SOLVER_ERROR` + shared stability verifier + three-stage tie handling (`Z` → S1 matched pairs → S2 distinct companies) + detailed system-generated worked example per [[Matching_Worked_Example_Plan]].
 4. **Gale–Shapley baseline:** shared `MatchingSolver` interface, capacity clones, both proposing sides, stability verification, comparison with IP.
