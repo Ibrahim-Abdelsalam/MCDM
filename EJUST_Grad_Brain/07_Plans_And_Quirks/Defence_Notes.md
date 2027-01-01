@@ -16,3 +16,15 @@ updated: 2027-01-01
 ## Related
 - [[Matching_Replan_Open_Decisions]]
 - [[Agenda_And_Status]]
+
+## Matching — acceptability & scoring assumptions (2027-01-01)
+
+- **Decision 3 = explicit mutual consent / deal-breaker table** `Matching_Acceptable_Pairs`, added as the **18th sheet** and generated deterministically from isolated stream `STREAMS["matching"] = 11`. Baseline acceptability is **consent only** (no satisfaction threshold).
+- **Scoring order = O3a (exogenous-first, per judge):** the consent table defines the acceptable set `A` before MCDM scoring; each buyer's suppliers and each supplier's buyers are restricted to mutually acceptable partners. This addresses methodological review point P6 (scores are relative to the alternatives in the matrix). Partner Rankings remains full-market; Matching uses acceptable-set scores.
+- **Open details to settle:** consent generation method (G1 random mutual consent, G2 capacity-anchored shortlist, G3 attribute deal-breakers), consent table year scope/columns, and handling judges with fewer than 2 acceptable alternatives per scored year.
+- **Planned threshold sensitivity (for next steps and final defence):** after the C-only baseline, run optional `min_u` / `min_v` satisfaction thresholds on top of the consent set as a sensitivity analysis and report the effect on acceptable pairs, matching, objective `Z`, and stability. State in the defence that thresholds are a refinement/sensitivity, not the baseline rule.
+- **UI:** consent table is read-only display first, with API override; editing may come later.
+
+## Related
+- [[Matching_Replan_Open_Decisions]]
+- [[Agenda_And_Status]]

@@ -16,11 +16,11 @@ updated: 2027-01-01
 | # | Decision | Status | Answer / date |
 | :--- | :--- | :--- | :--- |
 | 1 | Single-year or multi-year satisfaction, and missing-year handling | ANSWERED 2027-01-01 | C + C2: configurable multi-year window + weights; average only qualified years with renormalised weights (no zero-fill) |
-| 2 | Capacities: explicit sheet, generated from company size, or fixed defaults; meaning of a place | ANSWERED 2027-01-01 | Generated per company, independent of `company_size`; column on `Buyers`/`Suppliers` (17 sheets); buyers uniform `{2,3,4,5}`, suppliers uniform `{1,2,3,4}` via `STREAMS["matching"] = 11`; place = max simultaneous partners |
-| 3 | Exact acceptability rule (all eligible except terminated, thresholds, or explicit list) | PARTIAL 2027-01-01 | User chose **C (explicit consent / deal-breaker list)**; generation rule, persistence, relation to thresholds pending |
-| 4 | Does `Terminated_Pairs` survive cleanup, and permanent ban vs cooldown | ANSWERED 2027-01-01 | A: leave `Terminated_Pairs` out (17 sheets, no termination table) |
+| 2 | Capacities: explicit sheet, generated from company size, or fixed defaults; meaning of a place | ANSWERED 2027-01-01 | Generated per company, independent of `company_size`; column on `Buyers`/`Suppliers`; buyers uniform `{2,3,4,5}`, suppliers uniform `{1,2,3,4}` via `STREAMS["matching"] = 11`; place = max simultaneous partners |
+| 3 | Exact acceptability rule (all eligible except terminated, thresholds, or explicit list) | PARTIAL 2027-01-01 | **C explicit mutual consent + O3a scoring**; dedicated 18th sheet `Matching_Acceptable_Pairs` (stream 11), UI read-only + API override; primary = consent only, thresholds as planned sensitivity; generation rule + low-degree guard pending |
+| 4 | Does `Terminated_Pairs` survive cleanup, and permanent ban vs cooldown | ANSWERED 2027-01-01 | A: leave `Terminated_Pairs` out; no termination table (total 18 sheets once `Matching_Acceptable_Pairs` is added) |
 | 5 | Phase 1 industry-level scores vs new company/pair-specific satisfaction | ANSWERED 2027-01-01 | A: use current company-level pair-specific scores as-is |
-| 6 | Which preprocessing settings are fixed vs user-selectable | PARTIAL 2027-01-01 | All 3 methods kept for comparison; VIKOR `v` selectable default 0.5; `omega` selectable default 0.5; floor fixed 1e-4; Gurobi primary → HiGHS auto fallback → error if both fail; same-industry fixed; weight_source pending after explanation |
+| 6 | Which preprocessing settings are fixed vs user-selectable | PARTIAL 2027-01-01 | All 3 methods kept for comparison; `weight_source` selectable default `fuzzy_ahp` (confirmed); VIKOR `v` selectable default 0.5; `omega` selectable default 0.5; floor fixed 1e-4; Gurobi primary → HiGHS auto fallback → error if both fail; same-industry fixed; remaining: 3-method matching solve comparison, P7 input basis, time-window defaults, settings location |
 
 ## Decisions to resolve
 
@@ -34,13 +34,17 @@ updated: 2027-01-01
 - **Also decide:** whether a place is a partner, contract, or quantity, plus default `q_b` / `q_s`.
 - **Answer / date (2027-01-01):** **Generated per company at registration, independent of `company_size`.** Confirmed:
   - A "place" (`q_b`, `q_s`) = **maximum number of simultaneous partners** in that run; quota `q_b=3` means up to 3 suppliers at once (in Gale–Shapley, 3 identical single-slot clones).
-  - Stored as a **column directly on `Buyers` and `Suppliers`** (keeps 17 sheets; company registers itself with its capacity).
+  - Stored as a **column directly on `Buyers` and `Suppliers`** (no extra capacity sheet; total becomes 18 sheets once `Matching_Acceptable_Pairs` is added; company registers itself with its capacity).
   - Range/distribution via new isolated `STREAMS["matching"] = 11`, independent of size: **buyers uniform `{2,3,4,5}`**, **suppliers uniform `{1,2,3,4}`**.
   - **Defence note:** add to final defence notes that capacity is a company-registered attribute and ranges are a documented synthetic assumption (see [[Defence_Notes]]).
 
 ### 3. Exact acceptability rule for pairs
 - **Options:** (A) all eligible same-industry pairs except terminated/refused; (B) minimum satisfaction thresholds `min_u` / `min_v` or combined `min_w`; (C) explicit `Matching_Acceptable_Pairs` / consent list.
-- **Answer / date (2027-01-01):** User switched from B (threshold) to **C — explicit consent / deal-breaker list** (`Matching_Acceptable_Pairs` / mutual consent table; grounded in `23.pdf`, `238.pdf`, `122.pdf`; "Let's try that"). Pending sub-decisions: how the synthetic consent table is generated (random probability vs capacity-anchored shortlist vs attribute deal-breakers), persistence (new 18th sheet vs in-memory), whether it is editable/overridable, and whether any satisfaction thresholds remain as an optional second filter. P6 scoring-order choice still open (see below).
+- **Answer / date (2027-01-01):** User chose **C — explicit mutual consent / deal-breaker list** (`Matching_Acceptable_Pairs`; grounded in `23.pdf`, `238.pdf`, `122.pdf`), with:
+  - **Scoring order = O3a** (user: "lets do it"): build `A` from the consent table first, then for each buyer score only its mutually acceptable suppliers, and for each supplier score only its mutually acceptable buyers.
+  - **Persistence = dedicated new sheet** `Matching_Acceptable_Pairs` → **18 sheets total**; generated from isolated `STREAMS["matching"] = 11`; update tests/API assertions that currently require 17 sheets (`tests/test_data_generator.py:64`, `tests/test_api.py:440,498`). UI: **read-only display + API override first**; sheet editing later.
+  - **Primary acceptability = consent only** (no satisfaction thresholds in baseline). **Threshold sensitivity is planned** for next steps and final defence (optional `min_u` / `min_v` filter on top of consent; see Planned sensitivity below).
+  - **Still open:** how the synthetic consent table is generated (G1 random mutual consent / G2 capacity-anchored shortlist / G3 attribute deal-breakers), year scope/columns, and how to handle a judge with fewer than 2 acceptable alternatives (needed by O3a).
 - **Literature/real-life grounding:**
   - Stable matching with incomplete lists: an unacceptable pair is one that an agent prefers being unmatched to; acceptability is mutual, hospital/resident capacities are upper quotas (Manlove/HR; EJOR 2019 SMTI survey; Roth & Sotomayor).
   - Local paper `23.pdf` (Yahia et al. 2025): threshold filtering before AHP preference ranking and many-to-many allocation.
@@ -52,7 +56,7 @@ updated: 2027-01-01
 ### 4. `Terminated_Pairs` survival and treatment
 - **If kept:** exclude when `end_year <= T`; decide permanent exclusion vs cooldown/re-entry.
 - **If removed by peer cleanup:** add `Terminated_Pairs` back, or replace with `Matching_Acceptable_Pairs` / explicit refusal rule.
-- **Answer / date (2027-01-01):** **A** — leave `Terminated_Pairs` out; keep 17 sheets, no termination table; acceptable pairs determined by Decision 3 thresholds.
+- **Answer / date (2027-01-01):** **A** — leave `Terminated_Pairs` out; no termination table. Acceptable pairs are determined by the Decision 3 consent table (`Matching_Acceptable_Pairs`, making 18 sheets total); no threshold table is added.
 
 ### 5. Phase 1 industry-level scores vs new company/pair-specific satisfaction
 - Currently on `MCDM-MATCH` (`86d0a2e`, after rollback `34bebe5`), `Experts` has **1 expert per organization** (buyer experts judge suppliers; supplier experts judge buyers) and `AHP_Weights` / `Fuzzy_TOPSIS_Ratings` are company-level, so `scores.py` already gives company-specific `u` and `v` (each buyer's own weights × ratings of each supplier; each supplier's own weights × ratings of each buyer). No new company-level data is needed for Option A.
@@ -63,7 +67,7 @@ updated: 2027-01-01
 - Decide whether `method` (`TOPSIS`/`VIKOR`/`FUZZY_TOPSIS`), `weight_source` (crisp/fuzzy AHP), VIKOR `v`, `omega`, `score_floor`, `tie_break`, and solver engine/limits are per-solve UI/API settings or frozen protocol defaults.
 - **Answer / date (2027-01-01):**
   - `method`: **keep all 3 outputs computed for comparison** (user: "we need the 3 outputs to compare"); pending: whether matching is solved independently for all 3 methods and compared, and P7 input basis (native vs harmonised sensitivity).
-  - `weight_source`: explained (crisp eigenvector vs Fuzzy AHP Buckley geometric mean + COA defuzzify; seed-42 differences shown); pending final choice (recommend selectable default `fuzzy_ahp`, current UI).
+  - `weight_source`: **confirmed keep as is — selectable, default `fuzzy_ahp`** (crisp eigenvector vs Fuzzy AHP Buckley geometric mean + COA defuzzify; both exposed in UI/API).
   - VIKOR `v`: **selectable, default 0.5** until user changes it.
   - `omega`: **selectable, default 0.5** until user changes it.
   - `score_floor`: **fixed `1e-4`**, thresholds do acceptability filtering.
@@ -71,7 +75,7 @@ updated: 2027-01-01
   - Solver engine: **Gurobi primary** via `gurobi_runtime.py`; **automatic fallback to HiGHS** if Gurobi fails for any reason; **if HiGHS also fails, show an error message**.
   - Scope: **same-industry frozen**.
 
-## P6 — scoring-order options (explained 2027-01-01; still OPEN)
+## P6 — scoring-order options (ANSWERED 2027-01-01: O3a)
 
 Relative MCDM methods use the alternative set as reference:
 - TOPSIS vector-normalises each column by `sqrt(Σ_i x_ij²)` over the alternatives rated (`app/core/topsis.py:777–780`), ideal best/worst per column (lines `785–786`), closeness `P_i = S-_i/(S+_i + S-_i)` (`789–800`).
@@ -85,6 +89,7 @@ Worked example (seed 42, Automotive 2023, `BUY-00001` with `EXP-00001` fuzzy wei
 - **O3 — Exogenous-first:** define `A` from consent/deal-breakers (independent of scores), then compute `u/v` only over acceptable partners.
   - O3a per-judge: for buyer `b`, alternatives = mutually acceptable suppliers; for supplier `s`, alternatives = mutually acceptable buyers. Cleanest for P6, but requires each judge to have ≥2 alternatives per scored year (guard/exclude otherwise) and differs from current Partner Rankings full-market scores.
   - O3b global acceptable subset: compute over all companies appearing in `A` on that side, then keep only pairs in `A`. Simpler middle ground.
+- **Answer / date (2027-01-01): O3a selected.** Build `A` (same industry, both qualified in target year, mutual consent) before any MCDM score; each buyer gets only its acceptable supplier columns, each supplier only its acceptable buyer rows. Consequences to implement: (1) Partner Rankings view stays full-market, Matching view uses acceptable-set scores; (2) O3a needs **at least 2 mutually acceptable qualified alternatives per judge per scored year**, otherwise ranking is degenerate — low-degree rule still to decide; (3) consent generator must be deterministic and avoid or repair isolated companies.
 
 ### Why companies are dropped from a scoring matrix (clarified 2027-01-01)
 
@@ -98,6 +103,25 @@ Worked example (seed 42, Automotive 2023, `BUY-00001` with `EXP-00001` fuzzy wei
   6. **Guard, not silent drop:** fewer than `MIN_COMPANIES = 2` qualified companies on either side in any scored year raises a clear `ValueError` (`app/core/matching/scores.py:26,95-97`).
 - **Default demo (seed 42, single-industry Automotive, 15 suppliers/5 buyers):** all 15 suppliers and 5 buyers are qualified in 2023 with no deactivations, so there are **no natural drops**; all `75` pairs are scored.
 - **Option-induced drops (P6):** O1 drops nobody before scoring (compute on all qualified, then ignore non-`A` pairs in matching); O2 drops after iterative threshold filtering; O3a drops counterparts not mutually acceptable to each judge before scoring; O3b drops companies with zero acceptable pairs globally. O3a needs at least 2 acceptable partners per judge per scored year, otherwise guard/error.
+
+## Planned threshold sensitivity (next steps + final defence)
+
+> **Note added 2027-01-01 at user request:** baseline matching uses **C only** (consent pairs, no satisfaction thresholds). Sensitivity analysis **will** run optional `min_u` / `min_v` thresholds on top of the consent set `A` and report effects on acceptable-pair count, matched pairs, objective `Z`, and stability. Include this as a planned experiment in the report and defence: thresholds are an optional real-world refinement, not the baseline acceptability rule.
+
+## Remaining decisions (as of 2027-01-01)
+
+| # | Decision | Options / note | Suggested default |
+| :--- | :--- | :--- | :--- |
+| R1 | **Consent table generation rule** | G1 random mutual consent (two coin flips per pair, probability `p` each side; expected mutual fraction `p²`) · G2 capacity-anchored shortlist (each side consents to a random shortlist near its quota `q`–`2q`; mutual) · G3 attribute deal-breakers (hard rules on existing data, alone or combined) | Explain in easy language; recommend G1 with `p` configurable + min-degree repair, or G2 with larger buffer + repair |
+| R2 | **Low-degree rule under O3a** | With O3a, each judge needs ≥2 mutually acceptable qualified alternatives per scored year. Options: deterministic repair/extend consent until min degree ≥2 · raise clear error · fallback judge to full-market O1 scoring · exclude judge | Deterministic min-degree repair, or clear error with guidance |
+| R3 | **Consent table year scope & columns** | Standing pair-level table reused across years vs per-year rows `(year, buyer_id, supplier_id)`; include separate side flags (`buyer_consents`, `supplier_consents`, `is_acceptable`) or accepted pairs only | Standing pair-level rows with side flags + `is_acceptable`; filter by industry/qualification in target year |
+| R4 | **3-method matching comparison** | Solve matching separately for TOPSIS, VIKOR, FUZZY_TOPSIS and compare matched pairs/`Z`/overlap, or use one selected method for solve and show 3 score sets only | Solve all 3 and show comparison table (since user needs 3 outputs to compare) |
+| R5 | **P7 method input basis** | M1 native inputs (TOPSIS/VIKOR raw ratings; Fuzzy TOPSIS expert fuzzy ratings) vs M2 add harmonised sensitivity (TOPSIS/VIKOR on defuzzified fuzzy ratings) | M1 primary + label caveat; M2 sensitivity later |
+| R6 | **Time-window defaults** | Confirm `n_years=3`, weights `[0.2,0.3,0.5]`, selectable 1–3; years with too few qualified companies error/skip rule | 3 years default as current UI; skip insufficient historical years with renormalisation per D1 |
+| R7 | **Settings location** | UI/API request defaults (no new sheet) vs `Config` rows vs new `Matching_Settings` sheet (would add another sheet) | Keep request/UI defaults; no extra sheet |
+| R8 | **Tie-break & multi-optimum confirmation** | Confirm `(score desc, entity_id asc)` + tie diagnostics/sensitivity plan; secondary deterministic objective when multiple optima have equal `Z` | Confirm deterministic order + sensitivity; lexicographic secondary objective or report ties |
+| R9 | **Solver fallback & error wording** | Literal rule: any Gurobi failure to prove optimal → automatic HiGHS attempt → if HiGHS also fails show clear error containing both messages (including infeasible model) | Adopt as stated; record `engine_used` and fallback reason |
+| R10 | **Later/implementation details** | Exact API/UI layout (new Matching solve page vs extend Partner Rankings), solve history persistence, Gale–Shapley proposer side/clones, solver time limit / MIP gap | Defer until solver implementation |
 
 ## Implementation plans (from Step 0 answers)
 
