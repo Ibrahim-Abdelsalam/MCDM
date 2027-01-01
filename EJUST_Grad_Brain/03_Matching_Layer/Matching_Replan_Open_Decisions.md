@@ -86,6 +86,19 @@ Worked example (seed 42, Automotive 2023, `BUY-00001` with `EXP-00001` fuzzy wei
   - O3a per-judge: for buyer `b`, alternatives = mutually acceptable suppliers; for supplier `s`, alternatives = mutually acceptable buyers. Cleanest for P6, but requires each judge to have ≥2 alternatives per scored year (guard/exclude otherwise) and differs from current Partner Rankings full-market scores.
   - O3b global acceptable subset: compute over all companies appearing in `A` on that side, then keep only pairs in `A`. Simpler middle ground.
 
+### Why companies are dropped from a scoring matrix (clarified 2027-01-01)
+
+- **Worked-example clarification:** the earlier P6 example removed `SUP-00007`, `SUP-00004`, `SUP-00012` arbitrarily just to show that relative MCDM scores change when alternatives are removed; that was illustrative, not a proposed pipeline rule.
+- **Natural exclusions in current code:**
+  1. **Wrong industry:** `qualified_companies` intersects company IDs with the selected industry (`app/core/matching/scores.py:73`).
+  2. **Failed qualification gate in that year:** a gated criterion raw value `< 4.0` gets `gate_status="fail"` (`app/core/data_generator.py:23,881-883`); any fail in a company-year sets `is_qualified=False` (`app/core/data_generator.py:887-892`); `qualified_companies` keeps only passed rows (`app/core/matching/scores.py:70`). Example (seed 42, all industries, 30 suppliers/15 buyers): `SUP-00015` 2023 Compliance and Sustainability = `3.84` → excluded 2023; `BUY-00011` 2023 Compliance & Regulatory Standards = `3.56` → excluded 2023. A company can return in a later year if it passes then.
+  3. **Deactivated company:** ratings end at `deactivation_year` (`app/core/data_generator.py:865`), so no later qualification rows exist. Example: `SUP-00018` deactivated in 2020 → absent from 2023.
+  4. **Not qualified in the target year:** the matching market rows/columns are only target-year qualified companies (`app/core/matching/scores.py:146-147`), even if a company was qualified in earlier years.
+  5. **Historical-year gap:** a target-year participant not qualified in an earlier scored year is absent from that year's `ranked` list (`app/core/matching/scores.py:123-140`). Current code zero-fills that year (`scores.py:140`, review P2), but Step 0 D1 says to average only over qualified years with renormalised weights and no zero-fill (still to implement).
+  6. **Guard, not silent drop:** fewer than `MIN_COMPANIES = 2` qualified companies on either side in any scored year raises a clear `ValueError` (`app/core/matching/scores.py:26,95-97`).
+- **Default demo (seed 42, single-industry Automotive, 15 suppliers/5 buyers):** all 15 suppliers and 5 buyers are qualified in 2023 with no deactivations, so there are **no natural drops**; all `75` pairs are scored.
+- **Option-induced drops (P6):** O1 drops nobody before scoring (compute on all qualified, then ignore non-`A` pairs in matching); O2 drops after iterative threshold filtering; O3a drops counterparts not mutually acceptable to each judge before scoring; O3b drops companies with zero acceptable pairs globally. O3a needs at least 2 acceptable partners per judge per scored year, otherwise guard/error.
+
 ## Implementation plans (from Step 0 answers)
 
 ### Tie-break plan
