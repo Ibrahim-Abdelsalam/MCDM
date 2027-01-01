@@ -82,3 +82,7 @@ Brain maintenance protocol: [[Brain_Update_Protocol]] · log: [[Brain_Update_Log
 - [ ] **#11** Smart contract execution trigger (stretch, M4)
 - [ ] **#13** Draft report body, front matter & appendices (Sections 3–7, A–E)
 - [ ] **#14/#19/#21** Defense slides, mock rehearsal, defense day
+
+## Matching Rebuild Branch (`matching-rebuild`, 2027-01-01)
+- Branched from `MCDM-MATCH` (`9b17680`) to keep `main` and `MCDM-MATCH` untouched.
+- Step 0 partial answers: D1 = C+C2 (configurable multi-year, renormalise over qualified years), D2 = generated per-company capacities (mapping pending), D3 = B threshold acceptability (values pending), D4 = A no `Terminated_Pairs`. D5 (satisfaction basis) and D6 (fixed vs selectable preprocessing) remain OPEN pending explanation/decision; see [[Matching_Replan_Open_Decisions]].
