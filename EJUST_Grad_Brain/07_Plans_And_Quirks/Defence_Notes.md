@@ -61,3 +61,8 @@ updated: 2027-01-01
 - **M2 harmonised sensitivity:** user confirmed it will be done in Step 8 (not optional): run TOPSIS and VIKOR on defuzzified fuzzy ratings to compare methods on identical input alongside M1 primary.
 - **Gale–Shapley priority:** explicitly deferred for now, but definitely to be applied later; build our own 0–1 IP model first “the right way”. GS proposer side/capacity-clone choices can be settled when GS work starts.
 - **MIP gap:** explanation pending user choice; recommend selectable default `0` exact with warning if changed (approximate solution).
+
+## Matching — MIP gap and equal-Z tie notes (2027-01-01)
+
+- **MIP gap decision (G-selectable):** default gap `0` ensures the returned matching is proven optimal (`Z = Z*`) for reproducible Gurobi vs HiGHS comparison. User can change the gap (`> 0`) for approximation on larger markets; when `gap > 0` the system must show **“Approximate solution — not proven optimal”** and display achieved gap and upper bound. Report/defence should explain `gap = (UB − Z_best)/|UB|`, the tradeoff between proven optimality and speed, and label approximate runs clearly.
+- **Equal-Z solver ties (R8-2):** two-stage secondary objective accepted in direction; recommended secondary measure is **maximize total matched pairs `Σ x_bs`** among matchings with optimal `Z*` (coverage without sacrificing welfare); exact measure pending final confirmation. If still tied after secondary objective, report tie diagnostics and only use a documented canonical last-resort rule for deterministic output.
