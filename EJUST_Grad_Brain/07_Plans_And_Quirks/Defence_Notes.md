@@ -28,3 +28,11 @@ updated: 2027-01-01
 ## Related
 - [[Matching_Replan_Open_Decisions]]
 - [[Agenda_And_Status]]
+
+## Matching — G1 consent generation assumption (2027-01-01)
+
+- **Decision:** synthetic consent table `Matching_Acceptable_Pairs` is generated with **G1 random mutual consent**: each buyer independently consents to each supplier with probability `p`, and each supplier independently consents to each buyer with probability `p`; a pair is acceptable iff **both** consent. Default `p = 0.75`, configurable, drawn from isolated stream `STREAMS["matching"] = 11` (never touching existing streams 1–10).
+- **Expected effect:** mutual acceptance probability is `p² = 0.75² = 0.5625`; expected accepted pairs in the default 15×5 market = `75 × 0.5625 ≈ 42` (56%). Sensitivity can vary `p` (e.g. 0.6, 0.75, 0.9) and show how the acceptable market and matching change.
+- **Writing/defence framing:** G1 is a transparent, reproducible synthetic consent mechanism with one interpretable parameter `p`; real company consent/deal-breaker lists would replace this sheet in deployment; G2 capacity-anchored shortlists (each side shortlists near its registered capacity) are a documented future realism extension, not part of baseline.
+- **O3a low-degree note:** because O3a restricts each judge's MCDM matrix to mutually acceptable partners and ranks need at least 2 alternatives, G1 can leave some suppliers with `<2` acceptable buyers (about 12% per supplier at `p=0.75`, 5 buyers). **L1 deterministic repair** (top up consent deterministically until every company has ≥2 acceptable partners in each scored year) is recommended and pending confirmation; document this minimum-coverage rule in the report/defence if adopted.
+- **Threshold sensitivity (already noted above):** baseline uses consent only; optional `min_u`/`min_v` thresholds will be tested as a planned sensitivity for next steps and final defence.
