@@ -33,8 +33,8 @@ updated: 2027-01-02
 
 ## Writing style guidance (2027-01-02)
 
-- **Reusable workspace skill (126-paper empirical audit, 2027-01-02):** `.agents/skills/academic-writing-style/SKILL.md` (plus `references/` for section blueprints, phrasebank/anti-patterns, math/citation conventions, and full 126-paper corpus statistics). Activate when drafting or polishing Chapters 2–7.
-- **Learn from the paper library in the brain** (`08_Papers/`, especially the introductions of Liu et al. 2024 `253.pdf`, Wu et al. 2020 `9.pdf`, Wang & Liang 2023 `83.pdf`, Gao et al. 2024 `137.pdf`, Yue et al. 2024 `260.pdf`, and Yahia et al. 2025 `23.pdf`):
+- **Reusable workspace skill (126-paper empirical audit, 2027-01-02):** `.agents/skills/academic-writing-style/SKILL.md` (plus `references/` for section blueprints, phrasebank/anti-patterns, math/citation conventions, and full 126-paper corpus statistics). Activate when drafting or polishing Chapters 2–7. **Reviewed and aligned 2027-01-02:** locked matching notation (`b`/`s`, `q_b`/`q_s`, `u_bs`/`v_bs`, `ω`, `x_bs`/`y_bs`/`z_bs` instead of `i`/`j`/`λ`), corrected paper paths relative to `EJUST_Grad_Brain/08_Papers/` (all 40 referenced PDFs verified), clarified corpus as 126 PDFs / 125 unique works (`23.pdf` = `Grad1_Papers/72.pdf`), and added the locked-notation guardrail.
+- **Learn from the paper library in the brain** (`08_Papers/`, especially the introductions of Liu et al. 2024 `253.pdf`, Wu et al. 2020 `9.pdf`, Wang & Liang 2023 `83.pdf`, Gao et al. 2024 `137.pdf`, Yue et al. 2026 `260.pdf`, and Yahia et al. 2025 `23.pdf`):
   - Open with a concrete phenomenon or event, then move from context to tension/gap and finally to the proposed response.
   - Use natural transitions ("However", "In practice", "Taken together", "The literature points to the same gap") rather than meta-openers such as "This chapter establishes..." or "To make the decision problem concrete...".
   - Avoid mechanical litanies ("It is X because... It is Y because...") and excessive "First/Second/Third" scaffolding; keep prose flowing while retaining technical precision.
