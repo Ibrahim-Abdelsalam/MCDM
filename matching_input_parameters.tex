@@ -1,0 +1,257 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{parskip}
+
+\setlength{\parindent}{0pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\field}[1]{\textbf{#1}}
+
+\title{Matching Layer Replan:\\Input Parameters and Their Sources}
+\author{Prepared by Epsilon ($\varepsilon$)}
+\date{December 31, 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{center}
+\large Inputs needed to use the proposed Many-to-Many Stable Matching model\\after replanning from Phase~1 only
+\end{center}
+
+\tableofcontents
+\newpage
+
+\section{Purpose and Replan Assumption}
+
+This document lists the parameters and data needed to use the proposed many-to-many stable matching model after replanning. It treats the existing matching layer as absent: no matching modules, routes, pages, matching tables, or company-level expert changes from commit \code{133ed2b} are assumed to remain. Only Phase~1 data and MCDM code are assumed available.
+
+The proposed 0--1 model needs a frozen input object with
+\[
+B,\ S,\ A,\ q_b,\ q_s,\ u_{bs},\ v_{bs},\ \omega .
+\]
+Everything else in the model is either derived from these inputs or is a solver variable.
+
+\vspace{0.5em}
+\noindent\fbox{%
+  \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+  \textbf{Editable note.} The unresolved decisions are kept together in Section~\ref{sec:open-decisions}, ``Note to Revisit: Open Decisions.'' Fill in the answer lines there before implementation. Items~1--4 repeat the main open decisions from the replan summary; items~5--6 are additional checks that appear when starting from Phase~1 data only.
+  \end{minipage}}
+\vspace{0.5em}
+
+\section{Core Model Parameters and Where They Come From}
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}L{0.14\linewidth}L{0.22\linewidth}YL{0.15\linewidth}@{}}
+\toprule
+Parameter & Meaning & Source / where it comes from & Existing or new \\
+\midrule
+$T$ & Matching year & Matching page selector or API request; years come from \code{Config} and the generated data (\code{2018}--\code{2023}). & New setting; existing data \\
+\addlinespace
+\code{industry} / market scope & Which industry is matched & Existing \code{Buyers.industry} and \code{Suppliers.industry}; chosen in the UI/API. & Existing data; new selector \\
+\addlinespace
+$B$ & Eligible buyers & \code{Buyers} filtered by industry and active in $T$, joined with \code{Qualification} where \code{is\_qualified} is true in $T$. & Derived from existing sheets \\
+\addlinespace
+$S$ & Eligible suppliers & Same filter on \code{Suppliers}. & Derived from existing sheets \\
+\addlinespace
+$A$ & Acceptable pairs $A \subseteq B \times S$ & Rule: same industry, both eligible, and not refused or terminated. If the table is kept, use \code{Terminated\_Pairs(buyer\_id, supplier\_id, end\_year)} and exclude pairs with \code{end\_year} $\le T$. Otherwise add \code{Matching\_Acceptable\_Pairs} or an equivalent rule. & Eligibility from existing data; termination/acceptability input is new \\
+\addlinespace
+$q_b$ & Buyer places, integer $\ge 0$ & New \code{Matching\_Capacities(entity\_id, entity\_type, places)} sheet, or generated from \code{Buyers.company\_size} with a new capacity rule; UI/API can override. & New matching input \\
+\addlinespace
+$q_s$ & Supplier places, integer $\ge 0$ & Same for \code{Suppliers}. & New matching input \\
+\addlinespace
+$u_{bs}$ & Buyer satisfaction with supplier, $(0,1]$ & Derived by the selected MCDM method from existing Phase~1 data: \code{Supplier\_Ratings}, supplier criteria in \code{Criteria}, buyer-side AHP or Fuzzy AHP weights in \code{AHP\_Weights}/\code{AHP\_Weights\_Avg} (rows with \code{entity\_type=supplier}), and \code{Fuzzy\_TOPSIS\_Ratings}/\code{Fuzzy\_TOPSIS\_Scale} for Fuzzy TOPSIS. Phase~1 weights are industry-level, not buyer-company-specific. & Derived from existing Phase~1 data; company-specific weights would be new \\
+\addlinespace
+$v_{bs}$ & Supplier satisfaction with buyer, $(0,1]$ & Derived symmetrically from \code{Buyer\_Ratings}, buyer criteria, supplier-side weights (rows with \code{entity\_type=buyer}), and fuzzy ratings. Phase~1 weights are industry-level. & Derived from existing Phase~1 data; company-specific weights would be new \\
+\addlinespace
+$\omega$ & Weight of buyer satisfaction in $Z$, $0 \le \omega \le 1$ & New matching setting in UI/API/config; default $0.5$. & New matching setting \\
+\addlinespace
+$w_{bs}$ & Combined score $\omega u_{bs} + (1-\omega)v_{bs}$ & Calculated in the matching input builder. & Derived; never stored as source \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Derived Quantities (Not New Data Parameters)}
+
+These are produced automatically by the matching input builder or by the solver:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item Strict preference orders from $u_{bs}$ for buyers and from $v_{bs}$ for suppliers.
+  \item $S_b^{+}(s)$: suppliers that buyer $b$ strictly prefers to supplier $s$.
+  \item $B_s^{+}(b)$: buyers that supplier $s$ strictly prefers to buyer $b$.
+  \item $x_{bs}, y_{bs}, z_{bs}$: solver binary variables.
+  \item $Z$, the matched pairs, the blocking pairs, and the stability check.
+\end{itemize}
+
+One policy parameter is required here: the \field{tie-break rule} used when two satisfaction scores are equal. MCDM scores can tie, and constraints C3/C4 plus Gale--Shapley need strict rankings. For example: \code{tie\_break = entity\_id ascending} or by list order.
+
+\section{Settings Needed to Turn Phase~1 Data into $u_{bs}$ and $v_{bs}$}
+
+In the Phase~1 workbook (before the matching-layer commit), \code{Experts} contains industry-level experts for each industry and side, not a separate expert panel for every company. Therefore \code{AHP\_Weights}, \code{AHP\_Weights\_Avg}, and \code{Fuzzy\_TOPSIS\_Ratings} support industry-level weights and per-company ratings, but they do not by themselves provide company-specific or pair-specific satisfaction. If such scores are needed, that is a new data requirement and is recorded as an open decision in Section~\ref{sec:open-decisions}.
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}L{0.20\linewidth}YL{0.28\linewidth}@{}}
+\toprule
+Setting & Purpose & Source / status \\
+\midrule
+\code{method} & Choose \code{TOPSIS}, \code{VIKOR}, or \code{FUZZY\_TOPSIS}. & New matching setting; the three solvers already exist in Phase~1. \\
+\addlinespace
+\code{weight\_source} & Use \code{fuzzy\_ahp} or \code{crisp\_ahp} weights. & New matching setting; weights already exist in the workbook. Phase~1 weights are industry-level. \\
+\addlinespace
+\code{scored\_years} / \code{year\_weights} & Use single-year ($T$ only, weight $1$) or explicit multi-year weighted scores. & New matching setting; data years already exist. Also decide how missing/unqualified years are handled. \\
+\addlinespace
+VIKOR \code{v} & Strategy weight if VIKOR is selected. & Existing Phase~1 parameter; expose in matching settings if needed. \\
+\addlinespace
+\code{tfn\_delta} & Fuzzy AHP / Fuzzy TOPSIS spread. & Existing \code{Config!$B$2}; no new data. \\
+\addlinespace
+\code{score\_floor} / normalization rule & Guarantee $u_{bs}, v_{bs} > 0$ and $u_{bs}, v_{bs} \le 1$. & New preprocessing setting, for example clipping to $[\varepsilon, 1]$. \\
+\addlinespace
+\code{tie\_break} & Deterministic strict ordering for equal scores. & New matching policy setting. \\
+\addlinespace
+\code{acceptability\_rule} & Usually all eligible same-industry pairs except terminated/refused pairs. & New matching rule. If threshold-based acceptance is chosen later, add \code{min\_u} and \code{min\_v}. \\
+\addlinespace
+\code{satisfaction\_basis} & Use Phase~1 industry-level scores, or add company-specific / pair-specific data. & New decision and setting; depends on Section~\ref{sec:open-decisions}. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Minimum New Persisted Inputs}
+
+If MCDM-derived satisfaction is used, the minimal new persisted inputs are:
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \field{\code{Matching\_Capacities}}: \code{entity\_id}, \code{entity\_type} (buyer/supplier), \code{places} (integer $\ge 0$).
+  \item \field{\code{Terminated\_Pairs}}, only if relationship refusal remains part of the model: \code{buyer\_id}, \code{supplier\_id}, \code{end\_year}. If the cleaned workbook does not keep this table, add it back or replace it with an explicit \code{Matching\_Acceptable\_Pairs} table.
+  \item \field{Matching settings}: either a \code{Matching\_Settings} sheet or rows in \code{Config}, containing \code{method}, \code{weight\_source}, \code{scored\_years}/\code{year\_weights}, \code{omega}, default \code{buyer\_places} and \code{supplier\_places}, \code{tie\_break}, \code{score\_floor}, and optional solver engine and limits.
+\end{enumerate}
+
+If capacities or terminated pairs are generated synthetically, use the existing \code{Config.seed} and add a separate random stream \code{STREAMS["matching"] = 11}. Do not disturb the existing Phase~1 stream IDs.
+
+If the cleaned system does \emph{not} use MCDM-derived satisfaction, add explicit tables instead:
+\begin{itemize}[leftmargin=1.5em]
+  \item \code{Buyer\_Satisfaction(buyer\_id, supplier\_id, u)}
+  \item \code{Supplier\_Satisfaction(buyer\_id, supplier\_id, v)}
+\end{itemize}
+
+\section{Where Each Item Lives and Data Flow}
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Existing workbook sheets:} company lists, industry, qualification, criteria, ratings, experts, AHP/Fuzzy AHP weights, and Fuzzy TOPSIS data.
+  \item \textbf{New matching tables/settings:} capacities, terminated or acceptable pairs, and matching settings ($\omega$, method, year weights, default places, tie-break policy).
+  \item \textbf{Input builder:} reads the existing sheets and new matching inputs and produces the frozen \code{MatchingInstance}.
+  \item \textbf{API/UI:} the user selects year, industry, method, weight source, year weights, $\omega$, capacities, and terminated pairs.
+  \item \textbf{Solver history:} save a snapshot of the request/settings and result for each solve for reproducibility.
+\end{itemize}
+
+\subsection*{Short data flow}
+
+\begin{quote}
+\small
+\begin{verbatim}
+Existing Phase 1 data
+  Buyers / Suppliers / Qualification / Criteria
+       --> B, S, eligibility
+
+Existing ratings + expert weights
+  Supplier_Ratings / Buyer_Ratings / Experts / AHP_Weights
+       + method, weight_source, year_weights, score_floor
+       --> u_bs, v_bs
+
+New matching inputs
+  Matching_Capacities          --> q_b, q_s
+  Terminated_Pairs (or rule)   --> A
+  omega                        --> w_bs = omega*u_bs + (1-omega)*v_bs
+
+build_matching_instance(...)
+       --> B, S, A, q_b, q_s, u, v, omega
+           + derived w, strict ranks, S_b+(s), B_s+(b)
+
+0-1 model / Gale-Shapley
+       --> x, y, z, Z, matched pairs, blocking-pair check
+\end{verbatim}
+\end{quote}
+
+\section{Note to Revisit: Open Decisions}
+\label{sec:open-decisions}
+
+\noindent\fbox{%
+  \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+  \textbf{Status: OPEN.} Keep this section in the working file and edit the answer lines below when each decision is made. Do not start implementing the matching layer until all six answers are filled in. The four main decisions from the replan summary are items~1--4. Items~5--6 record additional choices that arise when starting from Phase~1 data only.
+  \end{minipage}}
+
+\subsection*{Decision 1 --- Single-year or multi-year satisfaction?}
+
+\textbf{Options:} (A) use only the matching year $T$ with weight $1$; or (B) use multiple scored years with explicit \code{scored\_years} and \code{year\_weights} (for example $T-2, T-1, T$ with $0.2, 0.3, 0.5$, but this is not assumed after cleanup).
+
+\textbf{Also decide:} how a year in which a company was not qualified is handled. The review recommends averaging only the years in which the company was qualified and renormalising the weights, instead of treating missing historical scores as zero.
+
+\noindent\textbf{Answer / decision (2027-01-01):} C + C2 --- configurable multi-year window and weights (selectable \code{n\_years}, default 3 years $T-2,T-1,T$); average only over years the company was qualified and renormalise weights (no zero-fill).
+
+\subsection*{Decision 2 --- Capacities: generated or stored, and what does a place mean?}
+
+\textbf{Options:} (A) store explicit capacities in \code{Matching\_Capacities}, editable by the user; (B) generate capacities from \code{company\_size} with a documented mapping, using the seed and an isolated matching stream; or (C) use fixed defaults per side (for example $q_b=4$, $q_s=2$).
+
+\textbf{Also decide:} what a ``place'' means (a partner, a contract, or a quantity) and the default buyer and supplier places.
+
+\noindent\textbf{Answer / decision (2027-01-01):} Generated per company at registration, independent of \code{company\_size}. A place = maximum number of simultaneous partners; stored as a column on \code{Buyers} and \code{Suppliers} (no extra capacity sheet; total 18 sheets once \code{Matching\_Acceptable\_Pairs} is added); buyers uniform $\{2,3,4,5\}$, suppliers uniform $\{1,2,3,4\}$ via \code{STREAMS["matching"]=11}; document in defence notes.
+
+\subsection*{Decision 3 --- What is the exact acceptability rule for pairs?}
+
+\textbf{Options:} (A) every eligible same-industry pair is acceptable unless it is terminated/refused; (B) require minimum satisfaction thresholds \code{min\_u} and/or \code{min\_v} (or a combined \code{min\_w}); or (C) provide an explicit \code{Matching\_Acceptable\_Pairs} list or user-editable consent list.
+
+\noindent\textbf{Answer / decision (2027-01-01):} C --- explicit mutual consent / deal-breaker list (\code{Matching\_Acceptable\_Pairs}, new 18th sheet generated from stream 11; UI read-only + API override first). Scoring order = O3a (build consent set first, then score only mutually acceptable partners). Consent generation = G1 random mutual consent with configurable \code{p}, default 0.85 approved 2027-01-01 (may retune in testing), from stream 11; add writing/defence note that this is a transparent synthetic mechanism (real consent tables would come from companies, G2 agent-based shortlist as future variant). Baseline = consent only; optional \code{min\_u}/\code{min\_v} threshold sensitivity planned for next steps and final defence. Consent sheet = standing pair-level table (buyer_id, supplier_id, buyer_consents, supplier_consents, is_acceptable; no year column; filtered by industry/qualification). O3a low-degree rule = L2 validation error with dynamic actionable edit message (lists offending companies/counts and recommends raising p or editing consent pairs; no silent repair); default p = 0.85 approved (clean seed 42); p=0.75 retained to test dynamic error path. Added Step 8 whole-project testing suite plan in \code{03\_Matching\_Layer/Testing\_Suite\_Plan.md}.
+
+\subsection*{Decision 4 --- Do \code{Terminated\_Pairs} survive cleanup, and how are terminated pairs treated?}
+
+\textbf{If the table survives:} decide whether exclusion is permanent or whether there is a cooldown/re-entry rule. The previous default was to exclude a pair when \code{end\_year} $\le T$.
+
+\textbf{If the table does not survive:} decide whether to add \code{Terminated\_Pairs} back, or replace it with \code{Matching\_Acceptable\_Pairs} or another explicit refusal input.
+
+\noindent\textbf{Answer / decision (2027-01-01):} A --- leave \code{Terminated\_Pairs} out; no termination table (total 18 sheets including \code{Matching\_Acceptable\_Pairs}); acceptable pairs follow Decision 3 consent table.
+
+\subsection*{Decision 5 --- Phase~1 industry-level scores or new company/pair-specific satisfaction?}
+
+Phase~1 has industry-level expert weights and per-company ratings. It has no company-level expert panels and no pair-specific judgments.
+
+\textbf{Options:} (A) use Phase~1 industry-level scores as they are (this likely makes $u_{bs}$ depend only on supplier $s$ and $v_{bs}$ only on buyer $b$, which weakens the IP versus Gale--Shapley comparison); (B) add company-specific expert weights or panels as new data; or (C) add explicit pair-specific satisfaction tables or a pair-level compatibility formula.
+
+\noindent\textbf{Answer / decision (2027-01-01):} A --- use current company-level pair-specific scores as-is.
+
+\subsection*{Decision 6 --- Which preprocessing defaults are fixed and which are user-selectable?}
+
+Decide whether \code{method}, \code{weight\_source}, the VIKOR strategy weight, $\omega$, \code{score\_floor}, \code{tie\_break}, and the solver engine/limits are chosen per solve in the UI/API or frozen in the config for the thesis.
+
+\noindent\textbf{Answer / decision (2027-01-01):} Keep all 3 methods and solve matching separately for all 3 for comparison (confirmed R4); VIKOR $v$ selectable default 0.5; $\omega$ selectable default 0.5; \code{score\_floor} fixed $10^{-4}$; time window default 3 years $[0.2,0.3,0.5]$, selectable 1--3 (confirmed R6); tie-break deterministic (score desc, ID asc) + sensitivity plan (R8 pending confirm); Gurobi primary with automatic HiGHS fallback and distinct MODEL\_INFEASIBLE vs SOLVER\_ERROR messages including both engines (confirmed R9); same-industry fixed; \code{weight\_source} selectable, default \code{fuzzy\_ahp}. Settings live in Matching layer side panel/API requests (no sheet; matching graph future); M1 native method inputs primary (P7 caveat) and M2 harmonised sensitivity required in Step 8; R8-1 tie-break = data-driven lexicographic criteria vector (own criterion weights, direction-aware multi-year raw values; ID only final fallback), R8-2 equal-Z tie still pending; time limit default 300 s user-changeable plus no-limit warning + stop button; solve history Interpretation A (save all solves + history page); Gale-Shapley deferred until IP model built first; MIP gap = G-selectable confirmed (default 0 exact, user-changeable; >0 shows approximate warning + achieved gap/upper bound, writing/defence note added). R8-2 equal-Z: CONFIRMED three-stage lexicographic solve — Stage 1 max Z; Stage 2 fix Z*, max matched pairs Sigma x_bs (S1); Stage 3 fix Z*, M*, max distinct matched companies Sigma m_b + Sigma m_s (S2) via binary company-served indicators; detailed system-generated worked example required (see vault Matching_Worked_Example_Plan).
+
+\vspace{1em}
+\noindent\textbf{Revisit log.} Record the date and a short note whenever this section is edited.
+
+\vspace{0.5em}
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}L{0.13\linewidth}YL{0.30\linewidth}@{}}
+\toprule
+Date & Change to this note & Decision(s) changed \\
+\midrule
+\phantom{2026-00-00} & \phantom{Initial answer recorded} & \phantom{1--6} \\
+\addlinespace
+\phantom{2026-00-00} & \phantom{Initial answer recorded} & \phantom{1--6} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}

@@ -1,0 +1,576 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{parskip}
+
+\setlength{\parindent}{0pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\field}[1]{\textbf{#1}}
+
+\title{A Plain-Language Review of the\\Buyer--Supplier Matching Model}
+\author{Prepared by Epsilon ($\varepsilon$)}
+\date{December 31, 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{center}
+\large Methodological and technical review of the Many-to-Many Stable Matching model
+\end{center}
+
+\tableofcontents
+\newpage
+
+\section*{Before You Read This}
+
+This document is the easy-language version of the matching-model review. It keeps the same findings, evidence, recommendation options, validation gaps and verdict. It does not change any code. It only explains the review in simpler words and gives practical choices for every problem.
+
+The review compares two things:
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item the mathematical model written in LaTeX, and
+  \item what the current code on branch \code{MCDM-MATCH} actually does.
+\end{enumerate}
+
+The main files checked were \code{app/core/matching/market.py}, \code{scores.py}, \code{solvers.py}, and \code{backend/routers/matching.py}.
+
+\subsection*{Important words used in this document}
+
+\begin{description}[leftmargin=1.7em]
+  \item[Buyer and supplier.] The two sides of the market. Buyers want suppliers, and suppliers want buyers.
+  \item[Acceptable pair.] A buyer--supplier pair that is allowed to be matched. The current model says a pair is acceptable unless the relationship was terminated.
+  \item[Satisfaction score ($u$ and $v$).] A number from 0 to 1 that shows how happy one side would be with the other side. $u$ is the buyer's score for a supplier; $v$ is the supplier's score for a buyer.
+  \item[Weight ($w$).] One combined score for a pair. The model builds it from the buyer's score and the supplier's score using a number called $\omega$ (omega).
+  \item[Year weights.] Numbers that say how much each year matters when yearly scores are combined. The code uses $0.2$, $0.3$ and $0.5$.
+  \item[Capacity or number of places ($q$).] The maximum number of partners a company can have. The code uses $q_b=4$ for every buyer and $q_s=2$ for every supplier.
+  \item[Matching.] The final list of pairs that are chosen.
+  \item[Stable matching.] A matching in which no allowed but unmatched pair would both prefer to leave their current partners and match with each other.
+  \item[Blocking pair.] An allowed pair that is not matched, but where both sides would be happier if they matched each other (or where one side is free and the other prefers this pair to a current partner). A stable matching has no blocking pairs.
+  \item[0--1 model / integer programme (IP).] A mathematical optimisation model where each decision is either 0 (not matched) or 1 (matched). A solver finds the best valid answer.
+  \item[MCDM.] Multi-criteria decision making. It means ranking companies using several criteria, such as quality, cost and delivery.
+  \item[TOPSIS, VIKOR and Fuzzy TOPSIS.] Three ranking methods already used in the project. Each produces a score from 0 to 1, but the scores are built differently and are not naturally on the same scale.
+  \item[Cardinal and ordinal.] Cardinal means the size of the number matters: 0.8 is twice as good as 0.4. Ordinal means only the order matters: first is better than second, but the distance between them has no meaning. MCDM scores are much safer as ordinal rankings than as cardinal utilities.
+  \item[Choice set.] The group of companies being compared when a score is calculated. A score can change when the group changes.
+  \item[Tie.] Two companies get exactly the same score. The model must then decide whether they are equally good or choose one of them using some rule.
+\end{description}
+
+\section{First: What the Model Says and Whether the Maths Works}
+
+\subsection{The model in everyday words}
+
+Imagine a market with buyers $B$ and suppliers $S$. Only some buyer--supplier pairs are allowed. This allowed set is called $A$.
+
+Each allowed pair gets two satisfaction scores:
+\[
+u_{bs} \in (0,1] \quad \text{(how much buyer $b$ likes supplier $s$)}
+\]
+and
+\[
+v_{bs} \in (0,1] \quad \text{(how much supplier $s$ likes buyer $b$).}
+\]
+
+The model turns the two scores into one pair score:
+\[
+w_{bs} = \omega u_{bs} + (1-\omega)v_{bs}.
+\]
+Here $\omega$ is a number between 0 and 1. The default is $\omega=0.5$, which gives equal weight to the buyer's score and the supplier's score.
+
+Each buyer has $q_b$ places, and each supplier has $q_s$ places. A place is a slot for one partner. The model then chooses which pairs to match.
+
+The decisions are:
+\begin{itemize}[leftmargin=1.5em]
+  \item $x_{bs}=1$ if buyer $b$ and supplier $s$ are matched, and $0$ otherwise.
+  \item $y_{bs}$ and $z_{bs}$ are helper 0--1 variables used to write the stability rule.
+\end{itemize}
+
+The objective is to maximise
+\[
+Z = \sum_{(b,s)\in A} w_{bs}x_{bs}.
+\]
+In simple words: choose a matching that gives the largest total combined satisfaction, while respecting capacities and stability.
+
+The constraints are C1--C6:
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{C1 and C2:} no buyer and no supplier gets more partners than its number of places.
+  \item \textbf{C3:} the helper variable $y_{bs}$ can be 1 only if buyer $b$ is already full with suppliers it likes more than $s$.
+  \item \textbf{C4:} the helper variable $z_{bs}$ can be 1 only if supplier $s$ is already full with buyers it likes more than $b$.
+  \item \textbf{C5:} for every allowed pair, at least one of these is true: the pair is matched, or the buyer is full with better partners, or the supplier is full with better partners. This is the no-blocking-pair rule.
+  \item \textbf{C6:} all decision variables are 0 or 1.
+\end{itemize}
+
+\subsection{Does the mathematics work?}
+
+\textbf{Yes, for fixed strict rankings.} If every company has a clear order over the other side with no ties, C1--C6 correctly describe a many-to-many stable matching with capacities. In plain words:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item C1 and C2 stop any company from having too many partners.
+  \item C3 and C4 make sure the ``I am already full with better partners'' switch cannot be turned on unless that is actually true.
+  \item C5 says an allowed, unmatched pair cannot be left out when both sides would prefer each other. In other words, there is no blocking pair.
+  \item C6 makes every decision a yes/no choice.
+\end{itemize}
+
+The code in \code{solve\_ip} follows this logic. The separate checker \code{blocking\_pairs} also checks stability directly from the definition, without using the solver's constraints. That is a good safeguard.
+
+The worked example gives $Z=1.55$. That result proves that the arithmetic and constraints work for that small example. It does \textbf{not} prove that the model represents a real buyer--supplier market well. Mathematical correctness and real-world correctness are two different questions.
+
+\subsection{What the model does not say clearly}
+
+The LaTeX model is solvable, but several important choices are missing or unclear. These are the seven main gaps:
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Which years must a company be qualified in?} The model says companies are ``eligible after qualification gates'', but it does not say whether a company must pass the gate only in the matching year or in every earlier year too. The code uses only companies qualified in the matching year, but then tries to score their earlier years as if they were part of the final group.
+  \item \textbf{How are years combined?} The supplied model does not contain an equation for combining several years. The code takes a weighted average over three years with fixed weights $0.2,0.3,0.5$, fills missing old scores with zero, and forces all scores into the range $[10^{-4},1]$.
+  \item \textbf{What exactly makes a pair acceptable?} The model accepts every buyer--supplier pair except terminated pairs. That is almost the whole market. It does not say whether companies can refuse a very poor partner, whether there is a minimum acceptable score, or what to do with a termination dated in the future.
+  \item \textbf{What does a ``place'' mean?} A place could mean one partner, one contract, one unit of product, one delivery slot, or something else. The code treats it as one partner and gives every buyer 4 places and every supplier 2 places.
+  \item \textbf{What happens when two scores are equal?} The model says strict rankings are used, but the code creates strict rankings by putting the company that appears first in the list first. The model does not state whether equal scores should mean ``indifferent'' or whether one should be chosen, and with what rule.
+  \item \textbf{What does the objective $Z$ really mean?} The model adds buyer scores and supplier scores together. It does not explain why these scores are comparable or why $\omega=0.5$ is neutral. The scores come from different methods, years and sides, so their scales are not automatically the same.
+  \item \textbf{What is the market scope?} The code matches one industry at a time, one year at a time, and uses one ranking method for both sides. It also excludes terminated relationships permanently from their end year. The LaTeX model does not state these limits clearly.
+\end{enumerate}
+
+\section{Second: Does the Model Match the Real Buyer--Supplier World?}
+
+\subsection{What the model gets right}
+
+The model has several strong points:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{It is genuinely two-sided.} Buyers evaluate suppliers using buyers' own experts and criteria weights, and suppliers evaluate buyers using suppliers' own experts and criteria weights.
+  \item \textbf{It uses the qualification gate.} Companies that fail the qualification check are removed from the market.
+  \item \textbf{It remembers some history.} A pair with a terminated relationship is removed from the allowed set.
+  \item \textbf{It supports many-to-many matching.} A buyer can have several suppliers, and a supplier can serve several buyers.
+  \item \textbf{It checks stability against both sides.} The stability rule is based on both the buyer's and the supplier's preferences.
+  \item \textbf{It is reproducible.} The generated data and the tie-breaking rules are deterministic. The IP, Gale--Shapley and the independent blocking-pair checker all use the same \code{MatchingInstance}.
+\end{itemize}
+
+\subsection{Where the model does not match the real world}
+
+\subsubsection*{1. Almost every pair is acceptable}
+
+In the default Automotive 2023 sample, 71 out of 75 possible pairs are acceptable. A pair with a VIKOR score as low as $0.0001$ is still treated as acceptable, and the model assumes a company would rather take that partner than stay unmatched. In real procurement, a company can refuse a low-quality supplier or wait for a better offer. The current model almost never allows a company to stay single.
+
+\subsubsection*{2. Relative ranking scores are used like real utilities}
+
+TOPSIS, VIKOR and Fuzzy TOPSIS produce scores that only make sense relative to the other companies in that same year and that same calculation. For example, a score of 0.8 from VIKOR is not the same thing as 0.8 from TOPSIS. A buyer's 0.8 is not automatically equivalent to a supplier's 0.8. The model still adds these numbers together through the year weights and through $\omega u+(1-\omega)v$. That makes $Z$ a constructed number, not a true measure of total welfare.
+
+The sample shows the scale problem clearly: TOPSIS values are roughly between $0.25$ and $0.85$, while VIKOR values go from $0.0001$ to $1.0$ and hit both ends many times. Adding them as if they were the same unit is hard to justify.
+
+\subsubsection*{3. The weighted objective may not be doing anything}
+
+In the default market, the IP, buyer-proposing Gale--Shapley and supplier-proposing Gale--Shapley all produced the same matching with 20 pairs for all three MCDM methods. In that case, $\omega$ did not change the answer because there was only one stable matching. Where several stable matchings exist, $\omega$ becomes an arbitrary policy choice between them. So the claim that the model ``maximises total satisfaction'' can be much weaker than it sounds.
+
+\subsubsection*{4. Capacities come from nowhere in particular}
+
+The model gives every buyer 4 places and every supplier 2 places. It does not use company size, historical contracts, production volume or any other real measure. In the sample, buyer capacity is $5 \times 4 = 20$, while there are 71 acceptable pairs. The 20-match result is therefore strongly controlled by the fixed capacity numbers. It is not clear whether a place means a partner, a contract or a quantity of product.
+
+\subsubsection*{5. Banned pairs still affect the scores of allowed pairs}
+
+MCDM scores are calculated before terminated pairs are removed. TOPSIS and VIKOR use the best and worst companies in the group to normalise scores. If a terminated pair is still in that group, it can change the scores of all the other pairs. Removing the pair from the allowed set therefore does not leave the remaining scores unchanged. The model's scoring market and its final matching market are not exactly the same market.
+
+\subsubsection*{6. The model is static and very stylised}
+
+The model has no prices, order quantities, contract terms, switching costs, capacity use over time, or re-matching after a relationship ends. These omissions may be acceptable if they are clearly stated as limits of the study. But they mean the model cannot be described as a full representation of real buyer--supplier matching.
+
+\subsubsection*{7. There is no external validation}
+
+The market is synthetic. The data generator's hidden factors, qualification process, termination process and preference correlations decide the results. Tests can show that the solver is working correctly. They cannot show that the model looks like a real procurement market. No real buyer--supplier data or expert validation is used.
+
+\subsection*{Overall judgment on real-world fit}
+
+The model is a valid \textbf{stylised} two-sided matching model. It is not yet an empirically credible representation of the target buyer--supplier system. The main problem is not the IP maths. The main problem is how the model builds the allowed pairs $A$, the scores $u$ and $v$, the combined weight $w$, the capacities $q$, and the way it combines years.
+
+\section{Third: Assumption Audit}
+
+Every model relies on assumptions. This section lists the important ones in plain language and shows how serious each one is.
+
+\textbf{How to read the severity column:}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Critical:} can change the main results or make a main claim unreliable. Fix it before using the model to support conclusions.
+  \item \textbf{Major:} weakens trust in the results. It needs a fix or a very strong justification.
+  \item \textbf{Minor:} a smaller issue, a scope choice or an edge case. Document it and test it where possible.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{L{3.4cm} L{3.3cm} Y L{2.2cm}}
+\toprule
+\textbf{What the model assumes} & \textbf{Where it shows up} & \textbf{Simple check} & \textbf{How serious} \\
+\midrule
+Every qualified non-terminated pair is acceptable, and any partner is better than being unmatched & \code{market.py:149}, \code{scores.py:54} & Very strong. It makes almost every pair allowed and can force poor matches. & \textbf{Critical} \\
+A company that did not qualify in an old year gets a score of zero for that year & \code{scores.py:53,141} & Wrong way to handle missing history. It unfairly lowers new entrants. & \textbf{Critical} \\
+Relative MCDM scores can be treated as real, comparable utilities across years and sides & \code{scores.py:47-54}, \code{market.py:47-48} & Not justified. The scales are different and depend on the method. & \textbf{Major} \\
+Company ID order is a fair way to break ties & \code{market.py:51-59} & Arbitrary and can change the result, especially with VIKOR ties. & \textbf{Major} \\
+Every buyer has 4 places and every supplier has 2 places, with no calibration & \code{market.py:14} & Not based on company size or business data. It strongly controls match count. & \textbf{Major} \\
+One MCDM method and one set of year weights are used for both sides & \code{scores.py}, matching router & Restricts the model and mixes method choice with side-specific preferences. & \textbf{Major} \\
+Scores are calculated on the same set as the final allowed market & \code{scores.py} before \code{build\_instance} & Scores depend on who is in the comparison group, so banned pairs still matter. & \textbf{Major} \\
+A terminated pair is banned permanently from its end year onward & \code{market.py:133,149} & Simple, but no re-entry or cooldown; future termination dates are unclear. & \textbf{Minor} \\
+Matching only inside one industry and one year is enough & \code{scores.py}, API & Acceptable only if stated as a scope limit. It rules out cross-industry sourcing. & \textbf{Minor} \\
+The synthetic data reflects real preferences, capacities and terminations & data generator indirectly & Not checked against field data or experts. & \textbf{Critical for validation, not for solver maths} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Fourth: Problem Report}
+
+This section lists all problems. Each problem has the same easy structure:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item a simple one-sentence explanation,
+  \item what the model does now and what the code shows,
+  \item why it matters in plain words,
+  \item recommended ways to fix it,
+  \item the best option to choose,
+  \item what to test after the fix.
+\end{itemize}
+
+\subsection*{Critical problems}
+
+\subsubsection*{P1 --- Almost every pair is treated as acceptable}
+
+\field{In one sentence.} The model says almost any qualified buyer and supplier can be matched, even if the score is extremely low, and it assumes a company always prefers a bad partner to staying single.
+
+\field{What happens now.} The allowed set $A$ contains every qualified buyer--supplier pair except pairs with a terminated relationship. Every score is also forced to be at least $10^{-4}$, so every allowed pair is strictly positive. That means every allowed partner is treated as better than being unmatched.
+
+\field{What the code shows.} \code{market.py:149} builds \code{acceptable} only by removing terminated pairs. \code{scores.py:54} clips scores to \code{MIN\_SATISFACTION = 1e-4}. In the default Automotive 2023 market, 71 out of 75 pairs are acceptable.
+
+\field{Why it matters.} A company may be matched with a partner it barely values. The model loses the real decision of whether to participate at all. Stability then becomes mostly a question of who is already full, not whether the pair is good. The model also overstates how much of the market can be matched.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Use one common minimum score.} Pick one cut-off score and say that any pair below it is not acceptable. This is easy to explain and easy to check. The weakness is that the cut-off may be arbitrary and may not suit every company.
+  \item \textbf{Option B --- Give each company its own minimum score (recommended).} Each buyer and each supplier has a minimum score it is willing to accept. A pair is allowed only when both sides are above their own minimum. This is more realistic because companies have different standards. It needs a rule or expert input for setting the minimums.
+  \item \textbf{Option C --- Keep all pairs allowed, but rename the model.} Call it a pure capacity-allocation model and stop describing it as a voluntary stable matching. This is acceptable only as a proof-of-concept. It does not make the model realistic.
+\end{itemize}
+
+\field{Best choice.} Option B. Use Option A as a practical first step if there is not enough information to set company-specific minimums. Use Option C only for a clearly labelled mathematical demonstration.
+
+\field{What to test.} Test that pairs below the cut-off are never matched and can never block a matching. Test several cut-off levels to see how sensitive the result is. Report how many pairs and companies remain in the market.
+
+\subsubsection*{P2 --- Missing old scores are treated as zero}
+
+\field{In one sentence.} If a company did not qualify in an earlier year, the model pretends its satisfaction score in that year was zero, which unfairly punishes new or newly qualified companies.
+
+\field{What happens now.} The final market contains companies qualified in the matching year. For each earlier year, the score table is matched to that year's qualified companies and missing values are filled with \code{0.0}. The final score is then a weighted average over the three years using weights $0.2,0.3,0.5$.
+
+\field{What the code shows.} \code{scores.py:141} uses \code{scores.reindex(judged).fillna(0.0)}. \code{scores.py:53} combines the years with a weighted tensor sum. A company that qualified only in the matching year gets zero for the earlier weights even though it had no score because it was not in the market yet.
+
+\field{Why it matters.} A new entrant is compared with an older company as if it performed badly in the past, when in fact it simply had no past score. This can lower its ranking, reduce its chance of being matched and change the objective value. Missing data and bad performance are not the same thing.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Average only the years in which the company was qualified (recommended).} If a company has two valid years instead of three, share the weights only between those two years so they still add to 1. In simple terms: judge the company on the years when it was actually in the market.
+  \item \textbf{Option B --- Require qualification in all three years.} Only companies that passed the gate in every scored year can enter. This is simple and strict, but it removes new entrants and may make small markets disappear.
+  \item \textbf{Option C --- Use only the matching year's score.} Stop averaging over three years and rank companies only on the current year. This removes the missing-history problem, but it throws away useful historical information.
+\end{itemize}
+
+\field{Best choice.} Option A. Choose Option B only if the research question is about established companies. Choose Option C only if the project wants to focus on current performance.
+
+\field{What to test.} Compare a company that enters in the matching year with an otherwise identical company that was present in all years. They should be scored fairly when their current scores are the same. Also test what happens when a company misses one year in the middle of the window.
+
+\subsubsection*{Major problems}
+
+\subsubsection*{P3 --- Relative ranking scores are added together as if they were real utilities}
+
+\field{In one sentence.} TOPSIS, VIKOR and Fuzzy TOPSIS give scores on different scales, but the model adds them together as if 0.8 always meant the same amount of satisfaction.
+
+\field{What happens now.} The model computes a score for every buyer and supplier in each year, combines the three years using fixed weights, and then combines the buyer and supplier scores using $\omega$. The final number $Z$ is treated as the total satisfaction of the matching.
+
+\field{What the code shows.} \code{scores.py:47-54} builds the weighted year average and clips it. \code{market.py:47-48} builds $w_{bs}=\omega u_{bs}+(1-\omega)v_{bs}$. The fixed year weights are \code{YEAR\_WEIGHTS = (0.2,0.3,0.5)} and the default is \code{omega=0.5}. In the sample, TOPSIS scores cover roughly $0.25$--$0.85$, while VIKOR scores cover $0.0001$--$1.0$ and repeatedly hit both ends.
+
+\field{Why it matters.} A score of 0.8 in one method is not the same as 0.8 in another method or on the other side. Equal $\omega$ does not give buyers and suppliers equal influence when one side's scores cover a much wider range. Comparing $Z$ across methods, years, industries or values of $\omega$ is therefore not meaningful without normalisation. Claiming that $Z$ is total welfare is too strong.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Treat the scores as rankings only.} Use the scores only to decide who prefers whom. Do not add them as real utilities. Choose between stable matchings using a rank-based rule, or simply report a stable matching without claiming it maximises welfare. This is the cleanest in theory, but it changes the current objective and the way results are explained.
+  \item \textbf{Option B --- Normalise every year, side and method before adding (recommended if the objective is kept).} Rescale each group of scores to a common 0--1 range, explain what the rescaled number means, and test how sensitive the matching is to $\omega$ and the year weights. This keeps the current IP but makes $Z$ much easier to defend.
+  \item \textbf{Option C --- Use a clear policy objective instead of a total-satisfaction sum.} For example, maximise the worst-off company's satisfaction, or use a rule that first protects the weaker side and then improves the other side. This is easy to explain in policy terms, but it changes the optimisation model.
+\end{itemize}
+
+\field{Best choice.} Keep Option B if the thesis wants to keep the weighted-sum IP. In that case, normalisation and sensitivity analysis are not optional. Choose Option A if the thesis wants to treat preferences strictly as rankings. Choose Option C only if a clear policy rule can be justified.
+
+\field{What to test.} Test $\omega$ from 0 to 1, test different year weights, and test all three MCDM methods. Report the normalisation rule. Never compare raw $Z$ values across methods without showing that they use the same scale.
+
+\subsubsection*{P4 --- Ties are decided by list order instead of preference}
+
+\field{In one sentence.} When two partners have exactly the same score, the model quietly prefers the one that appears first in the list, and that list order comes from how the data were generated.
+
+\field{What happens now.} Equal scores are broken by array order using a stable sort. The company lists are built in generated ID order, so earlier IDs win ties. This creates a strict ranking even when the original scores are equal.
+
+\field{What the code shows.} \code{market.py:51-59} uses stable \code{argsort}. In the default Automotive 2023 acceptable matrices, VIKOR produced 14 duplicate-valued entries on the $v$ side and 2 on the $u$ side among 70 pairs. On the supplier side, 11 entries were at the ceiling $1.0$ and 5 were at the floor $10^{-4}$. Ties are not rare in these data.
+
+\field{Why it matters.} A tie can decide whether a pair blocks a matching. So the final matching may depend on company IDs rather than on the companies' actual preferences. Companies created earlier may be favoured systematically. This makes the result look more precise than it really is.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Keep the rule but document and test it.} State clearly that equal scores are ordered by company ID, then repeat the matching with reversed or shuffled IDs to see whether the result changes. This is quick and shows the size of the problem, but it does not remove the arbitrary rule.
+  \item \textbf{Option B --- Use a tie-aware stability definition (recommended if ties are common).} Treat equal scores as real ties and decide what ``blocking'' means when one side is indifferent. Use a solver and checker that handle ties instead of forcing an ID order. This is the most correct approach, but it needs more implementation and careful explanation.
+  \item \textbf{Option C --- Break ties with a meaningful business rule.} If the domain has a sensible secondary rule, use it. Examples include lower price, shorter lead time, better delivery reliability, or a random draw controlled by a fixed seed. This is practical, but the rule must be justified and reported.
+\end{itemize}
+
+\field{Best choice.} Option B for the final model if ties are common. Option C if a defensible business rule exists. Option A is only a short-term sensitivity check.
+
+\field{What to test.} Build small tie-heavy markets and check that the solver and the blocking-pair checker agree. Compare the result with the ID tie-break. Report how many ties exist in each market and how many matchings change when the tie rule changes.
+
+\subsubsection*{P5 --- Capacities are fixed numbers with no clear business meaning}
+
+\field{In one sentence.} Every buyer gets 4 places and every supplier gets 2 places, but the model does not explain where these numbers come from or whether a place means a partner or a quantity of product.
+
+\field{What happens now.} The default capacities are uniform. Company size, historical relationships and production capacity are not used. The model treats each place as one partner.
+
+\field{What the code shows.} \code{market.py:14} sets \code{BUYER\_PLACES = 4} and \code{SUPPLIER\_PLACES = 2}. The matching API uses these as defaults. In the sample there are 5 buyers, so total buyer capacity is $5\times4=20$ while there are 71 acceptable pairs. All buyers are full at the resulting 20 matches.
+
+\field{Why it matters.} The outcome is strongly controlled by numbers that were not calibrated or justified. A policy conclusion about capacity would not be trustworthy. The model also becomes unclear if the real limit is volume rather than number of partners.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Keep the uniform numbers but call them scenario assumptions.} Say clearly that 4 and 2 are illustrative, and show results for several other values, for example 1 to 6 places. This is quick and honest, but it is still not a calibrated model.
+  \item \textbf{Option B --- Set capacities using company size or a documented business rule (recommended).} Use existing \code{company\_size}, number of experts, historical contracts, procurement rules or expert judgement to give different companies different capacities. This is more realistic and still works with the current IP.
+  \item \textbf{Option C --- Model capacity as order volume or production quantity.} If the real limit is how much a buyer can buy or how much a supplier can produce, the binary pair decision is not enough. You need quantity variables and a different model.
+\end{itemize}
+
+\field{Best choice.} Option B for the current project. Choose Option C only if the research question is about volume rather than partner selection. Always state whether a place means a partner slot or a unit of volume.
+
+\field{What to test.} Test different capacity levels and show how the number of matches and companies served changes. Check that every capacity value has a documented source. If capacity is size-based, verify that the rule is applied consistently.
+
+\subsubsection*{P6 --- Scores are calculated on a different group than the final market}
+
+\field{In one sentence.} The ranking method looks at all qualified companies, including pairs that are later banned as terminated, so banned pairs still affect the scores of the pairs that remain.
+
+\field{What happens now.} Yearly rankings are calculated over the qualified companies for each year. The acceptable set $A$ is built later by removing terminated pairs. TOPSIS uses ideal and anti-ideal points, and VIKOR uses best and worst values, so the set of companies affects everyone's scores.
+
+\field{What the code shows.} \code{scores.py} computes rankings over \code{qualified[(side,t)]}. \code{market.py:133,149} removes terminated pairs only later inside \code{build\_instance}.
+
+\field{Why it matters.} Removing one banned pair can change the scores of other pairs. The model is then scoring a market that is not exactly the market it matches. The final scores and the final allowed set are not fully consistent.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Remove terminated pairs before scoring.} First clean the market and then calculate TOPSIS, VIKOR and Fuzzy TOPSIS only on the remaining pairs. This is simple and fixes the most obvious inconsistency.
+  \item \textbf{Option B --- Score only over the final allowed set (recommended if P1 is fixed too).} Apply qualification, termination and minimum-score rules first, then calculate scores on exactly the pairs that can be matched. This is the cleanest approach. If the minimum score itself needs the scores, define a clear two-step procedure.
+  \item \textbf{Option C --- Keep all qualified companies as a reference set and explain it.} Say that scores are relative to the whole qualified market, not only to feasible partners, and test whether removing terminated pairs changes rankings. This is defensible only if the effect is shown to be small or is strongly justified.
+\end{itemize}
+
+\field{Best choice.} Option B after P1 is resolved. Option A is a good immediate improvement. Use Option C only if there is a strong reason to keep a market-wide reference set.
+
+\field{What to test.} Add and remove a terminated pair and check whether the rankings of other pairs change. Report the largest change. This shows whether the choice of reference set matters.
+
+\subsubsection*{P7 --- Method comparison mixes the method with the data source}
+
+\field{In one sentence.} TOPSIS and VIKOR use the raw company data, while Fuzzy TOPSIS uses expert ratings, so differences between them may come from the data rather than from the method.
+
+\field{What happens now.} TOPSIS and VIKOR rank the workbook's raw ratings. Fuzzy TOPSIS ranks the expert-style ratings in \code{Fuzzy\_TOPSIS\_Ratings}. The model calls this a comparison of three MCDM methods.
+
+\field{What the code shows.} \code{scores.py:112-136} selects \code{raw} for TOPSIS and VIKOR and \code{aggregated\_ratings} for Fuzzy TOPSIS. In the sample, method agreement ranges from 0.547 to 0.867 on the supplier side and from 0.735 to 0.921 on the buyer side.
+
+\field{Why it matters.} If the methods disagree, we cannot tell whether TOPSIS, VIKOR and Fuzzy TOPSIS rank differently or whether the experts gave different information. This weakens the method comparison and makes method selection harder to justify.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Compare all three methods on the same crisp data (recommended).} Run TOPSIS, VIKOR and a crisp version of Fuzzy TOPSIS on the same raw ratings. Then any difference comes from the ranking method, not from the data source.
+  \item \textbf{Option B --- Compare all three methods on the same fuzzy or linguistic ratings.} Put all methods on the same expert-based input and compare them there. This tests robustness in a fuzzy environment, but the defuzzification choice must be explained carefully.
+  \item \textbf{Option C --- Keep two separate tracks and label them honestly.} Report that TOPSIS and VIKOR use raw data while Fuzzy TOPSIS uses expert ratings. This is fine for reporting, but do not call it a pure method comparison.
+\end{itemize}
+
+\field{Best choice.} Option A as the main comparison. Add Option B as a separate robustness check if useful. Use Option C only for honest reporting, not for a claim that the methods themselves agree or disagree.
+
+\field{What to test.} Run every method on the same input and report rank correlation. If Fuzzy TOPSIS uses a different input, label the comparison separately.
+
+\subsubsection*{P8 --- The weighted objective may not affect the result}
+
+\field{In one sentence.} In the default market, the IP, buyer-proposing Gale--Shapley and supplier-proposing Gale--Shapley gave the same matching, so the weighted objective and $\omega=0.5$ did not actually decide anything.
+
+\field{What happens now.} The IP tries to maximise $Z$ over stable matchings. If there is only one stable matching, every stable matching has the same result. The code also computes both Gale--Shapley directions. When both directions agree, there is only one stable matching.
+
+\field{What the code shows.} In the default Automotive 2023 sample, TOPSIS, VIKOR and Fuzzy TOPSIS each produced IP = buyer-proposing GS = supplier-proposing GS with 20 pairs. The API field \code{only\_one\_stable} in \code{backend/routers/matching.py} records this uniqueness condition.
+
+\field{Why it matters.} Saying that the IP gives the ``optimal total satisfaction'' is too strong if the stable matching is unique and the objective changes nothing. Differences between IP and Gale--Shapley may simply not exist in most generated markets. The value of the IP as a decision tool then needs to be shown, not assumed.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Report uniqueness, how often there are several stable matchings, and sensitivity to $\omega$ (recommended).} For every market, report whether the stable matching is unique, how often IP differs from Gale--Shapley, and how $Z$ changes as $\omega$ goes from 0 to 1. This is the clearest and most honest analysis.
+  \item \textbf{Option B --- Use Gale--Shapley as the main method and the IP only when there are several stable matchings.} If most markets have a unique stable matching, present Gale--Shapley as the core algorithm and use the IP as a selection tool when multiple stable matchings exist.
+  \item \textbf{Option C --- Treat $\omega=0.5$ as a policy choice and test other values.} Keep the weighted objective but state that 0.5 means equal policy weight for buyers and suppliers, then show results for several other values. This is acceptable only if the choice is discussed as a policy decision.
+\end{itemize}
+
+\field{Best choice.} Option A. If the data show that most markets have one stable matching, combine it with Option B and describe the IP as a verification and comparison tool rather than claiming it always improves the matching.
+
+\field{What to test.} Count stable matchings, report how often IP and GS differ, and record objective differences. Run $\omega$ from 0 to 1 and report the range of outcomes.
+
+\subsubsection*{Minor problems}
+
+\subsubsection*{P9 --- A terminated pair is banned forever and future dates are unclear}
+
+\field{In one sentence.} Once a relationship ends, the model never lets that buyer and supplier work together again, and it is not fully clear how a future termination date should be treated.
+
+\field{What happens now.} A pair is excluded when \code{end\_year} is less than or equal to the matching year. A pair with a future end year stays acceptable. The LaTeX model says ``excluding terminated pairs'' but does not state the exact timing rule.
+
+\field{What the code shows.} \code{market.py:133,149} filters pairs by \code{end\_year}.
+
+\field{Why it matters.} In real business, companies sometimes work together again after a break. Permanent exclusion may be too strict. Future-dated terminations could also be handled differently by different people.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Keep permanent exclusion and state the rule clearly.} Say that any relationship that ended before or during the matching year is never allowed again. Also state clearly how future termination dates are treated. This is simple but may be unrealistic.
+  \item \textbf{Option B --- Add a cooldown period (recommended if re-entry is realistic).} Ban a terminated pair for a fixed number of years, for example 1 to 3, and then allow it to become acceptable again. This is more realistic and still easy to model. The cooldown length needs a justification.
+  \item \textbf{Option C --- Allow reactivation based on new evidence.} A terminated pair can become acceptable again if it passes a new qualification check or if the buyer or supplier explicitly re-enters the market. This is flexible but needs extra data and rules.
+\end{itemize}
+
+\field{Best choice.} Option B if re-entry is realistic in the target industry. Otherwise Option A with a very clear statement of the restriction. Always handle future end years consistently.
+
+\field{What to test.} Test a pair terminated before the matching year, during the matching year, in the future, and several years ago. Check that each case follows the stated rule.
+
+\subsubsection*{P10 --- Early years and small markets cannot be matched}
+
+\field{In one sentence.} The model needs three years of history, so it cannot match 2018 or 2019, and it refuses a market if either side has fewer than two qualified companies in any of the three years.
+
+\field{What happens now.} The three-year scoring window requires the matching year to be 2020 or later. Every scored year also needs at least two qualified companies on each side. Markets that are small or newly created are rejected.
+
+\field{What the code shows.} \code{scores.py:95-100} checks the minimum number of companies. \code{MIN\_COMPANIES = 2}. The API has a \code{FIRST\_YEAR} check that makes 2020 the first possible matching year.
+
+\field{Why it matters.} The project covers 2018--2023, but the model can only be applied to 2020--2023. Small markets and new entrants may be excluded before the model even runs. This limits the claims that can be made about the full dataset.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Restrict the study to 2020--2023 and say so clearly.} Keep the three-year method and state that 2018--2019 are outside the matching scope because they do not have two earlier years. This is simple and consistent.
+  \item \textbf{Option B --- Use whatever history is available (recommended if full 2018--2023 coverage is required).} For 2018 and 2019 use shorter one-year or two-year windows, and renormalise the year weights. Allow smaller markets when the method can still produce a valid ranking.
+  \item \textbf{Option C --- Pool years or use a rolling window.} Combine nearby years to make a larger sample, or use a rolling three-year window and report each matching year separately. This increases coverage but makes interpretation harder.
+\end{itemize}
+
+\field{Best choice.} Option A if the thesis can clearly state that matching covers 2020--2023. Choose Option B if the project must cover the full 2018--2023 period. Use Option C only if there is enough data and the extra complexity is justified.
+
+\field{What to test.} Test the earliest allowed year, a market with one qualified company on one side, and a company that enters late. Check that the rule either supports them or rejects them with a clear message.
+
+\subsubsection*{P11 --- Same-industry matching and one common method are hard restrictions}
+
+\field{In one sentence.} The model only matches buyers and suppliers in the same industry, and it uses the same MCDM method for both sides, although the real market could work differently.
+
+\field{What happens now.} Each matching market is one industry. The same method and the same year weights are used to score both buyers and suppliers.
+
+\field{What the code shows.} \code{yearly\_scores} filters companies and ratings by one industry. The \code{/solve} endpoint passes one \code{method} to both sides.
+
+\field{Why it matters.} Cross-industry sourcing and different evaluation methods for buyers and suppliers cannot be represented. These may be reasonable scope choices, but they must be stated as choices rather than hidden assumptions.
+
+\field{Ways to fix it.}
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{Option A --- Keep the restrictions and state them as scope (recommended for the current project).} Explain that the model studies one industry at a time and uses one common method for fairness and comparability. This is fine if the research question is industry-level matching.
+  \item \textbf{Option B --- Allow different methods for the two sides.} Buyers can be scored with one method and suppliers with another. This is a moderate change and needs a clear justification for the two choices.
+  \item \textbf{Option C --- Allow cross-industry matching.} Build a multi-industry market so buyers and suppliers from different industries can match. This is more realistic in some supply chains, but it greatly increases the data and analysis work.
+\end{itemize}
+
+\field{Best choice.} Option A for the current thesis scope. Option B is a reasonable extension if side-specific evaluation matters. Option C only if cross-industry sourcing is central to the research question.
+
+\field{What to test.} If the restrictions are kept, state them in every results table and in the model assumptions. If they are relaxed, test that the expanded market still produces valid, stable and interpretable results.
+
+\section{Fifth: What Is Still Missing Before We Can Trust the Model?}
+
+\subsection{What the current tests prove}
+
+The existing tests mostly prove that the mathematics and code are consistent:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item The IP constraints C1--C6 match the written formulation.
+  \item Gale--Shapley was checked against brute force on many small random markets.
+  \item Worked examples reproduce the expected objective, including $Z=1.55$.
+  \item The independent blocking-pair checker and the API tests cover basic consistency and failure handling.
+\end{itemize}
+
+These are important tests, but they test the solver, not the real-world meaning of the model.
+
+\subsection{What the current tests do not prove}
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{Real-world acceptability.} No real buyer--supplier data or expert elicitation is used to check which pairs should be allowed.
+  \item \textbf{Real-world capacities.} No evidence is provided that 4 and 2 are realistic or that a place means a partner rather than a quantity.
+  \item \textbf{Real-world preferences.} No evidence is provided that the MCDM scores reflect how real companies choose partners.
+  \item \textbf{Sensitivity.} There is no systematic test of $\omega$, year weights, MCDM method, capacity levels, acceptability cut-offs, tie-breaking or missing years.
+  \item \textbf{Tie robustness.} There is no tie-aware analysis of whether matches stay stable when equal scores are treated honestly.
+  \item \textbf{Choice-set consistency.} There is no test of whether removing a terminated pair changes the rankings of other companies.
+  \item \textbf{Time and prediction.} There is no test of whether matches made in year $T$ predict real relationships, stability or terminations in year $T+1$.
+  \item \textbf{Outcome comparison.} There is no evidence that the IP produces better measurable outcomes than Gale--Shapley, or that changing $\omega$ changes realistic results.
+  \item \textbf{Edge cases.} Historical gate failures, newly qualified companies, zero-capacity companies, over-provisioned capacities and small markets are not tested as modelling scenarios.
+  \item \textbf{Method comparison.} The agreement statistics mix different data sources, so they are not a clean measure of method robustness.
+\end{enumerate}
+
+\subsection{Questions that must be answered before final conclusions}
+
+These questions are not just details. The answers decide how the model should be built and how strongly its results can be claimed.
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{What does a ``place'' mean, and where do the numbers come from?} Is it a partner, a contract or a quantity? Why 4 and 2? Without this, capacity results cannot be trusted.
+  \item \textbf{Which years must a company be qualified in?} Should it have passed every gate in every scored year, or only in the matching year? What should happen to a new entrant?
+  \item \textbf{Are all qualified non-terminated pairs really acceptable?} Or is there a minimum quality level or mutual-consent rule? This decides what the market actually is.
+  \item \textbf{Why three years, and why weights $0.2,0.3,0.5$?} How should missing years be handled? This decides how much history matters and how fair the scores are.
+  \item \textbf{What is $Z$ supposed to mean, and why is $\omega=0.5$?} Is $Z$ a welfare measure, a policy score or only a tie-breaker between stable matchings? This decides whether the objective can be interpreted.
+  \item \textbf{How should equal scores be handled?} What does stability mean when one or both sides are indifferent? This decides whether the matching is stable for the right reason.
+  \item \textbf{Is single-industry, single-year, partner-slot matching the intended scope?} If not, which of these limits should be removed?
+  \item \textbf{What real data or expert input is available?} Even a small set of expert judgements or historical contracts would make the validation much stronger than synthetic data alone.
+\end{enumerate}
+
+\section{Sixth: Overall Conclusion}
+
+\subsection{The short answer}
+
+\textbf{The maths works. The real-world representation is not yet strong enough.}
+
+The 0--1 IP is a correct formulation of many-to-many stable matching when preferences are strict and capacities are fixed. The solver implementation matches the formulation. The worked example and existing tests support that conclusion.
+
+The model is not yet a credible representation of the target buyer--supplier system. The main reasons are:
+
+\begin{itemize}[leftmargin=1.5em]
+  \item almost every qualified pair is treated as acceptable, even when the score is tiny;
+  \item missing historical scores are treated as zero, which unfairly hurts new entrants;
+  \item relative MCDM scores are added as if they were cardinal, comparable utilities;
+  \item capacities and tie-breaking are arbitrary and uncalibrated;
+  \item the model is validated only on synthetic data.
+\end{itemize}
+
+\subsection{What to fix first}
+
+If the goal is to make the model defensible for the thesis or for a real decision, the recommended order is:
+
+\begin{enumerate}[leftmargin=1.5em]
+  \item \textbf{First fix the two critical problems.} Fix P1 (what makes a pair acceptable) and P2 (how missing historical scores are treated). These can change the market and the results the most.
+  \item \textbf{Then fix the meaning of the scores and the market.} Work on P3 (score scales), P5 (capacity meaning) and P6 (calculate scores on the same market that is matched).
+  \item \textbf{Then check the decision rules.} Handle P4 (ties), P7 (comparison of methods) and P8 (when the weighted objective actually matters).
+  \item \textbf{Finally document the scope and edge cases.} Decide P9 (termination and cooldown), P10 (years and small markets) and P11 (industry and method scope).
+  \item \textbf{Add validation.} Run sensitivity checks and, if possible, compare against real data or expert judgement.
+\end{enumerate}
+
+\subsection{Bottom line}
+
+\textbf{Provisional verdict: mathematically sound, empirically under-justified, and representationally incomplete.}
+
+The model is defensible as a stylised proof-of-concept and as a comparison between the IP and Gale--Shapley. It is not yet defensible as an empirical buyer--supplier matching model without addressing the critical and major problems above. No code was changed in this review.
+
+\appendix
+
+\section{Quick Summary of All Problems}
+
+This appendix gives a short reminder of each problem and its recommended choice. The full explanation is in Section 4.
+
+\begin{itemize}[leftmargin=1.5em]
+  \item \textbf{P1 (Critical):} Almost every pair is acceptable, even very poor ones. \textbf{Recommended:} give each company a minimum acceptable score (Option B), with a common cut-off as a first step if needed.
+  \item \textbf{P2 (Critical):} Missing old scores are treated as zero, which hurts new entrants. \textbf{Recommended:} average only the years in which the company was qualified and renormalise the weights (Option A).
+  \item \textbf{P3 (Major):} Scores from different methods, years and sides are added as if they were the same unit. \textbf{Recommended:} normalise each group and test sensitivity (Option B), or use scores only as rankings (Option A).
+  \item \textbf{P4 (Major):} Ties are broken by ID order, not by preference. \textbf{Recommended:} use tie-aware stability when ties are common (Option B); use a meaningful business rule if one exists (Option C).
+  \item \textbf{P5 (Major):} Capacities are fixed at 4 and 2 without justification or clear meaning. \textbf{Recommended:} set capacities using company size or a documented business rule (Option B); use a volume model if capacity means quantity (Option C).
+  \item \textbf{P6 (Major):} Scores are calculated with banned pairs still in the comparison group. \textbf{Recommended:} score only the final allowed market after P1 is fixed (Option B); remove terminated pairs before scoring as an immediate fix (Option A).
+  \item \textbf{P7 (Major):} TOPSIS/VIKOR use raw data while Fuzzy TOPSIS uses expert ratings, so the method comparison is mixed. \textbf{Recommended:} compare all methods on the same input (Option A).
+  \item \textbf{P8 (Major):} In many markets the stable matching is unique, so the weighted objective may do nothing. \textbf{Recommended:} report uniqueness, IP versus GS differences and $\omega$ sensitivity (Option A); use GS as the main method if most markets are unique (Option B).
+  \item \textbf{P9 (Minor):} Terminated pairs are banned forever and future dates are unclear. \textbf{Recommended:} use a justified cooldown period if re-entry is realistic (Option B), otherwise document permanent exclusion clearly (Option A).
+  \item \textbf{P10 (Minor):} Only 2020--2023 can be matched and small markets are rejected. \textbf{Recommended:} restrict the study to 2020--2023 and state it (Option A), or use shorter available history if full 2018--2023 coverage is required (Option B).
+  \item \textbf{P11 (Minor):} Same-industry matching and one method for both sides are hard restrictions. \textbf{Recommended:} keep them as an explicit scope choice (Option A); allow side-specific methods only if needed (Option B).
+\end{itemize}
+
+\end{document}
