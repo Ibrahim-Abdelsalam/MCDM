@@ -37,6 +37,11 @@ Whenever the user asks where a specific parameter, variable, score, or term come
 
 Never answer with prose or an equation alone. If the code state changed after cleanup/replan, say which branch or working-tree state the line numbers refer to.
 
+## Branch rule (standing instruction, 2027-01-02)
+
+Make every edit directly on the branch the user chose (currently `MCDM-MATCH`), then commit and push there. Do not
+create a new branch for the work. If a session cannot push to the chosen branch, stop and tell the user.
+
 ## Syncing changes back
 
 After editing notes, commit **only** the paths you touched in the MCDM repo and push the current branch:

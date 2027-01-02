@@ -14,7 +14,7 @@ Build and run a full test suite for the many-to-many stable matching model in th
 
 ## Before you write tests
 
-1. Check `git status`. If there is uncommitted work, stop and ask me. Otherwise switch to `MCDM-MATCH`, run `git pull`, and create the branch `matching-test-suite`.
+1. Check `git status`. If there is uncommitted work, stop and ask me. Otherwise switch to `MCDM-MATCH`, run `git pull`, and work directly on it. Do not create a new branch.
 2. Read `AGENTS.md`, `CLAUDE.md`, `EJUST_Grad_Brain/03_Matching_Layer/Model.pdf`, and the matching review and notes in the same folder. Where the notes and the code disagree, trust the code and tell me.
 3. Read the code under test:
    - `app/core/gurobi_matching/` (`solver.py`, `inputs.py`, `runner.py`, `history.py`)
