@@ -2,7 +2,7 @@
 
 This folder holds **32 matching/MCDM reference PDFs** — the canonical matching/MCDM paper library — consolidated on 2026-12-30 from the downloaded paper zip (`~/Downloads/Papers-20261230T070851Z-1-001.zip`), the moved `~/Downloads/Papers` folder, and `295.pdf` from the older Drive download. Use these as the local paper knowledge base for the thesis and Phase 2 matching work. The files are kept under their original numeric names (`9.pdf`, `23.pdf`, etc.) so they still match the paper numbers in the project's paper spreadsheet. For the 10 papers marked NotebookLM below, `.m4a` podcasts and `.md`/`.txt` transcripts are in `/Users/ibrahim/Desktop/Uni/Graduation/NotebookLM_Matching_Papers/`.
 
-> **Clean source policy (2027-01-02):** see [[Graduation_Papers_Index]] for the Downloads `Graduation Papers` archive snapshot. Canonical matching/MCDM PDFs stay here in `08_Papers/`; copied reference docs (2025 thesis, PRISMA workbook, search strategy) are in `08_Papers/Graduation_Papers_Reference/`. `Draft Graduation I.pdf` and `Grad 2/Machine Learning Papers/` are stale; `Grad 2/Matching Papers/Papers/` duplicates 31 of these 32 files (only `295.pdf` is vault-only).
+> **Clean source policy (2027-01-02):** see [[Graduation_Papers_Index]]. Canonical matching/MCDM PDFs stay here in `08_Papers/`; copied reference docs (2025 thesis, PRISMA workbook, search strategy) are in `08_Papers/Graduation_Papers_Reference/`; clean unique archives were moved into `08_Papers/Grad1_Papers/` (72 PDFs) and `08_Papers/Rank_Validation_Papers/` (23 PDFs). `Draft Graduation I.pdf` and `Grad 2/Machine Learning Papers/` are stale; `Grad 2/Matching Papers/Papers/` duplicates 31 of these 32 files (only `295.pdf` is vault-only).
 
 ## Quick Lookup by Theme
 

@@ -3,7 +3,7 @@
 Updated: 2027-01-02
 
 ## Literature Source Cleanup & Chapter 1 Direction (2027-01-02)
-- Indexed `/Users/ibrahim/Downloads/Graduation Papers` in [[Graduation_Papers_Index]]: canonical 32-PDF matching/MCDM library remains `08_Papers/` ([[Paper_Catalog]]); copied useful new docs (`Thesis (2025 Graduation).pdf`, `Search.pdf`, `supply_chain_matching_final_v2.xlsx`) into `08_Papers/Graduation_Papers_Reference/`. Matching `Papers/` folder duplicates 31/32 vault PDFs (only `295.pdf` vault-only); `Draft Graduation I.pdf` and ML folder marked stale.
+- Indexed `/Users/ibrahim/Downloads/Graduation Papers` in [[Graduation_Papers_Index]]: canonical 32-PDF matching/MCDM library remains `08_Papers/` ([[Paper_Catalog]]); copied useful new docs (`Thesis (2025 Graduation).pdf`, `Search.pdf`, `supply_chain_matching_final_v2.xlsx`) into `08_Papers/Graduation_Papers_Reference/`. **Moved clean archives into vault:** `08_Papers/Grad1_Papers/` (72 PDFs) and `08_Papers/Rank_Validation_Papers/` (23 PDFs). Matching `Papers/` folder duplicates 31/32 vault PDFs (only `295.pdf` vault-only) and stays in Downloads; `Draft Graduation I.pdf` and ML folder marked stale and left in Downloads.
 - **Chapter 1 direction locked:** keep six `Final_Draft.tex` subsections; narrative = **concrete real disruption story → bilateral buyer–supplier selection → MCDM and matching gap**; detailed technical/research style; remove stale ML/RL/blockchain/20-sheet content. First generic draft rejected — waiting to pick a concrete real disruption episode using the 2025 thesis practitioner context and/or new materials.
 - Academic year (`2026–2027` vs `2025–2026`) and final scope/citation choices still unconfirmed.
 

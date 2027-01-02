@@ -1,15 +1,16 @@
 # Literature Matrix
 
-- `Grad 1/` — 72 numbered older supplier-selection/MCDM PDFs in `/Users/ibrahim/Downloads/Graduation Papers/Grad 1/` (archive; not individually cataloged — see [[Graduation_Papers_Index]]).
-- `Grad 2 / Matching Papers / Papers/` — 31 PDFs, identical to 31 of the 32 canonical PDFs in `08_Papers/` (only `295.pdf` is vault-only).
-- `Grad 2 / Rank Validation Papers/` — 23 MCDM ranking-validation PDFs (external archive; catalog before citing).
-- `Grad 2 / Machine Learning Papers/` — 23 PDFs, archived ML phase (stale — do not use).
+- `Grad 1/` — **moved to `08_Papers/Grad1_Papers/`**: 72 numbered older supplier-selection/MCDM PDFs (archive; not individually cataloged — see [[Graduation_Papers_Index]]).
+- `Grad 2 / Matching Papers / Papers/` — 31 PDFs in Downloads, identical to 31 of the 32 canonical PDFs in `08_Papers/` (only `295.pdf` is vault-only); duplicate, do not use.
+- `Grad 2 / Rank Validation Papers/` — **moved to `08_Papers/Rank_Validation_Papers/`**: 23 MCDM ranking-validation PDFs (catalog before citing).
+- `Grad 2 / Machine Learning Papers/` — 23 PDFs in Downloads, archived ML phase (stale — do not use).
 - NotebookLM matching papers folder on Desktop: `/Users/ibrahim/Desktop/Uni/Graduation/NotebookLM_Matching_Papers`.
 - [ ] Populate matrix linking papers → model choices (IP, GS, criteria, attrition evidence).
 
 ## Clean Literature Sources (2027-01-02)
 
 - **Canonical library:** 32 PDFs in `EJUST_Grad_Brain/08_Papers/`, cataloged in [[Paper_Catalog]].
+- **Moved archive:** `08_Papers/Grad1_Papers/` (72 PDFs) and `08_Papers/Rank_Validation_Papers/` (23 PDFs).
 - **Copied reference docs:** `EJUST_Grad_Brain/08_Papers/Graduation_Papers_Reference/` — `Thesis (2025 Graduation).pdf` (prior E-JUST thesis, practitioner context), `Search.pdf` (search strategy), `supply_chain_matching_final_v2.xlsx` (PRISMA v7: 299 screened, 28 included, 14 core, 2 maybe, 269 excluded, 11 full-text reviewed).
 - **Archive guide:** [[Graduation_Papers_Index]] — status of every folder/file in `/Users/ibrahim/Downloads/Graduation Papers` (useful vs duplicate vs stale).
 - **Not for citation:** `Draft Graduation I.pdf`, ML folder, and any unverified [[Elicit_Paper_Summaries]] metadata.
