@@ -201,6 +201,14 @@ Supplier-side top choice is `BUY-00003` for all suppliers under all three method
 3. **Per-company table:** each buyer/supplier with matched partners and satisfaction per method.
 4. Note caveat P7: current TOPSIS/VIKOR use raw ratings while Fuzzy TOPSIS uses expert fuzzy ratings; if M2 sensitivity is approved, an additional harmonised-input comparison will be labelled separately.
 
+## Team scope pushback (2027-01-02) — pending scope confirmation
+
+- The team asked to avoid "extreme cases right now" and requested something simple. Ibrahim pushed back that *simple* is not the same as *shallow*: tie handling and acceptability rules are the minimum needed to make the model reproducible and defensible.
+- **Framing to use with the team:** the baseline is already simple — consent filter `A`, company-owned weights/ratings, 3-year weighted average (D1), registered capacities, one 0–1 stable-matching IP with C1–C6 maximizing `Z`. Threshold filtering (`min_u`/`min_v`) is **not** in the baseline; it was only planned as optional sensitivity. R8-1 tie-break only activates when primary scores are exactly equal (seed-42 defaults have zero tied groups), and is a deterministic data-driven rule rather than an experiment. R8-2 three-stage `Z → M → D` only resolves multiple optima with equal `Z*`.
+- **Minimum defensible core if scope must be cut:** keep C (mutual consent), O3a, D1, capacities, C1–C6 IP + shared stability verifier, deterministic R8-1/R8-2 tie handling for reproducibility. Defer/cut optional evidence first: threshold `min_u`/`min_v` sensitivity, tie-refinement Monte Carlo, M2 harmonised sensitivity, extra UI settings (hide behind defaults).
+- **Do not remove:** mutual-consent definition, stability verification, reproducibility for ties, and capacity semantics. Without these the model output is not well-defined or defensible.
+- **Open:** confirm with the team/user which previously approved Step 7/8 items (threshold sensitivity, M2 harmonised sensitivity) are deferred as future work. No locked decision changed yet.
+
 ## Implementation roadmap (steps 1–8)
 
 1. **Data generator inputs — DONE 2027-01-01 (`fae2b01`):** added `capacity` columns to `Buyers` (2–5) / `Suppliers` (1–4), added `Matching_Acceptable_Pairs` (G1, stream 11, default `p=0.85`; 18th sheet), updated validator/API metadata/tests to 18 sheets; seed 42 default gives 47/75 accepted, `p=0.75` gives 36/75; frozen Excel untouched. Verified full suite 641 passed, 5 xfailed; validator seeds 1/42/123 passed.
