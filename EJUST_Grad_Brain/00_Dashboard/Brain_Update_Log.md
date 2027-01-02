@@ -1,7 +1,7 @@
 ---
 title: Brain Update Log
 tags: [opencode, brain, vault, log, maintenance]
-updated: 2026-12-31
+updated: 2027-01-02
 ---
 
 # Brain Update Log
@@ -57,3 +57,4 @@ Chronological log of vault updates made after user requests. See [[Brain_Update_
 - **2027-01-01** — Verified current repo state for Step 0 of the matching replan: `MCDM-MATCH` at `86d0a2e` still has `scores.py` and **1 expert per organization** with company-level AHP/Fuzzy AHP weights and ratings for Partner Rankings, while the solver layer/`Terminated_Pairs` remain removed; 17 sheets / 7 streams. Corrected [[Matching_Replan_Open_Decisions]] (decision 5) and [[Matching_Model_Notes]]: current code is company-level, not industry-level; updated [[Agenda_And_Status]].
 - **2027-01-02** — User paused the `matching-rebuild` plan and switched back to `MCDM-MATCH` for team work on the matching layer. Fetched all remotes and checked changes since 2027-01-01 21:00: no new commits or branches on `origin/MCDM-MATCH` (latest `9b17680`, 2027-01-01 13:31). Updated [[Agenda_And_Status]].
 - **2027-01-02** — Created [[Introduction_Draft_Handoff_2027-01-02]] for a new chat drafting Chapter 1 Introduction in CorTeX: includes paste-ready prompt, project identity/scope, implemented Phase 1 facts on `MCDM-MATCH`, confirmed Phase 2 decisions with honest branch status, report/CorTeX state, old-draft stale-content warnings, literature pointers, and guardrails. Linked from [[CorTeX_Project_Status]], [[Report_Outline]], and [[Agenda_And_Status]].
+- **2027-01-02** — User asked to update the brain papers into a clean shared source using `~/Downloads/Graduation Papers`. Created [[Graduation_Papers_Index]] (canonical vs archive vs stale rules; 153-file snapshot: 2025 prior thesis, 72 Grad 1 PDFs, 31 matching duplicates, 23 rank-validation, 23 stale ML, PRISMA workbook/search); copied `Thesis (2025 Graduation).pdf`, `Search.pdf`, and `supply_chain_matching_final_v2.xlsx` into `08_Papers/Graduation_Papers_Reference/`. Updated [[Paper_Catalog]], [[Literature_Matrix]], [[Graduation_Folder_Catalog]], [[PROJECT_BRAIN_OBSIDIAN]], [[Agenda_And_Status]], [[Introduction_Draft_Handoff_2027-01-02]], [[Report_Outline]], and [[CorTeX_Project_Status]] (also recorded revised Chapter 1 direction: concrete real disruption story, six subsections, technical research style; first generic draft rejected).

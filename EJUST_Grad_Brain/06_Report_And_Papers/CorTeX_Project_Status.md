@@ -79,7 +79,7 @@ updated: 2027-01-02
 
 > **Introduction handoff (2027-01-02):** a paste-ready new-chat prompt and full project/writing context for drafting Chapter 1 is in [[Introduction_Draft_Handoff_2027-01-02]]. Start there; matching rebuild is paused and the team owns `MCDM-MATCH` matching work (no new commits as of 2027-01-02).
 
-- [ ] Port Introduction/Literature from `Draft_Grad1.tex` into `Final_Draft.tex` and remove ML/RL/blockchain framing.
+- [ ] Port Introduction/Literature from `Draft_Grad1.tex` into `Final_Draft.tex` and remove ML/RL/blockchain framing. **Chapter 1 direction (2027-01-02):** fresh concrete real disruption story → bilateral selection → MCDM/matching gap; six subsections kept; detailed technical style; see [[Graduation_Papers_Index]] for clean sources.
 - [ ] Port/rewrite Methodology chapters (criteria, weighting, TOPSIS/Fuzzy TOPSIS/VIKOR).
 - [ ] Rewrite Data Generation chapter for the 17-sheet / 7-stream generator.
 - [ ] Rebuild bibliography and eliminate the 20 undefined citations.

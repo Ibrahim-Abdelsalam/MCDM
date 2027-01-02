@@ -1,7 +1,7 @@
 ---
 title: Desktop Uni Graduation Folder Catalog
 tags: [catalog, thesis, papers, notebooklm, diagrams]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # Desktop Uni Graduation Folder Catalog
@@ -9,7 +9,7 @@ updated: 2026-12-30
 - **Root path:** `/Users/ibrahim/Desktop/Uni/Graduation`
 - **Total files:** **129**
 - **Note on `Code_and_Data/MCDM_System/MCDM`:** Symlink pointing straight to `/Users/ibrahim/Documents/GitHub/MCDM` (cataloged in [[Local_Repo_Catalog]]).
-- **Note on `Graduation Papers/Grad 1`:** Empty locally (the full Grad 1 PDFs live on Google Drive).
+- **Note on `Graduation Papers/Grad 1`:** Empty in this older Desktop copy; the 2027-01-02 Downloads snapshot has 72 Grad 1 PDFs — see [[Graduation_Papers_Index]] for the clean source guide.
 
 ## (root) (5 files)
 

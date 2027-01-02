@@ -1,11 +1,18 @@
 # Literature Matrix
 
-- `Grad 1/` — Grad 1 literature PDFs (25.pdf–78.pdf + more on Drive).
-- `Grad 2 / Matching Papers / Papers/` — included papers indexed from `supply_chain_matching_final_v2` (20 visible page 1 + page 2).
-- `Grad 2 / Rank Validation Papers/` — MCDM ranking validation papers.
-- `Grad 2 / Machine Learning Papers/` — archived ML phase (reference only).
+- `Grad 1/` — 72 numbered older supplier-selection/MCDM PDFs in `/Users/ibrahim/Downloads/Graduation Papers/Grad 1/` (archive; not individually cataloged — see [[Graduation_Papers_Index]]).
+- `Grad 2 / Matching Papers / Papers/` — 31 PDFs, identical to 31 of the 32 canonical PDFs in `08_Papers/` (only `295.pdf` is vault-only).
+- `Grad 2 / Rank Validation Papers/` — 23 MCDM ranking-validation PDFs (external archive; catalog before citing).
+- `Grad 2 / Machine Learning Papers/` — 23 PDFs, archived ML phase (stale — do not use).
 - NotebookLM matching papers folder on Desktop: `/Users/ibrahim/Desktop/Uni/Graduation/NotebookLM_Matching_Papers`.
 - [ ] Populate matrix linking papers → model choices (IP, GS, criteria, attrition evidence).
+
+## Clean Literature Sources (2027-01-02)
+
+- **Canonical library:** 32 PDFs in `EJUST_Grad_Brain/08_Papers/`, cataloged in [[Paper_Catalog]].
+- **Copied reference docs:** `EJUST_Grad_Brain/08_Papers/Graduation_Papers_Reference/` — `Thesis (2025 Graduation).pdf` (prior E-JUST thesis, practitioner context), `Search.pdf` (search strategy), `supply_chain_matching_final_v2.xlsx` (PRISMA v7: 299 screened, 28 included, 14 core, 2 maybe, 269 excluded, 11 full-text reviewed).
+- **Archive guide:** [[Graduation_Papers_Index]] — status of every folder/file in `/Users/ibrahim/Downloads/Graduation Papers` (useful vs duplicate vs stale).
+- **Not for citation:** `Draft Graduation I.pdf`, ML folder, and any unverified [[Elicit_Paper_Summaries]] metadata.
 
 ## Local Downloaded Paper Library (2026-12-30)
 
@@ -17,5 +24,6 @@
 ## Related Notes
 - [[PROJECT_BRAIN_OBSIDIAN]]
 - [[Report_Outline]]
+- [[Graduation_Papers_Index]]
 - [[Graduation_Folder_Catalog]]
 - [[Duplicates_And_Versions]]
