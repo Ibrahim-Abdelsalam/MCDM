@@ -1,6 +1,10 @@
 # Agenda & Status
 
-Updated: 2026-12-31
+Updated: 2027-01-02
+
+## Active Branch Switched Back to MCDM-MATCH (2027-01-02)
+- Matching rebuild plan is **on hold**; local working copy switched from `matching-rebuild` back to `MCDM-MATCH`. The team said they will work on the matching layer to prepare it for the solver.
+- Checked for team changes since the 2027-01-01 21:00 discussion: no new commits on `MCDM-MATCH` or any remote branch (latest `origin/MCDM-MATCH` is `9b17680`, 2027-01-01 13:31). Existing `matching-rebuild` commits (`fae2b01` Step 1, `0543795` Step 2, `aa92803`/`a15fa0c` notes) remain preserved on that branch.
 
 ## Matching Layer Rollback to Partner Rankings (`34bebe5` on `MCDM-MATCH`, 2026-12-31)
 - **Current state (2027-01-01, `86d0a2e` + `e342acc`):** `scores.py` remains for Partner Rankings; **1 expert per organization** with company-level AHP/Fuzzy AHP weights and ratings; no solver layer, `Terminated_Pairs`, or matching history; 17 sheets / 7 streams. The replan open-decisions note now reflects that company-level weights already exist (decision 5 updated).
