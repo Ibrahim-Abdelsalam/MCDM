@@ -11,6 +11,7 @@ updated: 2027-01-02
 - **Project ID:** `prj_8fa28e409c00416aa4b7ff85d2488b6c`
 - **Share link:** <https://cortex.corca.ai/share#TX-RDBevADOi11fT52rINzRcWRXqLYLiH-rT0sMdAW4>
 - **Access:** link redirects to Google sign-in; the user signs in in the OpenCode in-app browser, then the project is visible. No credentials/tokens should be stored in this vault.
+- **Claude cloud sessions (2027-01-02):** they cannot sign in through the share link. CorTeX has an MCP server (`https://cortex.corca.ai/mcp`), but connecting was refused for the user's account: "Remote access requires Standard or Pro and an active account." Free route: **Project actions → Export ZIP**, attach the ZIP to the chat, then paste the edited text back into the live file (Import ZIP adds a new folder and replaces nothing).
 - **Last edited:** 2027-01-02 — Chapter 1 Introduction rewritten in natural scholarly prose and polished against the `academic-writing-style` skill (rev 36: tightened paragraphs/sentences, removed ML/RL/blockchain mention, corrected six→five MCDM methods, thematic contributions, compact outline); DEMATEL mentions removed; 19-entry References intact.
 
 ## Project files
