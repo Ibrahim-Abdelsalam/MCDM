@@ -26,14 +26,14 @@ Every graduation-project file across your Mac (**325 local files** total, plus *
 | `/Users/ibrahim/Documents/GitHub/MCDM` | **126** | [[Local_Repo_Catalog]] | Cleaned 17-sheet / 7-stream live codebase, `gurobi_runtime.py`, FastAPI, React, tests, frozen `.xlsx` fixtures, `chat_history/` |
 | `/Users/ibrahim/Desktop/Uni/Graduation` | **129** | [[Graduation_Folder_Catalog]] | `Thesis.pdf`, 3 plan PDFs, DrawIO/Mermaid diagrams, 29 Matching Papers, 23 ML Papers, 43 NotebookLM files (PDFs, `.m4a` podcasts, transcripts), Final Paper / Final Touches / Project Reports |
 | `/Users/ibrahim/Desktop/My Stuff/Prism` | **70** | [[Prism_LaTeX_Catalog]] | `MCDM/` LaTeX audit & manuscript files, `Grad 1/`, `Copy of Grad 1/`, `Niles Conference/`, `Supplier Focus Papers.docx` (excludes unrelated `CV/`, `NSS/`, `Niles Conference NSP/`) |
-| `/Users/ibrahim/Downloads/Graduation Papers` | **60** (2027-01-02 after moves) | [[Graduation_Papers_Index]] | Prior 2025 thesis, PRISMA workbook + `Search.pdf`, stale old draft + duplicate matching (31) + stale ML (23); clean archives moved into `08_Papers/Grad1_Papers/` (72) and `08_Papers/Rank_Validation_Papers/` (23); key docs copied to `08_Papers/Graduation_Papers_Reference/` |
+| `/Users/ibrahim/Downloads/Graduation Papers` | **60** (2027-01-02 after moves) | [[Graduation_Papers_Index]] | Prior 2025 thesis, screening audit workbook + `Search.pdf`, stale old draft + duplicate matching (31) + stale ML (23); clean archives moved into `08_Papers/Grad1_Papers/` (72) and `08_Papers/Rank_Validation_Papers/` (23); key docs copied to `08_Papers/Graduation_Papers_Reference/` |
 | **Google Drive** | archive | [[Drive_Links_Master]] | Pre-cleanup 20-sheet `MCDM/` snapshot, `Grad 1/` PDFs, `Rank Validation Papers/`, `supply_chain_matching_final_v2` |
 
 - **Symlink:** `/Users/ibrahim/Desktop/Uni/Graduation/Code_and_Data/MCDM_System/MCDM` → `/Users/ibrahim/Documents/GitHub/MCDM`
 - **CorTeX writing workspace:** project `Graduation 2` (`Final_Draft.tex` new skeleton, `Draft_Grad1.tex` old full draft) — status and review findings in [[CorTeX_Project_Status]]
 - **Brain maintenance:** automatic post-turn vault check protocol in [[Brain_Update_Protocol]] and log [[Brain_Update_Log]]
 - **Downloaded paper library (2026-12-30):** 32 matching/MCDM canonical reference PDFs consolidated in `08_Papers/`, indexed in [[Paper_Catalog]]
-- **Graduation Papers archive (2027-01-02):** clean-source guide in [[Graduation_Papers_Index]]; copied key docs (2025 thesis, PRISMA workbook, search strategy) in `08_Papers/Graduation_Papers_Reference/`; moved clean archives into `08_Papers/Grad1_Papers/` (72 PDFs) and `08_Papers/Rank_Validation_Papers/` (23 PDFs)
+- **Graduation Papers archive (2027-01-02):** clean-source guide in [[Graduation_Papers_Index]]; copied key docs (2025 thesis, screening audit workbook, search strategy) in `08_Papers/Graduation_Papers_Reference/`; moved clean archives into `08_Papers/Grad1_Papers/` (72 PDFs) and `08_Papers/Rank_Validation_Papers/` (23 PDFs)
 - **Peer / Claude Desktop sharing:** [[Peer_Access_Claude]] (brain lives inside the single private `MCDM` repo + Claude `CLAUDE.md` onboarding; separate `MCDM-Brain` repo retired)
 - **Git branch audit (2026-12-30):** [[Branch_Audit_2026-12-30]] (remote/local branch status and cleanup recommendations)
 - **Cross-location audit:** [[Duplicates_And_Versions]] (27 filenames appearing in multiple folders — check sizes before editing!)
@@ -101,7 +101,7 @@ EJUST_Grad_Brain/
     ├── Paper_Catalog.md
     ├── Consolidated_Literature_Synthesis.md
     ├── Graduation_Papers_Index.md
-    ├── Graduation_Papers_Reference/ (2025 thesis, Search.pdf, PRISMA workbook)
+    ├── Graduation_Papers_Reference/ (2025 thesis, Search.pdf, screening audit workbook)
     ├── Grad1_Papers/ (72 PDFs)
     ├── Rank_Validation_Papers/ (23 PDFs)
     └── 32 reference PDFs (9.pdf ... 297.pdf, including 295.pdf)

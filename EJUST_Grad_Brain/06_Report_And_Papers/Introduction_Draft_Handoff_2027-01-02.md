@@ -97,7 +97,7 @@ Buyer: Compliance & Regulatory Standards; Demand Stability & Predictability; Fin
 
 - **Draft rejected:** the first generic Chapter 1 draft (reusing the old `Draft_Grad1.tex` "disruption → bilateral selection → MCDM gap" wording) was rejected.
 - **Confirmed direction:** keep the six `Final_Draft.tex` subsections; use a **more concrete relevant real-world story** for the *disruption → bilateral buyer–supplier selection → MCDM and matching gap* narrative; write in detailed technical/research style.
-- **New clean source index:** `/Users/ibrahim/Downloads/Graduation Papers` is cataloged in [[Graduation_Papers_Index]] (`08_Papers/Graduation_Papers_Index.md`). Key copied docs live in `EJUST_Grad_Brain/08_Papers/Graduation_Papers_Reference/`: `Thesis (2025 Graduation).pdf` (prior E-JUST thesis, practitioner context: Nissan Auto Egypt, Nestlé, El-Ahram, Natpack), `Search.pdf`, and `supply_chain_matching_final_v2.xlsx` (PRISMA v7).
+- **New clean source index:** `/Users/ibrahim/Downloads/Graduation Papers` is cataloged in [[Graduation_Papers_Index]] (`08_Papers/Graduation_Papers_Index.md`). Key copied docs live in `EJUST_Grad_Brain/08_Papers/Graduation_Papers_Reference/`: `Thesis (2025 Graduation).pdf` (prior E-JUST thesis, practitioner context: Nissan Auto Egypt, Nestlé, El-Ahram, Natpack), `Search.pdf`, and `supply_chain_matching_final_v2.xlsx` (screening audit workbook v7; use "structured literature search and screening" wording in report — avoid the PRISMA label per team preference).
 - **Still open:** choose the concrete real disruption episode/case; confirm academic year (`2026–2027` vs `2025–2026`), citation handling, target length, and author/supervisor details.
 
 ## 6. Guardrails / brain maintenance

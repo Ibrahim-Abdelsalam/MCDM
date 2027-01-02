@@ -11,7 +11,7 @@
 
 - **Canonical library:** 32 PDFs in `EJUST_Grad_Brain/08_Papers/`, cataloged in [[Paper_Catalog]].
 - **Moved archive:** `08_Papers/Grad1_Papers/` (72 PDFs) and `08_Papers/Rank_Validation_Papers/` (23 PDFs).
-- **Copied reference docs:** `EJUST_Grad_Brain/08_Papers/Graduation_Papers_Reference/` — `Thesis (2025 Graduation).pdf` (prior E-JUST thesis, practitioner context), `Search.pdf` (search strategy), `supply_chain_matching_final_v2.xlsx` (PRISMA v7: 299 screened, 28 included, 14 core, 2 maybe, 269 excluded, 11 full-text reviewed).
+- **Copied reference docs:** `EJUST_Grad_Brain/08_Papers/Graduation_Papers_Reference/` — `Thesis (2025 Graduation).pdf` (prior E-JUST thesis, practitioner context), `Search.pdf` (search strategy), `supply_chain_matching_final_v2.xlsx` (screening audit workbook v7: 299 screened, 28 included, 14 core, 2 maybe, 269 excluded, 11 full-text reviewed; avoid the PRISMA label in the report).
 - **Archive guide:** [[Graduation_Papers_Index]] — status of every folder/file in `/Users/ibrahim/Downloads/Graduation Papers` (useful vs duplicate vs stale).
 - **Consolidated synthesis:** [[Consolidated_Literature_Synthesis]] — covers 126 non-ML PDFs / 125 unique works (`Grad1_Papers` + `Rank_Validation_Papers` + matching library; generated 2027-01-02 as a search/summary aid — verify before citing). One cross-group duplicate: `08_Papers/23.pdf` and `Grad1_Papers/72.pdf` (Yahia et al., 2025).
 - **Not for citation:** `Draft Graduation I.pdf`, ML folder, and any unverified [[Elicit_Paper_Summaries]] metadata.
