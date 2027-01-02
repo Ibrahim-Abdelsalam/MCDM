@@ -24,6 +24,9 @@ app/data/results/*.png
 app/data/results/*.csv
 !app/data/results/.gitkeep
 
+# Matching run history (local runs; failed ones hold tracebacks with local paths)
+app/data/matching_runs/
+
 # IDEs
 .idea/
 .vscode/

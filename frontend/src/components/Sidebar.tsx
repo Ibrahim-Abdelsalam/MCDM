@@ -5,6 +5,7 @@ import {
   Award,
   GitBranch,
   Handshake,
+  Link2,
   BarChart3,
   Database,
   Sparkles,
@@ -14,7 +15,7 @@ import {
 import { useMCDM } from "../context/MCDMContext";
 import { cn } from "../lib/utils";
 
-export type NavTab = "criteria" | "generator" | "weights" | "dematel" | "ranking" | "compare" | "matching";
+export type NavTab = "criteria" | "generator" | "weights" | "dematel" | "ranking" | "compare" | "matching" | "gurobi";
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -53,7 +54,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       label: "Two-Sided Matching",
-      items: [{ id: "matching", label: "Partner Rankings", icon: <Handshake className="w-5 h-5" /> }],
+      items: [
+        { id: "matching", label: "Partner Rankings", icon: <Handshake className="w-5 h-5" /> },
+        { id: "gurobi", label: "Gurobi Matching", icon: <Link2 className="w-5 h-5" /> },
+      ],
     },
   ];
 

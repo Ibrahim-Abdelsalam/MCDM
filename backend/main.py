@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from backend.routers import companies, compare, criteria, dematel, demo, generator, matching, solve, weights
+from backend.routers import companies, compare, criteria, dematel, demo, generator, gurobi_matching, matching, solve, weights
 from backend.schemas import HealthResponse
 
 app = FastAPI(
@@ -51,6 +51,7 @@ app.include_router(criteria.router)
 app.include_router(companies.router)
 app.include_router(generator.router)
 app.include_router(matching.router)
+app.include_router(gurobi_matching.router)
 
 
 @app.get("/api/health", response_model=HealthResponse, tags=["Health"])
