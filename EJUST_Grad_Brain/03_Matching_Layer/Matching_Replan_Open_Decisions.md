@@ -33,7 +33,7 @@ updated: 2027-01-02
 | # | Decision | Status | Answer / date |
 | :--- | :--- | :--- | :--- |
 | 1 | Single-year or multi-year satisfaction, and missing-year handling | OPEN | |
-| 2 | Capacities: explicit sheet, generated from company size, or fixed defaults; meaning of a place | OPEN | |
+| 2 | Capacities: explicit sheet, generated from company size, or fixed defaults; meaning of a place | DECIDED (2027-01-02) | Default `2` per buyer and `2` per supplier in sheet 18 `Matching_Capacities` (not mapped from `company_size`), editable per company or uniformly on Gurobi Matching |
 | 3 | Exact acceptability rule (all eligible except terminated, thresholds, or explicit list) | OPEN | |
 | 4 | Does `Terminated_Pairs` survive cleanup, and permanent ban vs cooldown | OPEN | |
 | 5 | Phase 1 industry-level scores vs new company/pair-specific satisfaction | OPEN | |
@@ -49,7 +49,7 @@ updated: 2027-01-02
 ### 2. Capacities: generated or stored, and what does a place mean?
 - **Options:** (A) explicit editable `Matching_Capacities(entity_id, entity_type, places)`; (B) generated from `company_size` with documented mapping, seed, and isolated matching stream; (C) fixed defaults per side.
 - **Also decide:** whether a place is a partner, contract, or quantity, plus default `q_b` / `q_s`.
-- **Answer / date:** _to fill_
+- **Answer / date:** **DECIDED (2027-01-02, updated after user correction)** — Every buyer and every supplier defaults to **`2`** places in workbook sheet 18 `Matching_Capacities(entity_id, entity_type, industry, company_size, capacity)` (no `company_size` mapping; zero RNG perturbation to sheets 1–17). On Gurobi Matching, both side defaults remain `2` and the user can override them uniformly or edit individual company capacities (`q_b`/`q_s` accept `int | dict[str, int] | None`). **Caveat:** whether a place represents a partner, contract, or quantity remains to be stated clearly in the report.
 
 ### 3. Exact acceptability rule for pairs
 - **Options:** (A) all eligible same-industry pairs except terminated/refused; (B) minimum satisfaction thresholds `min_u` / `min_v` or combined `min_w`; (C) explicit `Matching_Acceptable_Pairs` / consent list.
