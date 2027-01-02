@@ -14,6 +14,20 @@ updated: 2027-01-02
 > [!note] Repo check 2027-01-02 (`c2c366c`)
 > The solver layer exists again in `app/core/gurobi_matching/` (PR #40). Provisional answers in the code, not team decisions: 1 = year `T` only; 2 = 2 places for every company, set per run; 3 = all qualified same-industry pairs except terminated; 4 = generated 5% terminated pairs, permanent ban, no workbook sheet; 5 = company-level scores; 6 = `omega`, `q_b`, `q_s` selectable, TOPSIS and crisp AHP fixed.
 
+## Evidence for the discussion (2027-01-02, exploratory, no code changed)
+12 generated Automotive 2023 markets (15 suppliers / 5 buyers, seeds 42 and 1-11). Base = current code defaults: 10 pairs in every market. One setting changed at a time:
+
+| Decision | Change tested | Effect against base |
+| :--- | :--- | :--- |
+| 1 | 3 years weighted 0.2/0.3/0.5 | 8 of 12 markets change, by 1-4 of 10 pairs |
+| 2 | `q_b = 4` | 20 pairs in every market |
+| 2 | Places by size, Small 1 to Enterprise 4 (illustrative) | 11 pairs; 2-6 of the 10 base pairs replaced |
+| 3 | Both scores at least 0.4 (illustrative) | acceptable pairs fall from 66-71 to 24-43; 7-10 pairs matched |
+| 4 | No terminated pairs | 4 of 12 markets change, by 1-3 pairs |
+| 6 | VIKOR / Fuzzy TOPSIS instead of TOPSIS | every market changes, by 1-8 of 10 pairs |
+
+**Only one stable matching exists in all 96 default-size cases** (buyer- and supplier-proposing deferred acceptance agree, and Gurobi returns the same pairs). So `omega` cannot change the answer and Gurobi vs Gale-Shapley gives identical pairs there. In larger or balanced single-industry markets (15x15, 30x30, 40x20; 60 cases) 14 had more than one, with only 2-4 pairs differing. The IP vs Gale-Shapley comparison (#34/#36) therefore needs larger markets or another focus.
+
 ## Status checklist
 
 | # | Decision | Status | Answer / date |
