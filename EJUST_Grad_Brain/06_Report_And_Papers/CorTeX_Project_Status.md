@@ -11,7 +11,7 @@ updated: 2027-01-02
 - **Project ID:** `prj_8fa28e409c00416aa4b7ff85d2488b6c`
 - **Share link:** <https://cortex.corca.ai/share#TX-RDBevADOi11fT52rINzRcWRXqLYLiH-rT0sMdAW4>
 - **Access:** link redirects to Google sign-in; the user signs in in the OpenCode in-app browser, then the project is visible. No credentials/tokens should be stored in this vault.
-- **Last edited:** 2027-01-02 — Chapter 1 Introduction and 19-entry References applied to `Final_Draft.tex` (contentRevision 32).
+- **Last edited:** 2027-01-02 — Chapter 1 Introduction rewritten in natural scholarly prose and 19-entry References applied to `Final_Draft.tex` (contentRevision 34).
 
 ## Project files
 
@@ -21,15 +21,24 @@ updated: 2027-01-02
 
 ## Current writing state (2027-01-02)
 
-- **`Final_Draft.tex` is a restructured skeleton with Chapter 1 now drafted** (contentRevision 32).
+- **`Final_Draft.tex` is a restructured skeleton with Chapter 1 now drafted** (contentRevision 34; tone revised after team feedback that the first draft read as robotic).
   - Title updated to: **"A Two-Sided Supplier–Buyer Decision Support System Integrating Fuzzy MCDM and Stable Many-to-Many Matching"**
   - Title page, front matter, 7 main chapters, references, and Appendices A–E are defined.
-  - **Chapter 1 — Introduction is written** across the six existing subsections (Background and Motivation; Problem Context; Problem Statement; Research Objectives; Scope and Main Contributions; Report Outline): disruption → bilateral selection → MCDM/matching gap; illustrative automotive assembler explicitly marked as a constructed composite grounded in public 2021 events; Phase 1 implemented vs Phase 2 planned/team-owned wording; six subsections contain no `[Text Here]`. **Team preference (2027-01-02): avoid the PRISMA label in the report** — use "structured literature search and screening" wording instead (applied to Chapter 1 and Chapter 2 heading, rev 33).
+  - **Chapter 1 — Introduction is written** across the six existing subsections (Background and Motivation; Problem Context; Problem Statement; Research Objectives; Scope and Main Contributions; Report Outline): disruption → bilateral selection → MCDM/matching gap; illustrative automotive assembler explicitly marked as a constructed composite grounded in public 2021 events; Phase 1 implemented vs Phase 2 planned/team-owned wording; six subsections contain no `[Text Here]`. **Tone revised (rev 34, 2027-01-02):** rewritten in natural research-paper prose after feedback that the earlier draft was robotic (starts directly with the Ever Given episode instead of a meta-opener; signposting and transitions modeled on the research papers in `08_Papers/`; less checklist-style repetition). **Team preference (2027-01-02): avoid the PRISMA label in the report** — use "structured literature search and screening" wording instead (applied to Chapter 1 and Chapter 2 heading, rev 33).
   - Chapters 2–7 and appendices still contain `[Text Here]` placeholders.
   - **References rebuilt for Chapter 1:** 19 `\cite` commands ↔ 19 `\bibitem` entries, no missing/unused keys, placeholder `ref1` removed. Additional chapters will need new verified entries.
   - Academic year on title page is `2026–2027` with a source comment to change back to `2025–2026` if required — **still needs confirmation**.
   - Browser preview shows the Introduction rendered with resolved numeric citations; CorTeX review diagnostics still showing undefined citations belong to `Draft_Grad1.tex`, not `Final_Draft.tex`.
 - **`Draft_Grad1.tex` still holds the old full draft content** (pre-cleanup framing: includes ML/RL/blockchain and removed `Business_Vars` / `Relationships` material).
+
+## Writing style guidance (2027-01-02)
+
+- **Learn from the paper library in the brain** (`08_Papers/`, especially the introductions of Liu et al. 2024 `253.pdf`, Wu et al. 2020 `9.pdf`, Wang & Liang 2023 `83.pdf`, Gao et al. 2024 `137.pdf`, Yue et al. 2024 `260.pdf`, and Yahia et al. 2025 `23.pdf`):
+  - Open with a concrete phenomenon or event, then move from context to tension/gap and finally to the proposed response.
+  - Use natural transitions ("However", "In practice", "Taken together", "The literature points to the same gap") rather than meta-openers such as "This chapter establishes..." or "To make the decision problem concrete...".
+  - Avoid mechanical litanies ("It is X because... It is Y because...") and excessive "First/Second/Third" scaffolding; keep prose flowing while retaining technical precision.
+  - Vary sentence length and paragraph rhythm; use lists only for research questions, objectives, or genuinely enumerable items.
+  - Keep detailed technical content and verified citations, but keep contribution/status statements plain and tied to what exists.
 
 ## Final_Draft.tex outline
 
