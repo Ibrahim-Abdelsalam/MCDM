@@ -174,7 +174,9 @@ SHEET_COLUMNS = {
     "DEMATEL_Direct": ["expert_id", "scenario_id", "year", "criterion_i", "criterion_j", "influence_value", "linguistic"],
     "Fuzzy_TOPSIS_Scale": ["linguistic_rating", "l", "m", "u"],
     "Fuzzy_TOPSIS_Ratings": ["expert_id", "scenario_id", "year", "entity_id", "criterion", "linguistic_rating", "l", "m", "u"],
+    "Matching_Capacities": ["entity_id", "entity_type", "industry", "company_size", "capacity"],
 }
+DEFAULT_CAPACITY = 2
 PANEL_SIZE = 1   # expert per company, judging the other side of the market
 # The expected label and event counts above are for 100 suppliers and 25 buyers. Any other number keeps their proportions.
 BASE_SUPPLIERS, BASE_BUYERS = 100, 25
@@ -262,6 +264,7 @@ def expected_row_counts(su: pd.DataFrame, bu: pd.DataFrame, q: pd.DataFrame) -> 
         "Events_Log": events, "Experts": PANEL_SIZE * (len(su) + len(bu)), "AHP_Pairwise": 36 * matrices, "AHP_Pairwise_Fuzzy": 36 * matrices,
         "AHP_Weights": 9 * matrices, "AHP_Weights_Avg": 9 * (supplier_years + buyer_years), "AHP_Consistency": matrices, "Config": 5,
         "DEMATEL_Direct": 81 * matrices, "Fuzzy_TOPSIS_Scale": 5, "Fuzzy_TOPSIS_Ratings": 9 * PANEL_SIZE * rated,
+        "Matching_Capacities": len(su) + len(bu),
     }
 
 
@@ -467,6 +470,20 @@ def validate(path: Path) -> tuple[Report, dict]:
         direction_ok = rating_dir > 0 and (event_dir < 0 or len(joined) < 10)
     note = "" if len(joined) >= 10 else f" (only {len(joined)} events, too few to judge)"
     report.check("Cost criteria keep their cost direction", cost_criteria == ["Cost / Price Competitiveness"] and direction_ok, f"rating vs raw {rating_dir:.2f}, positive event vs raw {event_dir:.2f}{note}")
+
+    # Matching capacities
+    mc = x["Matching_Capacities"]
+    expected_mc = pd.concat([
+        bu[["entity_id", "industry", "company_size"]].assign(entity_type="buyer"),
+        su[["entity_id", "industry", "company_size"]].assign(entity_type="supplier"),
+    ], ignore_index=True)
+    expected_mc["capacity"] = DEFAULT_CAPACITY
+    expected_mc = expected_mc[["entity_id", "entity_type", "industry", "company_size", "capacity"]]
+    mc_ok = (
+        mc.reset_index(drop=True).equals(expected_mc.reset_index(drop=True))
+        and mc["capacity"].eq(DEFAULT_CAPACITY).all()
+    )
+    report.check("Matching_Capacities defaults to 2", mc_ok, f"{len(mc)} companies")
 
     extras["raw"] = ratings.sort_values(["entity_id", "year", "criterion"]).raw_value.to_numpy()
     return report, extras

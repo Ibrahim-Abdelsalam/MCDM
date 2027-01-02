@@ -14,6 +14,10 @@ if str(repo_root) not in sys.path:
 from app.core.data_generator import ALL_INDUSTRIES, generate_sheets
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "slow: scale and sensitivity benchmarks (deselect with '-m \"not slow\"')")
+
+
 @pytest.fixture(scope="session")
 def standard_sheets():
     """The generated dataset of the platform: 15 suppliers and 5 buyers in one industry, seed 42."""

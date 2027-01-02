@@ -1,11 +1,13 @@
 import { WorkbookSettings } from "./api";
 
+export type CapacitySetting = number | Record<string, number> | null;
+
 export interface GurobiMatchingRequest extends WorkbookSettings {
   year: number;
   industry: string | null;
   omega: number;
-  q_b: number;
-  q_s: number;
+  q_b: CapacitySetting;
+  q_s: CapacitySetting;
 }
 
 export interface MatchedPair {
@@ -24,6 +26,7 @@ interface MatchingCompany {
   country: string;
   company_size: string;
   qualified: boolean;
+  capacity?: number;
 }
 
 export interface MatchingRun {
@@ -36,6 +39,8 @@ export interface MatchingRun {
     skipped_industries: string[];
     buyers: MatchingCompany[];
     suppliers: MatchingCompany[];
+    capacities?: { buyer: Record<string, number>; supplier: Record<string, number> };
+    effective_capacities?: { buyer: Record<string, number>; supplier: Record<string, number> };
     pairs: Array<{ buyer_id: string; supplier_id: string; u: number; v: number; terminated: boolean }>;
     terminated_pairs: Array<{ industry: string; buyer_id: string; supplier_id: string; end_year: number }>;
     assumptions: Record<string, string | number>;

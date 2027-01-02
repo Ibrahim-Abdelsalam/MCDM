@@ -44,8 +44,9 @@ EXCEL_MAX_ROWS = 1_048_575   # below the header row
 SHEET_ORDER = [
     "Criteria", "Suppliers", "Buyers", "Supplier_Ratings", "Buyer_Ratings", "Qualification", "Events_Log", "Experts",
     "AHP_Pairwise", "AHP_Pairwise_Fuzzy", "AHP_Weights", "AHP_Weights_Avg", "AHP_Consistency", "Config",
-    "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings",
+    "DEMATEL_Direct", "Fuzzy_TOPSIS_Scale", "Fuzzy_TOPSIS_Ratings", "Matching_Capacities",
 ]
+DEFAULT_CAPACITY = 2
 FUZZY_TOPSIS_SCALE = [("Very Low", 1, 1, 3), ("Low", 1, 3, 5), ("Average", 3, 5, 7), ("High", 5, 7, 9), ("Very High", 7, 9, 9)]
 SAATY_TERMS = {
     1: "Equal", 2: "Intermediate (2)", 3: "Moderate", 4: "Intermediate (4)", 5: "Strong",
@@ -719,7 +720,8 @@ COLUMN_WIDTHS = {'Criteria': {'A': 13.0, 'B': 43.0, 'C': 32.0, 'D': 25.0},
  'Config': {'A': 14.0, 'B': 8.0, 'C': 92.0},
  'DEMATEL_Direct': {'A': 11.0, 'B': 14.0, 'C': 10.0, 'D': 40.0, 'E': 40.0, 'F': 17.0, 'G': 14.0},
  'Fuzzy_TOPSIS_Scale': {'A': 18.0, 'B': 8.0, 'C': 8.0, 'D': 8.0},
- 'Fuzzy_TOPSIS_Ratings': {'A': 11.0, 'B': 14.0, 'C': 8.0, 'D': 11.0, 'E': 41.0, 'F': 18.0, 'G': 6.0, 'H': 6.0, 'I': 6.0}}
+ 'Fuzzy_TOPSIS_Ratings': {'A': 11.0, 'B': 14.0, 'C': 8.0, 'D': 11.0, 'E': 41.0, 'F': 18.0, 'G': 6.0, 'H': 6.0, 'I': 6.0},
+ 'Matching_Capacities': {'A': 12.0, 'B': 13.0, 'C': 26.0, 'D': 14.0, 'E': 12.0}}
 
 
 def _rng(seed: int, stream: str) -> np.random.Generator:
@@ -1061,6 +1063,21 @@ def _generate_fuzzy_ratings(
     return pd.concat(parts, ignore_index=True)
 
 
+def generate_capacities(suppliers: pd.DataFrame, buyers: pd.DataFrame) -> pd.DataFrame:
+    """Default per-company matching capacities (places): 2 for every buyer and supplier."""
+    rows = []
+    for entity_type, frame in (("buyer", buyers), ("supplier", suppliers)):
+        for r in frame[["entity_id", "industry", "company_size"]].itertuples(index=False):
+            rows.append({
+                "entity_id": r.entity_id,
+                "entity_type": entity_type,
+                "industry": r.industry,
+                "company_size": r.company_size,
+                "capacity": DEFAULT_CAPACITY,
+            })
+    return pd.DataFrame(rows, columns=["entity_id", "entity_type", "industry", "company_size", "capacity"])
+
+
 def _check_sheet_sizes(suppliers: pd.DataFrame, buyers: pd.DataFrame) -> None:
     """Refuse a market whose largest sheets could not be saved, before the slow part starts."""
     companies = len(suppliers) + len(buyers)
@@ -1127,6 +1144,7 @@ def generate_sheets(
         "Fuzzy_TOPSIS_Ratings": _generate_fuzzy_ratings(
             seed, experts, {"supplier": supplier_ratings, "buyer": buyer_ratings}, qualification, industry_of, last_year
         ),
+        "Matching_Capacities": generate_capacities(suppliers, buyers),
     }
 
 

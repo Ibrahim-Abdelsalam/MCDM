@@ -1,0 +1,1086 @@
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=0.72in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{parskip}
+
+\setlength{\parindent}{0pt}
+\emergencystretch=3em
+\allowdisplaybreaks
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\code}[1]{\texttt{#1}}
+\definecolor{okgreen}{RGB}{16,120,74}
+\definecolor{warnred}{RGB}{185,28,28}
+\definecolor{notebox}{RGB}{244,247,251}
+
+\title{Detailed Step-by-Step Calculation Report:\\Many-to-Many Stable Matching (Seed 42, Automotive 2023)}
+\author{Prepared by Epsilon ($\varepsilon$)}
+\date{January 2, 2027}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\large Complete mathematical and numerical audit of inputs, AHP eigenvector weights, every TOPSIS intermediate matrix,\\
+strict preferences, the 0--1 integer program (\code{213} variables, \code{233} constraints), Price of Stability,\\
+objective $Z = 6.3362$, and exhaustive 61-pair stability proof
+\end{center}
+
+\vspace{0.4em}
+\noindent\fcolorbox{gray!45}{notebox}{%
+  \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+  \small\textbf{Reproducibility note.} Every number, matrix, equation, constraint count, and audit result in this report is computed directly from branch \code{matching-test-suite} using default parameters: \code{seed = 42}, \code{industry = Automotive}, \code{year = 2023}, \code{n\_suppliers = 15}, \code{n\_buyers = 5}, \code{tfn\_delta = 1}, \code{weight\_source = crisp\_ahp}, \code{ranking\_method = TOPSIS}, $\omega = 0.5$, and default capacities $q_b = q_s = 2$ (sheet~18, \code{Matching\_Capacities}). There is no Machine Learning stage in the pipeline: execution flows strictly from mandatory qualification gates to bi-directional MCDM scoring to two-sided stable matching.
+  \end{minipage}}
+\vspace{0.4em}
+
+\tableofcontents
+\newpage
+
+\section*{Executive Summary and Symbol Glossary}
+\addcontentsline{toc}{section}{Executive Summary and Symbol Glossary}
+This report explains \textbf{every step and formula} behind the default Gurobi Matching run so a reader, supervisor, or defense examiner can reproduce any number by hand. In one sentence, the model asks:
+\begin{quote}
+\emph{Among 5 qualified Automotive buyers and 15 qualified Automotive suppliers in 2023 (each limited to 2 partners, with 4 terminated pairs forbidden), which subset of contracts maximizes total combined satisfaction $Z$ while guaranteeing that \textbf{no unmatched pair wants to break away}?}
+\end{quote}
+
+\textbf{Headline Run Summary}
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}L{0.34\linewidth}L{0.26\linewidth}Y@{}}
+\toprule
+Model Property & Exact Value & Formula / Plain Meaning \\
+\midrule
+Qualified Buyers $|B|$ & $5$ & All 5 pass 2023 gates ($\ge 4.0$) \\
+Qualified Suppliers $|S|$ & $15$ & All 15 pass 2023 gates ($\ge 4.0$) \\
+All Possible Pairs $|B \times S|$ & $75$ & $5 \times 15$ Cartesian product \\
+Terminated (Barred) Pairs & $4$ & \code{STREAM = 11}, rate $5\%$, $\text{end\_year} \le 2023$ \\
+Acceptable Pairs $|A|$ & \textbf{71} & $75 - 4 = 71$ eligible contracts \\
+Capacities ($q_b, q_s$) & $2$ each & Default from \code{Matching\_Capacities} \\
+Buyer Weight $\omega$ & $0.5$ & Equal weight on $u$ and $v$ \\
+Binary Decision Variables & \textbf{213} & $3|A| = 3 \times 71$ ($x, y, z$) \\
+Base Constraints (C1--C5) & \textbf{233} & $|B| + |S| + 3|A| = 5 + 15 + 213$ \\
+Matched Pairs $|M|$ & $10$ & All 5 buyers fill both slots ($5 \times 2$) \\
+Stable Optimal Objective $Z$ & \textbf{6.336194} ($\approx \mathbf{6.3362}$) & $\sum_{(b,s)\in A} w_{bs}\,x_{bs}$ \\
+Unrestricted Max-Weight $Z_{\text{unres}}$ & $6.459410$ & Without C3--C5; creates 6 blocking pairs \\
+Price of Stability ($\Delta Z$) & $0.123216$ (1.91\%) & Satisfaction cost of enforcing stability \\
+Other Optimal Stable Matchings & $0$ & Unique global stable optimum \\
+Stability Audit (61 unmatched) & \textcolor{okgreen}{\textbf{PASS (0 blocking)}} & Verified independently of Gurobi \\
+Gurobi Nodes / Simplex Iters / Gap & 0 / 0 / 0.0 & Proven exact at root node \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Complete Mathematical Symbol Glossary}
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\linewidth}{@{}L{0.15\linewidth}L{0.25\linewidth}Y@{}}
+\toprule
+Symbol & Domain / Source & Meaning \\
+\midrule
+$B,\ S$ & Sets, $|B|=5, |S|=15$ & Qualified buyers and suppliers in the selected industry and year $T = 2023$. \\
+$A$ & $A \subseteq B \times S$, $|A|=71$ & Acceptable pairs: same industry, both qualified, and not terminated by year $T$. \\
+$q_b,\ q_s$ & Integers $\ge 1$ (default $2$) & Maximum number of partners buyer $b$ or supplier $s$ may hold. \\
+$M,\ \lambda_{\max}$ & $9\times 9$ matrix, $\lambda_{\max}\ge 9$ & Saaty reciprocal AHP pairwise matrix and its principal eigenvalue. \\
+$CI,\ CR$ & $CR \le 0.10$ & AHP Consistency Index $(\lambda_{\max}-9)/8$ and Ratio $CI / 1.45$. \\
+$X,\ R,\ \tilde{V}$ & $m\times 9$ matrices & TOPSIS raw ratings, vector-normalized matrix, and weighted normalized matrix. \\
+$A^+,\ A^-$ & $9$-element vectors & Positive Ideal Solution (best per criterion) and Negative Ideal Solution (worst). \\
+$D_i^+,\ D_i^-$ & $\ge 0$ & Euclidean distances from alternative $i$ to $A^+$ and $A^-$. \\
+$u_{bs},\ v_{bs}$ & $(0, 1]$ (floor $10^{-4}$) & Buyer $b$'s TOPSIS score for supplier $s$ and supplier $s$'s TOPSIS score for buyer $b$. \\
+$\omega,\ w_{bs}$ & $0 \le \omega \le 1$, default $0.5$ & Buyer weight and blended pair score $w_{bs} = \omega u_{bs} + (1-\omega)v_{bs}$. \\
+$S_b^+(s),\ B_s^+(b)$ & Subsets of $S,\ B$ & Acceptable partners strictly preferred to $s$ by buyer $b$ (or to $b$ by supplier $s$). \\
+$x_{bs}$ & $\{0, 1\}$ ($71$ vars) & Match switch: $1$ if buyer $b$ and supplier $s$ are matched, else $0$. \\
+$y_{bs},\ z_{bs}$ & $\{0, 1\}$ ($71$ vars each) & Fullness indicators: $1$ if buyer $b$ (or supplier $s$) holds $q$ strictly better partners. \\
+$Z$ & Real $\ge 0$ & Objective value: total combined satisfaction $\sum_{(b,s)\in A} w_{bs} x_{bs}$. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\newpage
+
+\section{Criteria Catalog, RNG Streams, Qualification Gates, and Acceptable Pairs}
+\label{sec:entities}
+\subsection{Complete 18-Criterion Catalog (Suppliers S1--S9, Buyers B1--B9)}
+The short codes below are used in every matrix table so columns fit comfortably inside the page margins. Only \code{S2*} (\code{Cost / Price Competitiveness}) is a \textbf{cost} criterion (lower raw value is better); the other 17 criteria are \textbf{benefit} criteria (higher raw value is better).
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.1}
+\begin{tabularx}{\linewidth}{@{}L{0.08\linewidth}L{0.10\linewidth}YL{0.13\linewidth}L{0.20\linewidth}@{}}
+\toprule
+Code & Side & Exact Criterion Name & Direction & Mandatory Gate ($<4.0$) \\
+\midrule
+\code{S1} & Supplier & Compliance and Sustainability & Benefit (max) & Yes (fail if $<4.0$) \\
+\code{S2*} & Supplier & Cost / Price Competitiveness & Cost (min) & No \\
+\code{S3} & Supplier & Delivery Performance & Benefit (max) & No \\
+\code{S4} & Supplier & Experience and Track Record & Benefit (max) & No \\
+\code{S5} & Supplier & Financial Stability & Benefit (max) & No \\
+\code{S6} & Supplier & Flexibility & Benefit (max) & Yes (fail if $<4.0$) \\
+\code{S7} & Supplier & Quality Performance & Benefit (max) & Yes (fail if $<4.0$) \\
+\code{S8} & Supplier & Systems Integration & Benefit (max) & No \\
+\code{S9} & Supplier & Technical Capability / Process Capability & Benefit (max) & No \\
+\midrule
+\code{B1} & Buyer & Compliance \& Regulatory Standards & Benefit (max) & Yes (fail if $<4.0$) \\
+\code{B2} & Buyer & Demand Stability \& Predictability & Benefit (max) & No \\
+\code{B3} & Buyer & Financial Stability \& Creditworthiness & Benefit (max) & Yes (fail if $<4.0$) \\
+\code{B4} & Buyer & Long-Term Strategic Value & Benefit (max) & No \\
+\code{B5} & Buyer & Market Reputation \& Brand Impact & Benefit (max) & No \\
+\code{B6} & Buyer & Order Volume \& Growth Potential & Benefit (max) & No \\
+\code{B7} & Buyer & Payment Performance & Benefit (max) & No \\
+\code{B8} & Buyer & Responsiveness \& Collaboration & Benefit (max) & No \\
+\code{B9} & Buyer & Technical Sophistication (Systems) & Benefit (max) & No \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Deterministic RNG Stream Isolation}
+Every layer draws from its own independent \code{numpy} \code{SeedSequence([seed, stream\_id])}. Changing matching parameters never perturbs the 7 underlying workbook streams:
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lcl@{}}
+\toprule
+Stream Name & ID & What It Controls \\
+\midrule
+\code{entities} & 1 & Company labels (industry, country, size, active/inactive) \\
+\code{events} & 2 & Exogenous positive and negative shock events (2018--2023) \\
+\code{raw} & 3 & Baseline multi-year criterion ratings (1.0--10.0) \\
+\code{ahp} & 5 & Expert Saaty pairwise comparison matrices (CR $\le 0.10$) \\
+\code{dematel} & 6 & Integer 0--4 DEMATEL direct-influence matrices \\
+\code{ratings} & 7 & Fuzzy TOPSIS linguistic ratings (5-level scale) \\
+\code{matrix} & 10 & Standalone synthetic decision matrix helper \\
+\code{matching (Phase 2)} & 11 & Terminated pairs and end years (isolated from sheets 1--17) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Full 2023 Qualification Gate Audit and Default Capacities}
+A company passes year 2023 if and only if \emph{every} mandatory gate criterion scores $\ge 4.0$. All 5 buyers and all 15 suppliers pass with comfortable margins, and every entity receives \code{DEFAULT\_CAPACITY = 2} from sheet~18 (\code{Matching\_Capacities}).
+
+\textbf{Table 1A: Buyers ($B$, $|B|=5$) --- All Mandatory Gate Scores in 2023}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llllcccc@{}}
+\toprule
+Buyer ID & Country & Size & Status & B1 (Gate) & B3 (Gate) & Qualified & $q_b$ \\
+\midrule
+\code{BUY-00001} & UK & Large & Active & 6.78 & 5.66 & Yes & 2 \\
+\code{BUY-00002} & Switzerland & Small & Active & 7.09 & 7.06 & Yes & 2 \\
+\code{BUY-00003} & Chile & Enterprise & Active & 6.38 & 8.97 & Yes & 2 \\
+\code{BUY-00004} & Canada & Medium & Active & 6.84 & 5.56 & Yes & 2 \\
+\code{BUY-00005} & Jordan & Small & Active & 8.41 & 7.03 & Yes & 2 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\textbf{Table 1B: Suppliers ($S$, $|S|=15$) --- All Mandatory Gate Scores in 2023}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llllccccc@{}}
+\toprule
+Supplier ID & Country & Size & Status & S1 (Gate) & S6 (Gate) & S7 (Gate) & Qualified & $q_s$ \\
+\midrule
+\code{SUP-00001} & Mexico & Large & Active & 6.50 & 5.44 & 10.00 & Yes & 2 \\
+\code{SUP-00002} & Canada & Medium & Active & 7.42 & 6.65 & 9.94 & Yes & 2 \\
+\code{SUP-00003} & UAE & Large & Active & 7.62 & 6.33 & 10.00 & Yes & 2 \\
+\code{SUP-00004} & Switzerland & Small & Active & 6.77 & 5.72 & 9.90 & Yes & 2 \\
+\code{SUP-00005} & Thailand & Small & Active & 7.25 & 6.04 & 9.91 & Yes & 2 \\
+\code{SUP-00006} & Singapore & Medium & Active & 7.64 & 5.96 & 9.95 & Yes & 2 \\
+\code{SUP-00007} & Germany & Medium & Active & 5.37 & 4.44 & 8.87 & Yes & 2 \\
+\code{SUP-00008} & Japan & Large & Active & 7.09 & 5.88 & 10.00 & Yes & 2 \\
+\code{SUP-00009} & Sweden & Small & Active & 8.95 & 4.86 & 9.94 & Yes & 2 \\
+\code{SUP-00010} & South Korea & Large & Active & 8.58 & 4.32 & 9.96 & Yes & 2 \\
+\code{SUP-00011} & Canada & Enterprise & Active & 7.11 & 7.47 & 10.00 & Yes & 2 \\
+\code{SUP-00012} & Taiwan & Enterprise & Active & 7.50 & 4.63 & 9.70 & Yes & 2 \\
+\code{SUP-00013} & Vietnam & Medium & Active & 4.93 & 5.70 & 9.95 & Yes & 2 \\
+\code{SUP-00014} & USA & Medium & Active & 7.58 & 6.47 & 9.96 & Yes & 2 \\
+\code{SUP-00015} & Spain & Large & Active & 6.25 & 6.23 & 9.99 & Yes & 2 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\subsection{Terminated Pairs and Acceptable Set $A$}
+The generator draws \code{TERMINATED\_RATE = 0.05} of all $5 \times 15 = 75$ same-industry pairs without replacement using \code{SeedSequence([42, 11])}:
+\[
+n_{\text{terminated}} = \max\!\bigl(1,\ \mathrm{round}(0.05 \times 75)\bigr) = \max(1,\ \mathrm{round}(3.75)) = 4.
+\]
+\begin{center}
+\small
+\begin{tabular}{@{}cccc@{}}
+\toprule
+Pair Index (of 0--74) & Buyer ID & Supplier ID & Termination Year (\code{end\_year}) \\
+\midrule
+1 & \code{BUY-00001} & \code{SUP-00002} & 2019 ($\le 2023$, barred) \\
+33 & \code{BUY-00003} & \code{SUP-00004} & 2022 ($\le 2023$, barred) \\
+36 & \code{BUY-00003} & \code{SUP-00007} & 2018 ($\le 2023$, barred) \\
+59 & \code{BUY-00004} & \code{SUP-00015} & 2022 ($\le 2023$, barred) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Removing these 4 terminated contracts leaves the acceptable set:
+\[
+|A| = |B| \times |S| - 4 = 75 - 4 = \mathbf{71}.
+\]
+
+\section{Deep Step-by-Step Crisp AHP Derivation and All 20 Companies' Weights}
+\label{sec:ahp}
+Each company has 1 dedicated expert who evaluates the \emph{opposite} side's 9 criteria using Saaty's 1--9 reciprocal scale ($M_{ij} = 1/M_{ji}$, $M_{ii} = 1$). The criterion weights satisfy the principal eigenvalue equation $M w = \lambda_{\max} w$ normalized to $\sum_{j=1}^9 w_j = 1$, and must pass Saaty's consistency limit $CR = CI / RI_9 \le 0.10$ with $RI_9 = 1.45$.
+
+\subsection{Full Worked AHP Example: \code{BUY-00003} (\code{EXP-00003}, 2023)}
+\textbf{Step 1 --- Complete $9 \times 9$ Saaty Reciprocal Matrix $M$ for \code{BUY-00003} (\code{EXP-00003}, supplier criteria S1--S9):}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+ & \code{S1} & \code{S2*} & \code{S3} & \code{S4} & \code{S5} & \code{S6} & \code{S7} & \code{S8} & \code{S9} \\
+\midrule
+\code{S1} & 1 & 2 & 1/3 & 1 & 1/3 & 4 & 1/5 & 2 & 1/2 \\
+\code{S2*} & 1/2 & 1 & 1/2 & 1/7 & 1/2 & 2 & 1/3 & 1 & 1/6 \\
+\code{S3} & 3 & 2 & 1 & 1/2 & 1 & 2 & 1/3 & 2 & 1/3 \\
+\code{S4} & 1 & 7 & 2 & 1 & 1 & 5 & 1 & 4 & 1/2 \\
+\code{S5} & 3 & 2 & 1 & 1 & 1 & 1 & 1/2 & 3 & 1 \\
+\code{S6} & 1/4 & 1/2 & 1/2 & 1/5 & 1 & 1 & 1 & 1 & 1/3 \\
+\code{S7} & 5 & 3 & 3 & 1 & 2 & 1 & 1 & 5 & 1 \\
+\code{S8} & 1/2 & 1 & 1/2 & 1/4 & 1/3 & 1 & 1/5 & 1 & 1/8 \\
+\code{S9} & 2 & 6 & 3 & 2 & 1 & 3 & 1 & 8 & 1 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\textbf{Step 2 --- Principal Eigenvector Verification ($M w = \lambda_{\max} w$) and Consistency Check:}
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Code & Criterion Name & Weight $w_i$ & $(Mw)_i = \sum_j M_{ij} w_j$ & Ratio $(Mw)_i / w_i$ \\
+\midrule
+\code{S1} & Compliance and Sustainability & 0.085950 & 0.866004 & 10.075714 \\
+\code{S2*} & Cost / Price Competitiveness & 0.047065 & 0.474211 & 10.075714 \\
+\code{S3} & Delivery Performance & 0.096597 & 0.973279 & 10.075714 \\
+\code{S4} & Experience and Track Record & 0.161492 & 1.627147 & 10.075714 \\
+\code{S5} & Financial Stability & 0.119079 & 1.199808 & 10.075714 \\
+\code{S6} & Flexibility & 0.059386 & 0.598359 & 10.075714 \\
+\code{S7} & Quality Performance & 0.188623 & 1.900511 & 10.075714 \\
+\code{S8} & Systems Integration & 0.037578 & 0.378621 & 10.075714 \\
+\code{S9} & Technical Capability / Process Capability & 0.204231 & 2.057774 & 10.075714 \\
+\midrule
+ & \textbf{Sum / Mean} & \textbf{1.000000} & — & $\lambda_{\max} = \mathbf{10.075714}$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Every ratio $(Mw)_i / w_i$ equals $\lambda_{\max}$ to 6 decimals, confirming $w$ is the exact principal eigenvector. Computing $CI$ and $CR$:
+\begin{align*}
+CI &= \frac{\lambda_{\max} - n}{n - 1} = \frac{10.075714 - 9}{9 - 1} = \frac{1.075714}{8} = 0.134464, \\
+CR &= \frac{CI}{RI_9} = \frac{0.134464}{1.45} = \mathbf{0.092734} \le 0.10 \quad\checkmark\ \text{(consistent)}.
+\end{align*}
+
+\subsection{Complete AHP Weights and Consistency for All 5 Buyers (Judging S1--S9)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc|ccc@{}}
+\toprule
+Company (Expert) & \code{S1} & \code{S2*} & \code{S3} & \code{S4} & \code{S5} & \code{S6} & \code{S7} & \code{S8} & \code{S9} & $\lambda_{\max}$ & $CI$ & $CR$ \\
+\midrule
+\code{B1} (\code{EXP-00001}) & 0.1585 & 0.1025 & 0.1254 & 0.0428 & 0.1565 & 0.0406 & 0.1350 & 0.1657 & 0.0731 & 9.7588 & 0.0948 & 0.0654 \\
+\code{B2} (\code{EXP-00002}) & 0.0554 & 0.1051 & 0.1186 & 0.1795 & 0.1401 & 0.0958 & 0.0870 & 0.0342 & 0.1843 & 9.5107 & 0.0638 & 0.0440 \\
+\code{B3} (\code{EXP-00003}) & 0.0859 & 0.0471 & 0.0966 & 0.1615 & 0.1191 & 0.0594 & 0.1886 & 0.0376 & 0.2042 & 10.0757 & 0.1345 & 0.0927 \\
+\code{B4} (\code{EXP-00004}) & 0.1648 & 0.0622 & 0.0986 & 0.0326 & 0.1018 & 0.1587 & 0.1894 & 0.0939 & 0.0980 & 9.3639 & 0.0455 & 0.0314 \\
+\code{B5} (\code{EXP-00005}) & 0.0663 & 0.0282 & 0.2650 & 0.0754 & 0.0963 & 0.0965 & 0.1350 & 0.0829 & 0.1544 & 9.5903 & 0.0738 & 0.0509 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\subsection{Complete AHP Weights and Consistency for All 15 Suppliers (Judging B1--B9)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc|ccc@{}}
+\toprule
+Company (Expert) & \code{B1} & \code{B2} & \code{B3} & \code{B4} & \code{B5} & \code{B6} & \code{B7} & \code{B8} & \code{B9} & $\lambda_{\max}$ & $CI$ & $CR$ \\
+\midrule
+\code{S1} (\code{EXP-00006}) & 0.0487 & 0.2016 & 0.1245 & 0.0874 & 0.1632 & 0.0825 & 0.0568 & 0.0430 & 0.1923 & 9.5722 & 0.0715 & 0.0493 \\
+\code{S2} (\code{EXP-00007}) & 0.1239 & 0.1213 & 0.2124 & 0.0600 & 0.0543 & 0.0470 & 0.0478 & 0.2511 & 0.0821 & 9.5562 & 0.0695 & 0.0479 \\
+\code{S3} (\code{EXP-00008}) & 0.0708 & 0.0833 & 0.2029 & 0.0931 & 0.1627 & 0.0799 & 0.0350 & 0.1005 & 0.1720 & 9.5715 & 0.0714 & 0.0493 \\
+\code{S4} (\code{EXP-00009}) & 0.1036 & 0.2419 & 0.1784 & 0.1012 & 0.1713 & 0.0860 & 0.0254 & 0.0374 & 0.0547 & 9.3609 & 0.0451 & 0.0311 \\
+\code{S5} (\code{EXP-00010}) & 0.0843 & 0.0883 & 0.2704 & 0.1462 & 0.0602 & 0.0405 & 0.0527 & 0.0553 & 0.2021 & 9.4469 & 0.0559 & 0.0385 \\
+\code{S6} (\code{EXP-00011}) & 0.0366 & 0.2405 & 0.1989 & 0.1193 & 0.0457 & 0.0503 & 0.0312 & 0.2311 & 0.0464 & 9.3622 & 0.0453 & 0.0312 \\
+\code{S7} (\code{EXP-00012}) & 0.0959 & 0.1778 & 0.1781 & 0.0414 & 0.1155 & 0.1737 & 0.0943 & 0.0825 & 0.0407 & 9.5281 & 0.0660 & 0.0455 \\
+\code{S8} (\code{EXP-00013}) & 0.1026 & 0.1428 & 0.1000 & 0.2238 & 0.0707 & 0.0892 & 0.1355 & 0.0821 & 0.0533 & 9.4895 & 0.0612 & 0.0422 \\
+\code{S9} (\code{EXP-00014}) & 0.0492 & 0.3848 & 0.0422 & 0.0720 & 0.1216 & 0.0855 & 0.1143 & 0.0693 & 0.0612 & 9.4067 & 0.0508 & 0.0351 \\
+\code{S10} (\code{EXP-00015}) & 0.0719 & 0.0883 & 0.0754 & 0.3685 & 0.0747 & 0.1134 & 0.0934 & 0.0283 & 0.0860 & 9.7285 & 0.0911 & 0.0628 \\
+\code{S11} (\code{EXP-00016}) & 0.0635 & 0.0749 & 0.2577 & 0.0577 & 0.2364 & 0.0519 & 0.0356 & 0.1374 & 0.0850 & 10.0023 & 0.1253 & 0.0864 \\
+\code{S12} (\code{EXP-00017}) & 0.0695 & 0.1087 & 0.1238 & 0.1152 & 0.0362 & 0.2383 & 0.0739 & 0.0629 & 0.1715 & 9.8844 & 0.1105 & 0.0762 \\
+\code{S13} (\code{EXP-00018}) & 0.0895 & 0.1992 & 0.1089 & 0.1015 & 0.0978 & 0.0814 & 0.1599 & 0.0357 & 0.1262 & 9.4190 & 0.0524 & 0.0361 \\
+\code{S14} (\code{EXP-00019}) & 0.0480 & 0.1968 & 0.0969 & 0.1956 & 0.0325 & 0.1922 & 0.0882 & 0.0941 & 0.0557 & 9.8528 & 0.1066 & 0.0735 \\
+\code{S15} (\code{EXP-00020}) & 0.0807 & 0.0921 & 0.2364 & 0.1017 & 0.1315 & 0.0486 & 0.1384 & 0.0680 & 0.1027 & 9.3547 & 0.0443 & 0.0306 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\textit{All 20 experts pass $CR \le 0.10$; their unrounded eigenvector weights feed TOPSIS directly inside \code{scores.py}.}
+
+\section{Complete Step-by-Step TOPSIS Calculations (Every Intermediate Matrix)}
+\label{sec:topsis}
+Given raw ratings $X$ ($m$ alternatives $\times$ $9$ criteria) and weight vector $w$ ($\sum_j w_j = 1$), TOPSIS performs five exact steps:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Vector normalization:} $r_{ij} = x_{ij} / \sqrt{\sum_{k=1}^{m} x_{kj}^2}$.
+\item \textbf{Weighted normalized matrix:} $\tilde{v}_{ij} = w_j \cdot r_{ij}$.
+\item \textbf{Ideal solutions:} Benefit criteria use $A_j^+ = \max_i \tilde{v}_{ij}$, $A_j^- = \min_i \tilde{v}_{ij}$. Cost criterion \code{S2*} reverses them: $A_j^+ = \min_i \tilde{v}_{ij}$, $A_j^- = \max_i \tilde{v}_{ij}$.
+\item \textbf{Euclidean distances:} $D_i^+ = \sqrt{\sum_{j=1}^{9} (\tilde{v}_{ij} - A_j^+)^2}$ and $D_i^- = \sqrt{\sum_{j=1}^{9} (\tilde{v}_{ij} - A_j^-)^2}$.
+\item \textbf{Closeness score:} $C_i = D_i^- / (D_i^+ + D_i^-)$, clipped to $[\text{\code{MIN\_SATISFACTION}} = 10^{-4},\ 1]$ in \code{scores.py}.
+\end{enumerate}
+
+\subsection{Walkthrough A: \code{BUY-00003} Evaluating All 15 Suppliers ($u_{\text{B3}, s}$)}
+\textbf{Table 3A: Raw 2023 Supplier Ratings Matrix $X$ ($15 \times 9$), Sum of Squares, and Denominators}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Supplier & \code{S1} & \code{S2*} & \code{S3} & \code{S4} & \code{S5} & \code{S6} & \code{S7} & \code{S8} & \code{S9} \\
+\midrule
+\code{S1} & 6.50 & 7.06 & 9.91 & 6.77 & 7.17 & 5.44 & 10.00 & 9.68 & 10.00 \\
+\code{S2} & 7.42 & 6.28 & 10.00 & 8.66 & 8.62 & 6.65 & 9.94 & 9.03 & 10.00 \\
+\code{S3} & 7.62 & 5.82 & 8.31 & 8.36 & 8.87 & 6.33 & 10.00 & 8.38 & 9.43 \\
+\code{S4} & 6.77 & 5.11 & 9.43 & 5.30 & 5.69 & 5.72 & 9.90 & 6.33 & 9.91 \\
+\code{S5} & 7.25 & 4.60 & 9.94 & 6.35 & 6.94 & 6.04 & 9.91 & 7.74 & 9.95 \\
+\code{S6} & 7.64 & 7.11 & 9.97 & 8.41 & 9.04 & 5.96 & 9.95 & 8.85 & 10.00 \\
+\code{S7} & 5.37 & 7.06 & 8.07 & 6.66 & 6.56 & 4.44 & 8.87 & 6.53 & 9.55 \\
+\code{S8} & 7.09 & 7.55 & 9.90 & 6.75 & 7.21 & 5.88 & 10.00 & 7.63 & 9.67 \\
+\code{S9} & 8.95 & 7.29 & 8.78 & 6.70 & 7.17 & 4.86 & 9.94 & 7.20 & 9.25 \\
+\code{S10} & 8.58 & 7.15 & 8.65 & 8.62 & 9.30 & 4.32 & 9.96 & 8.35 & 9.12 \\
+\code{S11} & 7.11 & 6.72 & 10.00 & 7.93 & 8.34 & 7.47 & 10.00 & 9.94 & 9.88 \\
+\code{S12} & 7.50 & 8.99 & 8.81 & 6.79 & 7.34 & 4.63 & 9.70 & 7.38 & 9.40 \\
+\code{S13} & 4.93 & 7.77 & 9.89 & 8.70 & 9.32 & 5.70 & 9.95 & 8.95 & 9.91 \\
+\code{S14} & 7.58 & 8.55 & 10.00 & 7.66 & 8.11 & 6.47 & 9.96 & 8.60 & 10.00 \\
+\code{S15} & 6.25 & 6.78 & 9.94 & 6.88 & 7.35 & 6.23 & 9.99 & 7.89 & 9.98 \\
+\midrule
+$\sum x_{kj}^2$ & 772.59 & 737.51 & 1343.67 & 829.66 & 929.66 & 505.58 & 1462.80 & 1015.77 & 1423.37 \\
+$\sqrt{\sum x_{kj}^2}$ & 27.7954 & 27.1572 & 36.6561 & 28.8038 & 30.4903 & 22.4851 & 38.2466 & 31.8711 & 37.7275 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\textit{Worked cell check for \code{S6}, criterion \code{S1}:} 
+$r_{\text{S6},\text{S1}} = \frac{7.64}{27.7954} = 0.27487$, 
+and $\tilde{v}_{\text{S6},\text{S1}} = 0.0859 \times 0.27487 = 0.02362$.
+
+\textbf{Table 3B: Vector-Normalized Matrix $R$ ($r_{ij} = x_{ij} / \sqrt{\sum x_{kj}^2}$, $15 \times 9$)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Supplier & \code{S1} & \code{S2*} & \code{S3} & \code{S4} & \code{S5} & \code{S6} & \code{S7} & \code{S8} & \code{S9} \\
+\midrule
+\code{S1} & 0.2339 & 0.2600 & 0.2704 & 0.2350 & 0.2352 & 0.2419 & 0.2615 & 0.3037 & 0.2651 \\
+\code{S2} & 0.2670 & 0.2312 & 0.2728 & 0.3007 & 0.2827 & 0.2958 & 0.2599 & 0.2833 & 0.2651 \\
+\code{S3} & 0.2741 & 0.2143 & 0.2267 & 0.2902 & 0.2909 & 0.2815 & 0.2615 & 0.2629 & 0.2500 \\
+\code{S4} & 0.2436 & 0.1882 & 0.2573 & 0.1840 & 0.1866 & 0.2544 & 0.2588 & 0.1986 & 0.2627 \\
+\code{S5} & 0.2608 & 0.1694 & 0.2712 & 0.2205 & 0.2276 & 0.2686 & 0.2591 & 0.2429 & 0.2637 \\
+\code{S6} & 0.2749 & 0.2618 & 0.2720 & 0.2920 & 0.2965 & 0.2651 & 0.2602 & 0.2777 & 0.2651 \\
+\code{S7} & 0.1932 & 0.2600 & 0.2202 & 0.2312 & 0.2152 & 0.1975 & 0.2319 & 0.2049 & 0.2531 \\
+\code{S8} & 0.2551 & 0.2780 & 0.2701 & 0.2343 & 0.2365 & 0.2615 & 0.2615 & 0.2394 & 0.2563 \\
+\code{S9} & 0.3220 & 0.2684 & 0.2395 & 0.2326 & 0.2352 & 0.2161 & 0.2599 & 0.2259 & 0.2452 \\
+\code{S10} & 0.3087 & 0.2633 & 0.2360 & 0.2993 & 0.3050 & 0.1921 & 0.2604 & 0.2620 & 0.2417 \\
+\code{S11} & 0.2558 & 0.2474 & 0.2728 & 0.2753 & 0.2735 & 0.3322 & 0.2615 & 0.3119 & 0.2619 \\
+\code{S12} & 0.2698 & 0.3310 & 0.2403 & 0.2357 & 0.2407 & 0.2059 & 0.2536 & 0.2316 & 0.2492 \\
+\code{S13} & 0.1774 & 0.2861 & 0.2698 & 0.3020 & 0.3057 & 0.2535 & 0.2602 & 0.2808 & 0.2627 \\
+\code{S14} & 0.2727 & 0.3148 & 0.2728 & 0.2659 & 0.2660 & 0.2877 & 0.2604 & 0.2698 & 0.2651 \\
+\code{S15} & 0.2249 & 0.2497 & 0.2712 & 0.2389 & 0.2411 & 0.2771 & 0.2612 & 0.2476 & 0.2645 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\textbf{Table 3C: Weighted Normalized Matrix $\tilde{V}$ ($\tilde{v}_{ij} = w_j r_{ij}$), Weights, and Ideals $A^+, A^-$}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3.8pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Supplier & \code{S1} & \code{S2*} & \code{S3} & \code{S4} & \code{S5} & \code{S6} & \code{S7} & \code{S8} & \code{S9} \\
+\midrule
+$w_j$ (\code{B3}) & 0.0859 & 0.0471 & 0.0966 & 0.1615 & 0.1191 & 0.0594 & 0.1886 & 0.0376 & 0.2042 \\
+\midrule
+\code{S1} & 0.02010 & 0.01224 & 0.02611 & 0.03796 & 0.02800 & 0.01437 & 0.04932 & 0.01141 & 0.05413 \\
+\code{S2} & 0.02294 & 0.01088 & 0.02635 & 0.04855 & 0.03367 & 0.01756 & 0.04902 & 0.01065 & 0.05413 \\
+\code{S3} & 0.02356 & 0.01009 & 0.02190 & 0.04687 & 0.03464 & 0.01672 & 0.04932 & 0.00988 & 0.05105 \\
+\code{S4} & 0.02093 & 0.00886 & 0.02485 & 0.02972 & 0.02222 & 0.01511 & 0.04882 & 0.00746 & 0.05365 \\
+\code{S5} & 0.02242 & 0.00797 & 0.02619 & 0.03560 & 0.02710 & 0.01595 & 0.04887 & 0.00913 & 0.05386 \\
+\code{S6} & 0.02362 & 0.01232 & 0.02627 & 0.04715 & 0.03531 & 0.01574 & 0.04907 & 0.01043 & 0.05413 \\
+\code{S7} & 0.01661 & 0.01224 & 0.02127 & 0.03734 & 0.02562 & 0.01173 & 0.04374 & 0.00770 & 0.05170 \\
+\code{S8} & 0.02192 & 0.01308 & 0.02609 & 0.03784 & 0.02816 & 0.01553 & 0.04932 & 0.00900 & 0.05235 \\
+\code{S9} & 0.02768 & 0.01263 & 0.02314 & 0.03756 & 0.02800 & 0.01284 & 0.04902 & 0.00849 & 0.05007 \\
+\code{S10} & 0.02653 & 0.01239 & 0.02279 & 0.04833 & 0.03632 & 0.01141 & 0.04912 & 0.00985 & 0.04937 \\
+\code{S11} & 0.02199 & 0.01165 & 0.02635 & 0.04446 & 0.03257 & 0.01973 & 0.04932 & 0.01172 & 0.05348 \\
+\code{S12} & 0.02319 & 0.01558 & 0.02322 & 0.03807 & 0.02867 & 0.01223 & 0.04784 & 0.00870 & 0.05089 \\
+\code{S13} & 0.01524 & 0.01347 & 0.02606 & 0.04878 & 0.03640 & 0.01505 & 0.04907 & 0.01055 & 0.05365 \\
+\code{S14} & 0.02344 & 0.01482 & 0.02635 & 0.04295 & 0.03167 & 0.01709 & 0.04912 & 0.01014 & 0.05413 \\
+\code{S15} & 0.01933 & 0.01175 & 0.02619 & 0.03857 & 0.02871 & 0.01645 & 0.04927 & 0.00930 & 0.05402 \\
+\midrule
+$A_j^+$ (PIS) & 0.02768 & 0.00797 & 0.02635 & 0.04878 & 0.03640 & 0.01973 & 0.04932 & 0.01172 & 0.05413 \\
+$A_j^-$ (NIS) & 0.01524 & 0.01558 & 0.02127 & 0.02972 & 0.02222 & 0.01141 & 0.04374 & 0.00746 & 0.04937 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\textit{Note the cost criterion reversal on \code{S2*}: $A^+_{\text{S2*}} = \min = 0.00797$ and $A^-_{\text{S2*}} = \max = 0.01558$.}
+
+\textbf{Wrapped 3-terms-per-line expansion for \code{BUY-00003 -> SUP-00002}:}
+\begin{align*}
+(D^+)^2 &= (0.0229-0.0277)^2 + (0.0109-0.0080)^2 + (0.0264-0.0264)^2 \\
+        &\quad + (0.0486-0.0488)^2 + (0.0337-0.0364)^2 + (0.0176-0.0197)^2 \\
+        &\quad + (0.0490-0.0493)^2 + (0.0106-0.0117)^2 + (0.0541-0.0541)^2 = 0.000044 \implies D^+ = 0.006657, \\
+(D^-)^2 &= (0.0229-0.0152)^2 + (0.0109-0.0156)^2 + (0.0264-0.0213)^2 \\
+        &\quad + (0.0486-0.0297)^2 + (0.0337-0.0222)^2 + (0.0176-0.0114)^2 \\
+        &\quad + (0.0490-0.0437)^2 + (0.0106-0.0075)^2 + (0.0541-0.0494)^2 = 0.000692 \implies D^- = 0.026298, \\
+u_{\text{B3},\text{S2}} &= \frac{0.026298}{0.006657 + 0.026298} = \frac{0.026298}{0.032955} = \mathbf{0.798000}.
+\end{align*}
+\textbf{Wrapped 3-terms-per-line expansion for \code{BUY-00003 -> SUP-00006}:}
+\begin{align*}
+(D^+)^2 &= (0.0236-0.0277)^2 + (0.0123-0.0080)^2 + (0.0263-0.0264)^2 \\
+        &\quad + (0.0472-0.0488)^2 + (0.0353-0.0364)^2 + (0.0157-0.0197)^2 \\
+        &\quad + (0.0491-0.0493)^2 + (0.0104-0.0117)^2 + (0.0541-0.0541)^2 = 0.000057 \implies D^+ = 0.007536, \\
+(D^-)^2 &= (0.0236-0.0152)^2 + (0.0123-0.0156)^2 + (0.0263-0.0213)^2 \\
+        &\quad + (0.0472-0.0297)^2 + (0.0353-0.0222)^2 + (0.0157-0.0114)^2 \\
+        &\quad + (0.0491-0.0437)^2 + (0.0104-0.0075)^2 + (0.0541-0.0494)^2 = 0.000660 \implies D^- = 0.025686, \\
+u_{\text{B3},\text{S6}} &= \frac{0.025686}{0.007536 + 0.025686} = \frac{0.025686}{0.033222} = \mathbf{0.773157}.
+\end{align*}
+\textbf{Table 3D: Complete Distance and Closeness Results for \code{BUY-00003} (All 15 Suppliers)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Supplier & $(D^+)^2$ & $D^+$ & $(D^-)^2$ & $D^-$ & $C_i = u_{\text{B3},s}$ & Status \\
+\midrule
+\code{SUP-00001} & 0.000292 & 0.017090 & 0.000238 & 0.015418 & 0.474280 & Rank \#12 \\
+\code{SUP-00002} & 0.000044 & 0.006657 & 0.000692 & 0.026298 & 0.798000 & $\star$ Matched (\#1) \\
+\code{SUP-00003} & 0.000070 & 0.008361 & 0.000616 & 0.024824 & 0.748047 & Rank \#3 \\
+\code{SUP-00004} & 0.000653 & 0.025550 & 0.000148 & 0.012174 & 0.322705 & $\times$ Barred \\
+\code{SUP-00005} & 0.000309 & 0.017576 & 0.000262 & 0.016187 & 0.479429 & Rank \#11 \\
+\code{SUP-00006} & 0.000057 & 0.007536 & 0.000660 & 0.025686 & 0.773157 & $\star$ Matched (\#2) \\
+\code{SUP-00007} & 0.000531 & 0.023039 & 0.000088 & 0.009397 & 0.289703 & $\times$ Barred \\
+\code{SUP-00008} & 0.000275 & 0.016582 & 0.000235 & 0.015319 & 0.480203 & Rank \#10 \\
+\code{SUP-00009} & 0.000303 & 0.017402 & 0.000293 & 0.017122 & 0.495937 & Rank \#9 \\
+\code{SUP-00010} & 0.000129 & 0.011365 & 0.000720 & 0.026828 & 0.702428 & Rank \#5 \\
+\code{SUP-00011} & 0.000080 & 0.008921 & 0.000547 & 0.023380 & 0.723826 & Rank \#4 \\
+\code{SUP-00012} & 0.000340 & 0.018450 & 0.000200 & 0.014125 & 0.433621 & Rank \#13 \\
+\code{SUP-00013} & 0.000208 & 0.014433 & 0.000661 & 0.025716 & 0.640520 & Rank \#7 \\
+\code{SUP-00014} & 0.000131 & 0.011430 & 0.000449 & 0.021190 & 0.649593 & Rank \#6 \\
+\code{SUP-00015} & 0.000264 & 0.016245 & 0.000257 & 0.016035 & 0.496750 & Rank \#8 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\subsection{Walkthrough B: \code{SUP-00006} Evaluating All 5 Buyers ($v_{b, \text{S6}}$)}
+\textbf{Table 3E: Raw 2023 Buyer Ratings Matrix $X$ ($5 \times 9$), Sum of Squares, and Denominators}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Buyer & \code{B1} & \code{B2} & \code{B3} & \code{B4} & \code{B5} & \code{B6} & \code{B7} & \code{B8} & \code{B9} \\
+\midrule
+\code{B1} & 6.78 & 8.28 & 5.66 & 7.55 & 6.53 & 6.08 & 4.83 & 5.53 & 7.36 \\
+\code{B2} & 7.09 & 9.01 & 7.06 & 4.67 & 3.65 & 5.85 & 6.35 & 6.52 & 8.02 \\
+\code{B3} & 6.38 & 9.95 & 8.97 & 9.35 & 7.52 & 8.79 & 7.81 & 8.00 & 9.85 \\
+\code{B4} & 6.84 & 9.28 & 5.56 & 9.05 & 7.95 & 6.65 & 4.70 & 5.67 & 7.59 \\
+\code{B5} & 8.41 & 9.21 & 7.03 & 5.13 & 2.17 & 5.74 & 6.09 & 6.72 & 8.15 \\
+\midrule
+$\sum x_{kj}^2$ & 254.45 & 419.68 & 242.67 & 274.45 & 180.43 & 225.62 & 183.83 & 214.40 & 339.54 \\
+$\sqrt{\sum x_{kj}^2}$ & 15.9516 & 20.4862 & 15.5780 & 16.5666 & 13.4322 & 15.0208 & 13.5582 & 14.6424 & 18.4267 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\textbf{Table 3F: Vector-Normalized Matrix $R$ ($5 \times 9$)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Buyer & \code{B1} & \code{B2} & \code{B3} & \code{B4} & \code{B5} & \code{B6} & \code{B7} & \code{B8} & \code{B9} \\
+\midrule
+\code{B1} & 0.4250 & 0.4042 & 0.3633 & 0.4557 & 0.4861 & 0.4048 & 0.3562 & 0.3777 & 0.3994 \\
+\code{B2} & 0.4445 & 0.4398 & 0.4532 & 0.2819 & 0.2717 & 0.3895 & 0.4684 & 0.4453 & 0.4352 \\
+\code{B3} & 0.4000 & 0.4857 & 0.5758 & 0.5644 & 0.5598 & 0.5852 & 0.5760 & 0.5464 & 0.5346 \\
+\code{B4} & 0.4288 & 0.4530 & 0.3569 & 0.5463 & 0.5919 & 0.4427 & 0.3467 & 0.3872 & 0.4119 \\
+\code{B5} & 0.5272 & 0.4496 & 0.4513 & 0.3097 & 0.1616 & 0.3821 & 0.4492 & 0.4589 & 0.4423 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\textbf{Table 3G: Weighted Normalized Matrix $\tilde{V}$ ($\tilde{v}_{ij} = w_j r_{ij}$), Weights, and Ideals $A^+, A^-$}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3.8pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Buyer & \code{B1} & \code{B2} & \code{B3} & \code{B4} & \code{B5} & \code{B6} & \code{B7} & \code{B8} & \code{B9} \\
+\midrule
+$w_j$ (\code{S6}) & 0.0366 & 0.2405 & 0.1989 & 0.1193 & 0.0457 & 0.0503 & 0.0312 & 0.2311 & 0.0464 \\
+\midrule
+\code{B1} & 0.01556 & 0.09719 & 0.07227 & 0.05438 & 0.02220 & 0.02037 & 0.01110 & 0.08729 & 0.01855 \\
+\code{B2} & 0.01627 & 0.10576 & 0.09015 & 0.03363 & 0.01241 & 0.01960 & 0.01460 & 0.10291 & 0.02021 \\
+\code{B3} & 0.01464 & 0.11679 & 0.11454 & 0.06734 & 0.02556 & 0.02945 & 0.01796 & 0.12628 & 0.02482 \\
+\code{B4} & 0.01570 & 0.10892 & 0.07100 & 0.06518 & 0.02702 & 0.02228 & 0.01081 & 0.08950 & 0.01913 \\
+\code{B5} & 0.01930 & 0.10810 & 0.08977 & 0.03695 & 0.00738 & 0.01923 & 0.01400 & 0.10607 & 0.02054 \\
+\midrule
+$A_j^+$ (PIS) & 0.01930 & 0.11679 & 0.11454 & 0.06734 & 0.02702 & 0.02945 & 0.01796 & 0.12628 & 0.02482 \\
+$A_j^-$ (NIS) & 0.01464 & 0.09719 & 0.07100 & 0.03363 & 0.00738 & 0.01923 & 0.01081 & 0.08729 & 0.01855 \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\textbf{Wrapped 3-terms-per-line expansion for \code{SUP-00006 -> BUY-00003}:}
+\begin{align*}
+(D^+)^2 &= (0.0146-0.0193)^2 + (0.1168-0.1168)^2 + (0.1145-0.1145)^2 \\
+        &\quad + (0.0673-0.0673)^2 + (0.0256-0.0270)^2 + (0.0294-0.0294)^2 \\
+        &\quad + (0.0180-0.0180)^2 + (0.1263-0.1263)^2 + (0.0248-0.0248)^2 = 0.000024 \implies D^+ = 0.004882, \\
+(D^-)^2 &= (0.0146-0.0146)^2 + (0.1168-0.0972)^2 + (0.1145-0.0710)^2 \\
+        &\quad + (0.0673-0.0336)^2 + (0.0256-0.0074)^2 + (0.0294-0.0192)^2 \\
+        &\quad + (0.0180-0.0108)^2 + (0.1263-0.0873)^2 + (0.0248-0.0185)^2 = 0.005462 \implies D^- = 0.073905, \\
+v_{\text{B3},\text{S6}} &= \frac{0.073905}{0.004882 + 0.073905} = \frac{0.073905}{0.078787} = \mathbf{0.938034}.
+\end{align*}
+\textbf{Wrapped 3-terms-per-line expansion for \code{SUP-00006 -> BUY-00005}:}
+\begin{align*}
+(D^+)^2 &= (0.0193-0.0193)^2 + (0.1081-0.1168)^2 + (0.0898-0.1145)^2 \\
+        &\quad + (0.0369-0.0673)^2 + (0.0074-0.0270)^2 + (0.0192-0.0294)^2 \\
+        &\quad + (0.0140-0.0180)^2 + (0.1061-0.1263)^2 + (0.0205-0.0248)^2 = 0.002545 \implies D^+ = 0.050452, \\
+(D^-)^2 &= (0.0193-0.0146)^2 + (0.1081-0.0972)^2 + (0.0898-0.0710)^2 \\
+        &\quad + (0.0369-0.0336)^2 + (0.0074-0.0074)^2 + (0.0192-0.0192)^2 \\
+        &\quad + (0.0140-0.0108)^2 + (0.1061-0.0873)^2 + (0.0205-0.0185)^2 = 0.000871 \implies D^- = 0.029515, \\
+v_{\text{B5},\text{S6}} &= \frac{0.029515}{0.050452 + 0.029515} = \frac{0.029515}{0.079967} = \mathbf{0.369092}.
+\end{align*}
+\textbf{Table 3H: Complete Distance and Closeness Results for \code{SUP-00006} (All 5 Buyers)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Buyer & $(D^+)^2$ & $D^+$ & $(D^-)^2$ & $D^-$ & $C_i = v_{b,\text{S6}}$ & Status \\
+\midrule
+\code{BUY-00001} & 0.004065 & 0.063755 & 0.000654 & 0.025568 & 0.286245 & Rank \#5 \\
+\code{BUY-00002} & 0.002751 & 0.052448 & 0.000730 & 0.027013 & 0.339957 & Rank \#4 \\
+\code{BUY-00003} & 0.000024 & 0.004882 & 0.005462 & 0.073905 & 0.938034 & $\star$ Matched (\#1) \\
+\code{BUY-00004} & 0.003463 & 0.058847 & 0.001535 & 0.039173 & 0.399644 & Rank \#2 \\
+\code{BUY-00005} & 0.002545 & 0.050452 & 0.000871 & 0.029515 & 0.369092 & $\star$ Matched (\#3) \\
+\bottomrule
+\end{tabular}}
+\end{center}
+
+\subsection{Complete $5 \times 15$ Input Matrices ($U$, $V$, and $W = 0.5U + 0.5V$)}
+Score floor check (\code{MIN\_SATISFACTION = 0.0001}): actual $\min(U) = 0.153987$ and $\min(V) = 0.132213$, so no TOPSIS score in Seed~42 required clipping. Markers: $^{\star}$ = matched ($x=1$), $^{\times}$ = terminated (excluded from $A$).
+
+\textbf{Matrix $U$ ($u_{bs}$: buyer satisfaction with supplier)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Supplier & \code{BUY-00001} & \code{BUY-00002} & \code{BUY-00003} & \code{BUY-00004} & \code{BUY-00005} \\
+\midrule
+\code{SUP-00001} & 0.5342 & 0.4513 & 0.4743 & 0.4558 & 0.5797 \\
+\code{SUP-00002} & 0.6994$^{\times}$ & 0.7781 & \textbf{0.7980}$^{\star}$ & 0.6973 & \textbf{0.7932}$^{\star}$ \\
+\code{SUP-00003} & 0.6742 & \textbf{0.7419}$^{\star}$ & 0.7480 & \textbf{0.6631}$^{\star}$ & 0.5603 \\
+\code{SUP-00004} & 0.3905 & 0.3819 & 0.3227$^{\times}$ & 0.4295 & 0.4092 \\
+\code{SUP-00005} & 0.5555 & 0.5317 & 0.4794 & 0.5643 & 0.5814 \\
+\code{SUP-00006} & 0.6800 & 0.7003 & \textbf{0.7732}$^{\star}$ & 0.6355 & \textbf{0.7368}$^{\star}$ \\
+\code{SUP-00007} & 0.2164 & 0.3166 & 0.2897$^{\times}$ & 0.1540 & 0.1748 \\
+\code{SUP-00008} & 0.4541 & 0.4414 & 0.4802 & 0.5007 & 0.5678 \\
+\code{SUP-00009} & 0.5420 & 0.4077 & 0.4959 & 0.5319 & 0.4206 \\
+\code{SUP-00010} & \textbf{0.6773}$^{\star}$ & 0.6161 & 0.7024 & 0.5271 & 0.5111 \\
+\code{SUP-00011} & \textbf{0.6760}$^{\star}$ & 0.7129 & 0.7238 & \textbf{0.7129}$^{\star}$ & 0.8043 \\
+\code{SUP-00012} & 0.4136 & 0.3391 & 0.4336 & 0.3967 & 0.3698 \\
+\code{SUP-00013} & 0.4881 & \textbf{0.6378}$^{\star}$ & 0.6405 & 0.4104 & 0.6313 \\
+\code{SUP-00014} & 0.5608 & 0.5559 & 0.6496 & 0.6278 & 0.7098 \\
+\code{SUP-00015} & 0.4445 & 0.5076 & 0.4968 & 0.4827$^{\times}$ & 0.5944 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Matrix $V$ ($v_{bs}$: supplier satisfaction with buyer)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Supplier & \code{BUY-00001} & \code{BUY-00002} & \code{BUY-00003} & \code{BUY-00004} & \code{BUY-00005} \\
+\midrule
+\code{SUP-00001} & 0.5251 & 0.2751 & 0.9119 & 0.6431 & 0.1962 \\
+\code{SUP-00002} & 0.2372$^{\times}$ & 0.3797 & \textbf{0.8189}$^{\star}$ & 0.3119 & \textbf{0.4201}$^{\star}$ \\
+\code{SUP-00003} & 0.4850 & \textbf{0.2946}$^{\star}$ & 0.8962 & \textbf{0.5795}$^{\star}$ & 0.2304 \\
+\code{SUP-00004} & 0.5268 & 0.2849 & 0.8609$^{\times}$ & 0.6424 & 0.2273 \\
+\code{SUP-00005} & 0.3186 & 0.3224 & 0.8839 & 0.4128 & 0.3335 \\
+\code{SUP-00006} & 0.2862 & 0.3400 & \textbf{0.9380}$^{\star}$ & 0.3996 & \textbf{0.3691}$^{\star}$ \\
+\code{SUP-00007} & 0.3927 & 0.3074 & 0.8578$^{\times}$ & 0.4941 & 0.2722 \\
+\code{SUP-00008} & 0.4643 & 0.2347 & 0.8628 & 0.6028 & 0.2535 \\
+\code{SUP-00009} & 0.4590 & 0.3181 & 0.9058 & 0.6224 & 0.2719 \\
+\code{SUP-00010} & \textbf{0.5549}$^{\star}$ & 0.1322 & 0.9240 & 0.7461 & 0.1561 \\
+\code{SUP-00011} & \textbf{0.5342}$^{\star}$ & 0.3047 & 0.9121 & \textbf{0.6215}$^{\star}$ & 0.2078 \\
+\code{SUP-00012} & 0.2808 & 0.2200 & 0.8913 & 0.4164 & 0.2357 \\
+\code{SUP-00013} & 0.4043 & \textbf{0.3314}$^{\star}$ & 0.8583 & 0.5088 & 0.2979 \\
+\code{SUP-00014} & 0.3937 & 0.2003 & 0.9269 & 0.5573 & 0.2221 \\
+\code{SUP-00015} & 0.4142 & 0.3419 & 0.8879 & 0.4962$^{\times}$ & 0.2898 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Matrix $W$ ($w_{bs} = 0.5\,u_{bs} + 0.5\,v_{bs}$)}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Supplier & \code{BUY-00001} & \code{BUY-00002} & \code{BUY-00003} & \code{BUY-00004} & \code{BUY-00005} \\
+\midrule
+\code{SUP-00001} & 0.5297 & 0.3632 & 0.6931 & 0.5494 & 0.3880 \\
+\code{SUP-00002} & 0.4683$^{\times}$ & 0.5789 & \textbf{0.8084}$^{\star}$ & 0.5046 & \textbf{0.6066}$^{\star}$ \\
+\code{SUP-00003} & 0.5796 & \textbf{0.5183}$^{\star}$ & 0.8221 & \textbf{0.6213}$^{\star}$ & 0.3954 \\
+\code{SUP-00004} & 0.4587 & 0.3334 & 0.5918$^{\times}$ & 0.5359 & 0.3183 \\
+\code{SUP-00005} & 0.4371 & 0.4271 & 0.6817 & 0.4886 & 0.4575 \\
+\code{SUP-00006} & 0.4831 & 0.5201 & \textbf{0.8556}$^{\star}$ & 0.5176 & \textbf{0.5529}$^{\star}$ \\
+\code{SUP-00007} & 0.3046 & 0.3120 & 0.5738$^{\times}$ & 0.3240 & 0.2235 \\
+\code{SUP-00008} & 0.4592 & 0.3380 & 0.6715 & 0.5517 & 0.4106 \\
+\code{SUP-00009} & 0.5005 & 0.3629 & 0.7009 & 0.5771 & 0.3462 \\
+\code{SUP-00010} & \textbf{0.6161}$^{\star}$ & 0.3741 & 0.8132 & 0.6366 & 0.3336 \\
+\code{SUP-00011} & \textbf{0.6051}$^{\star}$ & 0.5088 & 0.8180 & \textbf{0.6672}$^{\star}$ & 0.5061 \\
+\code{SUP-00012} & 0.3472 & 0.2795 & 0.6625 & 0.4066 & 0.3028 \\
+\code{SUP-00013} & 0.4462 & \textbf{0.4846}$^{\star}$ & 0.7494 & 0.4596 & 0.4646 \\
+\code{SUP-00014} & 0.4773 & 0.3781 & 0.7883 & 0.5925 & 0.4659 \\
+\code{SUP-00015} & 0.4294 & 0.4248 & 0.6923 & 0.4894$^{\times}$ & 0.4421 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Strict Preference Orders and Tie-Breaking Rules (Tie A and Tie B)}
+\label{sec:prefs}
+Two-sided stability definitions require strict linear orders with no indifference. \code{solver.py} implements two deterministic tie-breaking rules:
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{Tie~A (partner ranking ties):} Buyer $b$ sorts acceptable suppliers by descending $(u_{bs}, v_{bs})$ then ascending \code{supplier\_id}. Supplier $s$ sorts acceptable buyers by descending $(v_{bs}, u_{bs})$ then ascending \code{buyer\_id}. \textit{Seed~42 check:} exact $u$ ties = \textbf{0}, exact $v$ ties = \textbf{0} (all rankings are naturally strict).
+\item \textbf{Tie~B (multiple optimal matchings with identical $Z^*$):} After proving $Z^*$, add \code{keep\_Z}: $\sum w_{bs} x_{bs} \ge Z^* - 10^{-7}$ (\code{Z\_TOL = 1e-7}) and maximize buyer satisfaction $\sum u_{bs} x_{bs}$. Each found matching $F$ is excluded with a no-good cut $\sum_{p\in F}(1-x_p) + \sum_{p\notin F} x_p \ge 1$ (up to \code{MAX\_TIED = 50}). If buyer satisfaction still ties within $10^{-7}$, pick the lexicographically first pair list.
+\end{itemize}
+\textit{Mini illustration of Tie~B (synthetic $2\times 2$):} If $M_1 = \{(\text{B1},\text{S1}), (\text{B2},\text{S2})\}$ gives $u=1.6, v=1.2$ ($Z=1.40$) and $M_2 = \{(\text{B1},\text{S2}), (\text{B2},\text{S1})\}$ gives $u=1.2, v=1.6$ ($Z=1.40$), both tie on $Z$, so Tie~B selects $M_1$ because $1.6 > 1.2$, and reports $M_2$ as an alternative optimal matching. On Seed~42, no alternative optimal stable matching exists.
+
+\textbf{Table 4A: Complete Strict Preference Lists of Buyers Over Acceptable Suppliers}
+\begin{center}
+\scriptsize
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{@{}L{0.16\linewidth}Y@{}}
+\toprule
+Buyer (count) & Strict Ranking (best $\succ$ worst; bold $^{\star}$ = matched) \\
+\midrule
+\code{BUY-00001} (14) & S6 $\succ$ \textbf{S10}$^{\star}$ $\succ$ \textbf{S11}$^{\star}$ $\succ$ S3 $\succ$ S14 $\succ$ S5 $\succ$ S9 $\succ$ S1 $\succ$ S13 $\succ$ S8 $\succ$ S15 $\succ$ S12 $\succ$ S4 $\succ$ S7 \\
+\code{BUY-00002} (15) & S2 $\succ$ \textbf{S3}$^{\star}$ $\succ$ S11 $\succ$ S6 $\succ$ \textbf{S13}$^{\star}$ $\succ$ S10 $\succ$ S14 $\succ$ S5 $\succ$ S15 $\succ$ S1 $\succ$ S8 $\succ$ S9 $\succ$ S4 $\succ$ S12 $\succ$ S7 \\
+\code{BUY-00003} (13) & \textbf{S2}$^{\star}$ $\succ$ \textbf{S6}$^{\star}$ $\succ$ S3 $\succ$ S11 $\succ$ S10 $\succ$ S14 $\succ$ S13 $\succ$ S15 $\succ$ S9 $\succ$ S8 $\succ$ S5 $\succ$ S1 $\succ$ S12 \\
+\code{BUY-00004} (14) & \textbf{S11}$^{\star}$ $\succ$ S2 $\succ$ \textbf{S3}$^{\star}$ $\succ$ S6 $\succ$ S14 $\succ$ S5 $\succ$ S9 $\succ$ S10 $\succ$ S8 $\succ$ S1 $\succ$ S4 $\succ$ S13 $\succ$ S12 $\succ$ S7 \\
+\code{BUY-00005} (15) & S11 $\succ$ \textbf{S2}$^{\star}$ $\succ$ \textbf{S6}$^{\star}$ $\succ$ S14 $\succ$ S13 $\succ$ S15 $\succ$ S5 $\succ$ S1 $\succ$ S8 $\succ$ S3 $\succ$ S10 $\succ$ S9 $\succ$ S4 $\succ$ S12 $\succ$ S7 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Table 4B: Complete Strict Preference Lists of Suppliers Over Acceptable Buyers}
+\begin{center}
+\scriptsize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}L{0.16\linewidth}Y@{}}
+\toprule
+Supplier (count) & Strict Ranking (best $\succ$ worst; bold $^{\star}$ = matched) \\
+\midrule
+\code{SUP-00001} (5) & B3 $\succ$ B4 $\succ$ B1 $\succ$ B2 $\succ$ B5 \\
+\code{SUP-00002} (4) & \textbf{B3}$^{\star}$ $\succ$ \textbf{B5}$^{\star}$ $\succ$ B2 $\succ$ B4 \\
+\code{SUP-00003} (5) & B3 $\succ$ \textbf{B4}$^{\star}$ $\succ$ B1 $\succ$ \textbf{B2}$^{\star}$ $\succ$ B5 \\
+\code{SUP-00004} (4) & B4 $\succ$ B1 $\succ$ B2 $\succ$ B5 \\
+\code{SUP-00005} (5) & B3 $\succ$ B4 $\succ$ B5 $\succ$ B2 $\succ$ B1 \\
+\code{SUP-00006} (5) & \textbf{B3}$^{\star}$ $\succ$ B4 $\succ$ \textbf{B5}$^{\star}$ $\succ$ B2 $\succ$ B1 \\
+\code{SUP-00007} (4) & B4 $\succ$ B1 $\succ$ B2 $\succ$ B5 \\
+\code{SUP-00008} (5) & B3 $\succ$ B4 $\succ$ B1 $\succ$ B5 $\succ$ B2 \\
+\code{SUP-00009} (5) & B3 $\succ$ B4 $\succ$ B1 $\succ$ B2 $\succ$ B5 \\
+\code{SUP-00010} (5) & B3 $\succ$ B4 $\succ$ \textbf{B1}$^{\star}$ $\succ$ B5 $\succ$ B2 \\
+\code{SUP-00011} (5) & B3 $\succ$ \textbf{B4}$^{\star}$ $\succ$ \textbf{B1}$^{\star}$ $\succ$ B2 $\succ$ B5 \\
+\code{SUP-00012} (5) & B3 $\succ$ B4 $\succ$ B1 $\succ$ B5 $\succ$ B2 \\
+\code{SUP-00013} (5) & B3 $\succ$ B4 $\succ$ B1 $\succ$ \textbf{B2}$^{\star}$ $\succ$ B5 \\
+\code{SUP-00014} (5) & B3 $\succ$ B4 $\succ$ B1 $\succ$ B5 $\succ$ B2 \\
+\code{SUP-00015} (4) & B3 $\succ$ B1 $\succ$ B2 $\succ$ B5 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{The 0--1 Integer Program (C1--C6), 213 Variables, 233 Constraints, and Price of Stability}
+\label{sec:ip}
+\subsection{Plain-English Intuition: What Is a Blocking Pair?}
+\noindent\fcolorbox{gray!45}{notebox}{%
+  \begin{minipage}{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}
+  \small\textbf{The Matchmaker With Two Jobs.} Think of Gurobi as a matchmaker with two tasks: \textbf{(1)} maximize total combined happiness $Z$, and \textbf{(2)} make the outcome \emph{cheat-proof} (stable). Because Gurobi only understands \code{0}/\code{1} switches, each of the 71 acceptable pairs gets three switches: $x_{bs}$ (matched?), $y_{bs}$ (buyer already full with better suppliers?), and $z_{bs}$ (supplier already full with better buyers?). Rules \textbf{C3} and \textbf{C4} act as \emph{honesty rules} that stop Gurobi from faking $y=1$ or $z=1$ unless that side genuinely holds $q$ strictly better partners. Rule \textbf{C5} ($x_{bs} + y_{bs} + z_{bs} \ge 1$) then guarantees that for every pair, at least one of those three statements is true---so \code{0+0+0} (a breakaway blocking pair) is mathematically impossible.
+  \end{minipage}}
+\vspace{0.4em}
+An unmatched acceptable pair $(b, s) \in A$ is a \textbf{blocking pair} if \emph{both} sides would rather contract with each other than keep their current situation: buyer $b$ either has a free slot or holds a supplier worse than $s$, \emph{and} supplier $s$ either has a free slot or holds a buyer worse than $b$. Such a contract is unstable because $b$ and $s$ have a mutual incentive to deviate outside the platform.
+
+\subsection{Formal Formulation (C1--C6)}
+Define the strictly better partner sets $S_b^+(s) = \{s' : (b,s') \in A,\ s' \succ_b s\}$ and $B_s^+(b) = \{b' : (b',s) \in A,\ b' \succ_s b\}$. For every $(b,s)\in A$, introduce binary switches $x_{bs}$ (matched?), $y_{bs}$ (buyer full with strictly better?), and $z_{bs}$ (supplier full with strictly better?):
+\begin{align*}
+\max\ Z &= \sum_{(b,s)\in A} w_{bs}\,x_{bs}, \qquad w_{bs} = \omega\,u_{bs} + (1-\omega)\,v_{bs} \\
+\text{(C1)}\quad \sum_{s:(b,s)\in A} x_{bs} &\le q_b \qquad \forall b \in B \quad \text{[buyer capacity]} \\
+\text{(C2)}\quad \sum_{b:(b,s)\in A} x_{bs} &\le q_s \qquad \forall s \in S \quad \text{[supplier capacity]} \\
+\text{(C3)}\quad \sum_{s'\in S_b^+(s)} x_{bs'} &\ge q_b\,y_{bs} \qquad \forall (b,s)\in A \quad \text{[buyer fullness]} \\
+\text{(C4)}\quad \sum_{b'\in B_s^+(b)} x_{b's} &\ge q_s\,z_{bs} \qquad \forall (b,s)\in A \quad \text{[supplier fullness]} \\
+\text{(C5)}\quad x_{bs} + y_{bs} + z_{bs} &\ge 1 \qquad \forall (b,s)\in A \quad \text{[no blocking pair]} \\
+\text{(C6)}\quad x_{bs},\ y_{bs},\ z_{bs} &\in \{0, 1\} \qquad \forall (b,s)\in A \quad \text{[integrality]}.
+\end{align*}
+\textbf{Logical proof:} If $x_{bs} = 0$ (unmatched), C5 requires $y_{bs} = 1$ or $z_{bs} = 1$ (or both). If $y_{bs} = 1$, C3 forces buyer $b$ to fill all $q_b$ slots with strictly better suppliers. If $z_{bs} = 1$, C4 forces supplier $s$ to fill all $q_s$ slots with strictly better buyers. Therefore at least one side cannot improve by switching to $(b,s)$, eliminating every possible blocking pair.
+
+\subsection{Exact Accounting (213 Variables, 233 Constraints) and Scaling}
+\begin{center}
+\small
+\begin{tabular}{@{}llccl@{}}
+\toprule
+Type & Group & Formula & Count & Seed 42 Arithmetic \\
+\midrule
+Variable & $x_{bs}$ (matched?) & $|A|$ & $71$ & $75 - 4 = 71$ \\
+Variable & $y_{bs}$ (buyer full w/ better?) & $|A|$ & $71$ & $75 - 4 = 71$ \\
+Variable & $z_{bs}$ (supplier full w/ better?) & $|A|$ & $71$ & $75 - 4 = 71$ \\
+\textbf{Total Vars} & \code{m.NumVars} & $3|A|$ & \textbf{213} & $3 \times 71 = 213$ \\
+\midrule
+Constraint & C1 (buyer capacities) & $|B|$ & $5$ & 1 per buyer \\
+Constraint & C2 (supplier capacities) & $|S|$ & $15$ & 1 per supplier \\
+Constraint & C3 (buyer fullness) & $|A|$ & $71$ & 1 per pair in $A$ \\
+Constraint & C4 (supplier fullness) & $|A|$ & $71$ & 1 per pair in $A$ \\
+Constraint & C5 (stability) & $|A|$ & $71$ & 1 per pair in $A$ \\
+\textbf{Total Constrs} & \code{m.NumConstrs} & $|B|+|S|+3|A|$ & \textbf{233} & $5 + 15 + 213 = 233$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textit{How the model scales (at $5\%$ terminated rate):}
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}ccccc@{}}
+\toprule
+Market ($|B|\times|S|$) & Acceptable $|A|$ & Variables ($3|A|$) & Constraints ($|B|+|S|+3|A|$) & Observed Gurobi Time \\
+\midrule
+$5\times 15$ (this run) & $71$ & $213$ & $233$ & $<0.01$s \\
+$20\times 40$ (benchmark) & $760$ & $2{,}280$ & $2{,}340$ & $0.07$s \\
+$40\times 80$ (benchmark) & $3{,}040$ & $9{,}120$ & $9{,}240$ & $1.47$s \\
+$60\times 120$ (benchmark) & $6{,}840$ & $20{,}520$ & $20{,}700$ & $11.79$s \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Six Concrete Instantiated Constraints From Seed 42}
+\textbf{1. Capacity constraint \code{C1[BUY-00003]} (13 acceptable suppliers; S4 and S7 barred):}
+\begin{align*}
+&\sum_{s \in \{S1,S10,S11,S12,S13,S14,S15\}} x_{\text{B3},s} + \sum_{s \in \{S2,S3,S5,S6,S8,S9\}} x_{\text{B3},s} \le 2 \\
+&\implies x_{\text{B3},\text{S2}} + x_{\text{B3},\text{S6}} = 1 + 1 = 2 \le 2\ \checkmark
+\end{align*}
+\textbf{2. Capacity constraint \code{C2[SUP-00006]} (all 5 buyers acceptable):}
+\begin{align*}
+&x_{\text{B1},\text{S6}} + x_{\text{B2},\text{S6}} + x_{\text{B3},\text{S6}} \\
+&\quad + x_{\text{B4},\text{S6}} + x_{\text{B5},\text{S6}} \le 2 \\
+&\implies 0 + 0 + 1 + 0 + 1 = 2 \le 2\ \checkmark
+\end{align*}
+\textbf{3. Matched pair: \code{(BUY-00003, SUP-00006)} ($x=1$, B\#2, S\#1)}
+\begin{align*}
+\text{C3:} &\quad \text{matched in } S^+_{B3}(S6) = 1 \ge 2\,y \implies y = 0\ \checkmark \\
+&\quad \text{(set: } S2\text{)} \\
+\text{C4:} &\quad \text{matched in } B^+_{S6}(B3) = 0 \ge 2\,z \implies z = 0\ \checkmark \\
+&\quad \text{(set: } \emptyset\text{)} \\
+\text{C5:} &\quad x + y + z = 1 + 0 + 0 = 1 \ge 1\ \checkmark
+\end{align*}
+\textbf{4. Unmatched pair blocked by BOTH sides: \code{(BUY-00001, SUP-00006)} ($x=0$, B\#1, S\#5)}
+\begin{align*}
+\text{C3:} &\quad \text{matched in } S^+_{B1}(S6) = 0 \ge 2\,y \implies y = 0\ \checkmark \\
+&\quad \text{(set: } \emptyset\text{)} \\
+\text{C4:} &\quad \text{matched in } B^+_{S6}(B1) = 2 \ge 2\,z \implies z = 1\ \checkmark \\
+&\quad \text{(set: } B2, B3, B4, B5\text{)} \\
+\text{C5:} &\quad x + y + z = 0 + 0 + 1 = 1 \ge 1\ \checkmark
+\end{align*}
+\textbf{5. Unmatched pair blocked by SUPPLIER ONLY: \code{(BUY-00005, SUP-00011)} ($x=0$, B\#1, S\#5)}
+\begin{align*}
+\text{C3:} &\quad \text{matched in } S^+_{B5}(S11) = 0 \ge 2\,y \implies y = 0\ \checkmark \\
+&\quad \text{(set: } \emptyset\text{)} \\
+\text{C4:} &\quad \text{matched in } B^+_{S11}(B5) = 2 \ge 2\,z \implies z = 1\ \checkmark \\
+&\quad \text{(set: } B1, B2, B3, B4\text{)} \\
+\text{C5:} &\quad x + y + z = 0 + 0 + 1 = 1 \ge 1\ \checkmark
+\end{align*}
+\textit{Plain-English reading:} \code{BUY-00005} wants to switch (\code{SUP-00011} is its \#1 choice, $u=0.8043$, so it holds 0 better suppliers and $y=0$). However, \code{SUP-00011} refuses because it already holds \code{BUY-00004} (\#2, $v=0.6215$) and \code{BUY-00001} (\#3, $v=0.5342$), both ranked ahead of \code{BUY-00005} (\#5, $v=0.2078$), so $z=1$ and C5 holds ($0+0+1=1\ge 1$).
+
+\textbf{6. Unmatched pair blocked by BUYER ONLY: \code{(BUY-00001, SUP-00001)} ($x=0$, B\#8, S\#3)}
+\begin{align*}
+\text{C3:} &\quad \text{matched in } S^+_{B1}(S1) = 2 \ge 2\,y \implies y = 1\ \checkmark \\
+&\quad \text{(set: } S3, S5, S6, S9, S10, S11, S14\text{)} \\
+\text{C4:} &\quad \text{matched in } B^+_{S1}(B1) = 0 \ge 2\,z \implies z = 0\ \checkmark \\
+&\quad \text{(set: } B3, B4\text{)} \\
+\text{C5:} &\quad x + y + z = 0 + 1 + 0 = 1 \ge 1\ \checkmark
+\end{align*}
+
+\subsection{Price of Stability: Stable Optimum vs.\ Unrestricted Maximum Weight}
+To see \emph{what stability actually changes}, we re-solved Seed~42 using only capacities (C1--C2), dropping stability constraints (C3--C5):
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Model Variant & Objective $Z$ & Matched Pairs & Blocking Pairs & Change vs.\ Stable \\
+\midrule
+Unrestricted (C1--C2 only) & $6.459410$ & 10 & \textcolor{warnred}{\textbf{6}} & $+0.123216$ ($+1.91\%$) \\
+Stable (C1--C6, used by DSS) & $\mathbf{6.336194}$ & 10 & \textcolor{okgreen}{\textbf{0}} & Baseline \\
+\bottomrule
+\end{tabular}
+\end{center}
+Enforcing stability replaces 3 pair(s) (\code{B2--S2}, \code{B3--S3}, \code{B4--S10}) with 3 pair(s) (\code{B2--S13}, \code{B3--S2}, \code{B4--S3}). In return for only $0.123216$ (1.91\%) of combined score, all 6 blocking-pair incentives vanish completely.
+
+\textit{Why the unrestricted matching breaks apart (\code{BUY-00003} $\leftrightarrow$ \code{SUP-00002}):} Without C3--C5, Gurobi assigns \code{BUY-00003} its \#2 (\code{SUP-00006}) and \#3 (\code{SUP-00003}) choices, and assigns \code{SUP-00002} its \#2 (\code{BUY-00005}) and \#3 (\code{BUY-00002}) choices---leaving both companies' \textbf{mutual \#1 choice} ($u = 0.7980$, $v = 0.8189$) unmatched. Neither side holds 2 better partners, so $x = y = z = 0$ (violating C5), and the pair would immediately break away from the platform.
+
+\section{Gurobi Solution, Detailed Calculation of $Z = 6.3362$, and Quality Metrics}
+\label{sec:solution}
+Gurobi runs through managed context managers (\code{app/core/gurobi\_runtime.py}) with exact settings: \code{MIPGap = MIPGapAbs = 0}, \code{FeasibilityTol = IntFeasTol = OptimalityTol = 1e-9}. It proves the global optimum at the root node (\textbf{0 nodes}, \textbf{0 simplex iterations}, gap \textbf{0.0}), and adding \code{exclude\_1} makes the model infeasible, proving \textbf{uniqueness}.
+
+\subsection{All 10 Matched Pairs and Running Sum to $Z$}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\noindent\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}clcccccccc@{}}
+\toprule
+\# & Matched Pair & $u_{bs}$ & $v_{bs}$ & $0.5\,u_{bs}$ & $0.5\,v_{bs}$ & $w_{bs}$ & B Rk & S Rk & Running $\sum w$ \\
+\midrule
+1 & \code{BUY-00001 $\leftrightarrow$ SUP-00010} & 0.677272 & 0.554888 & 0.338636 & 0.277444 & 0.616080 & \#2 & \#3 & 0.616080 \\
+2 & \code{BUY-00001 $\leftrightarrow$ SUP-00011} & 0.676042 & 0.534207 & 0.338021 & 0.267103 & 0.605125 & \#3 & \#3 & 1.221205 \\
+3 & \code{BUY-00002 $\leftrightarrow$ SUP-00003} & 0.741899 & 0.294608 & 0.370949 & 0.147304 & 0.518253 & \#2 & \#4 & 1.739458 \\
+4 & \code{BUY-00002 $\leftrightarrow$ SUP-00013} & 0.637816 & 0.331395 & 0.318908 & 0.165697 & 0.484606 & \#5 & \#4 & 2.224063 \\
+5 & \code{BUY-00003 $\leftrightarrow$ SUP-00002} & 0.798000 & 0.818893 & 0.399000 & 0.409446 & 0.808447 & \#1 & \#1 & 3.032510 \\
+6 & \code{BUY-00003 $\leftrightarrow$ SUP-00006} & 0.773157 & 0.938034 & 0.386578 & 0.469017 & 0.855595 & \#2 & \#1 & 3.888105 \\
+7 & \code{BUY-00004 $\leftrightarrow$ SUP-00003} & 0.663130 & 0.579534 & 0.331565 & 0.289767 & 0.621332 & \#3 & \#2 & 4.509437 \\
+8 & \code{BUY-00004 $\leftrightarrow$ SUP-00011} & 0.712925 & 0.621505 & 0.356463 & 0.310752 & 0.667215 & \#1 & \#2 & 5.176652 \\
+9 & \code{BUY-00005 $\leftrightarrow$ SUP-00002} & 0.793153 & 0.420071 & 0.396576 & 0.210036 & 0.606612 & \#2 & \#2 & 5.783264 \\
+10 & \code{BUY-00005 $\leftrightarrow$ SUP-00006} & 0.736766 & 0.369092 & 0.368383 & 0.184546 & 0.552929 & \#3 & \#3 & 6.336193 \\
+\midrule
+ & \textbf{Total (10 pairs)} & \textbf{7.210160} & \textbf{5.462227} & \textbf{3.605080} & \textbf{2.731114} & \textbf{6.336194} & — & — & \textbf{6.336193} \\
+\bottomrule
+\end{tabular}}
+\end{center}
+\begin{align*}
+Z &= \omega \sum u_{bs} x_{bs} + (1 - \omega) \sum v_{bs} x_{bs} \\
+  &= 0.5(7.210160) + 0.5(5.462227) \\
+  &= 3.605080 + 2.731114 = \mathbf{6.336194} \approx \mathbf{6.3362}.
+\end{align*}
+\textit{Rounding note:} The JSON run log stores 6 decimals (\code{6.336194}); the Gurobi Matching header card displays 4 decimals (\code{6.3362}).
+
+\subsection{Per-Buyer Contribution Breakdown}
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Buyer ID & Matched Suppliers & $\sum u$ & $\sum v$ & $\sum w$ & Share of $Z$ \\
+\midrule
+\code{BUY-00001} & S10, S11 & 1.353314 & 1.089095 & 1.221205 & 19.3\% \\
+\code{BUY-00002} & S3, S13 & 1.379715 & 0.626003 & 1.002859 & 15.8\% \\
+\code{BUY-00003} & S2, S6 & 1.571157 & 1.756927 & 1.664042 & 26.3\% \\
+\code{BUY-00004} & S3, S11 & 1.376055 & 1.201039 & 1.288547 & 20.3\% \\
+\code{BUY-00005} & S2, S6 & 1.529919 & 0.789163 & 1.159541 & 18.3\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Step-by-Step Arithmetic for Every Quality Metric}
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}llc@{}}
+\toprule
+Quality Metric & Calculation & Value \\
+\midrule
+Average combined score ($w$) & $6.336194 / 10$ & \textbf{0.633619} \\
+Average buyer score ($u$) & $7.210160 / 10$ & \textbf{0.721016} \\
+Average supplier score ($v$) & $5.462227 / 10$ & \textbf{0.546223} \\
+Average buyer choice rank & $24 / 10$ & \textbf{\#2.400} \\
+Average supplier choice rank & $25 / 10$ & \textbf{\#2.500} \\
+Buyer places filled & $10 / (5 \times 2) = 10 / 10$ & \textbf{100.0\%} \\
+Supplier places filled & $10 / (15 \times 2) = 10 / 30$ & \textbf{33.33\%} \\
+Unmatched buyers & None & \textbf{0} \\
+Unmatched suppliers & \code{S1, S4, S5, S7, S8, S9, S12, S14, S15} & \textbf{9} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Complete Independent Stability Proof (All 20 Capacities + 61 Unmatched Pairs)}
+\label{sec:stability}
+The independent auditor (\code{check\_matching} in \code{solver.py}) checks the solution \emph{without} Gurobi: (1) every chosen pair is in $A$, (2) every company respects its capacity limit ($\le 2$), and (3) every unmatched acceptable pair has at least one side full with strictly preferred partners.
+
+\subsection{Capacity Usage Verification}
+\textbf{Table 7A: Buyers (5/5 full, 100\% utilized)}
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lccl@{}}
+\toprule
+Buyer ID & Used / $q_b$ & Valid? & Matched Suppliers \\
+\midrule
+\code{BUY-00001} & 2 / 2 & $\checkmark$ & S10, S11 \\
+\code{BUY-00002} & 2 / 2 & $\checkmark$ & S3, S13 \\
+\code{BUY-00003} & 2 / 2 & $\checkmark$ & S2, S6 \\
+\code{BUY-00004} & 2 / 2 & $\checkmark$ & S3, S11 \\
+\code{BUY-00005} & 2 / 2 & $\checkmark$ & S2, S6 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Table 7B: Suppliers (5 matched at 2/2, 10 unmatched at 0/2)}
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lccl@{}}
+\toprule
+Supplier ID & Used / $q_s$ & Valid? & Matched Buyers \\
+\midrule
+\code{SUP-00001} & 0 / 2 & $\checkmark$ & --- \\
+\code{SUP-00002} & 2 / 2 & $\checkmark$ & B3, B5 \\
+\code{SUP-00003} & 2 / 2 & $\checkmark$ & B2, B4 \\
+\code{SUP-00004} & 0 / 2 & $\checkmark$ & --- \\
+\code{SUP-00005} & 0 / 2 & $\checkmark$ & --- \\
+\code{SUP-00006} & 2 / 2 & $\checkmark$ & B3, B5 \\
+\code{SUP-00007} & 0 / 2 & $\checkmark$ & --- \\
+\code{SUP-00008} & 0 / 2 & $\checkmark$ & --- \\
+\code{SUP-00009} & 0 / 2 & $\checkmark$ & --- \\
+\code{SUP-00010} & 1 / 2 & $\checkmark$ & B1 \\
+\code{SUP-00011} & 2 / 2 & $\checkmark$ & B1, B4 \\
+\code{SUP-00012} & 0 / 2 & $\checkmark$ & --- \\
+\code{SUP-00013} & 1 / 2 & $\checkmark$ & B2 \\
+\code{SUP-00014} & 0 / 2 & $\checkmark$ & --- \\
+\code{SUP-00015} & 0 / 2 & $\checkmark$ & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Blocking Mechanism Breakdown (61 Unmatched Pairs)}
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Blocking-Prevention Category & Count & Share of 61 \\
+\midrule
+Buyer full with strictly better ($y=1,\ z=0$) & 54 & 88.5\% \\
+Supplier full with strictly better ($y=0,\ z=1$) & 6 & 9.8\% \\
+Both sides full with strictly better ($y=1,\ z=1$) & 1 & 1.6\% \\
+\textbf{Unblocked / Blocking Pairs ($y=0,\ z=0$)} & \textbf{0} & \textbf{0.0\%} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Exhaustive Audit of All 61 Unmatched Acceptable Pairs}
+\begingroup
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{longtable}{@{}rlccccccc@{}}
+\toprule
+\# & Pair & B Rk & B Better & $y$ & S Rk & S Better & $z$ & Status \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+1 & \code{B1--S1} & \#8 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+2 & \code{B1--S3} & \#4 & 2 & 1 & \#3 & 1 & 0 & OK ($y+z=1$) $\checkmark$ \\
+3 & \code{B1--S4} & \#13 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+4 & \code{B1--S5} & \#6 & 2 & 1 & \#5 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+5 & \code{B1--S6} & \#1 & 0 & 0 & \#5 & 2 & 1 & OK ($y+z=1$) $\checkmark$ \\
+6 & \code{B1--S7} & \#14 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+7 & \code{B1--S8} & \#10 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+8 & \code{B1--S9} & \#7 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+9 & \code{B1--S12} & \#12 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+10 & \code{B1--S13} & \#9 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+11 & \code{B1--S14} & \#5 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+12 & \code{B1--S15} & \#11 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+13 & \code{B2--S1} & \#10 & 2 & 1 & \#4 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+14 & \code{B2--S2} & \#1 & 0 & 0 & \#3 & 2 & 1 & OK ($y+z=1$) $\checkmark$ \\
+15 & \code{B2--S4} & \#13 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+16 & \code{B2--S5} & \#8 & 2 & 1 & \#4 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+17 & \code{B2--S6} & \#4 & 1 & 0 & \#4 & 2 & 1 & OK ($y+z=1$) $\checkmark$ \\
+18 & \code{B2--S7} & \#15 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+19 & \code{B2--S8} & \#11 & 2 & 1 & \#5 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+20 & \code{B2--S9} & \#12 & 2 & 1 & \#4 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+21 & \code{B2--S10} & \#6 & 2 & 1 & \#5 & 1 & 0 & OK ($y+z=1$) $\checkmark$ \\
+22 & \code{B2--S11} & \#3 & 1 & 0 & \#4 & 2 & 1 & OK ($y+z=1$) $\checkmark$ \\
+23 & \code{B2--S12} & \#14 & 2 & 1 & \#5 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+24 & \code{B2--S14} & \#7 & 2 & 1 & \#5 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+25 & \code{B2--S15} & \#9 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+26 & \code{B3--S1} & \#12 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+27 & \code{B3--S3} & \#3 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+28 & \code{B3--S5} & \#11 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+29 & \code{B3--S8} & \#10 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+30 & \code{B3--S9} & \#9 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+31 & \code{B3--S10} & \#5 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+32 & \code{B3--S11} & \#4 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+33 & \code{B3--S12} & \#13 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+34 & \code{B3--S13} & \#7 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+35 & \code{B3--S14} & \#6 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+36 & \code{B3--S15} & \#8 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+37 & \code{B4--S1} & \#10 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+38 & \code{B4--S2} & \#2 & 1 & 0 & \#4 & 2 & 1 & OK ($y+z=1$) $\checkmark$ \\
+39 & \code{B4--S4} & \#11 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+40 & \code{B4--S5} & \#6 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+41 & \code{B4--S6} & \#4 & 2 & 1 & \#2 & 1 & 0 & OK ($y+z=1$) $\checkmark$ \\
+42 & \code{B4--S7} & \#14 & 2 & 1 & \#1 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+43 & \code{B4--S8} & \#9 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+44 & \code{B4--S9} & \#7 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+45 & \code{B4--S10} & \#8 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+46 & \code{B4--S12} & \#13 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+47 & \code{B4--S13} & \#12 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+48 & \code{B4--S14} & \#5 & 2 & 1 & \#2 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+49 & \code{B5--S1} & \#8 & 2 & 1 & \#5 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+50 & \code{B5--S3} & \#10 & 2 & 1 & \#5 & 2 & 1 & OK ($y+z=2$) $\checkmark$ \\
+51 & \code{B5--S4} & \#13 & 2 & 1 & \#4 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+52 & \code{B5--S5} & \#7 & 2 & 1 & \#3 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+53 & \code{B5--S7} & \#15 & 2 & 1 & \#4 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+54 & \code{B5--S8} & \#9 & 2 & 1 & \#4 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+55 & \code{B5--S9} & \#12 & 2 & 1 & \#5 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+56 & \code{B5--S10} & \#11 & 2 & 1 & \#4 & 1 & 0 & OK ($y+z=1$) $\checkmark$ \\
+57 & \code{B5--S11} & \#1 & 0 & 0 & \#5 & 2 & 1 & OK ($y+z=1$) $\checkmark$ \\
+58 & \code{B5--S12} & \#14 & 2 & 1 & \#4 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+59 & \code{B5--S13} & \#5 & 2 & 1 & \#5 & 1 & 0 & OK ($y+z=1$) $\checkmark$ \\
+60 & \code{B5--S14} & \#4 & 2 & 1 & \#4 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+61 & \code{B5--S15} & \#6 & 2 & 1 & \#4 & 0 & 0 & OK ($y+z=1$) $\checkmark$ \\
+\end{longtable}
+\endgroup
+\normalsize
+
+\section{Code-to-Math Traceability Table}
+\label{sec:traceability}
+Exact locations on branch \code{matching-test-suite} (verified January 2, 2027):
+\begin{center}
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\linewidth}{@{}L{0.23\linewidth}L{0.31\linewidth}L{0.12\linewidth}Y@{}}
+\toprule
+Concept / Parameter & File & Lines & Role \\
+\midrule
+Gate threshold $< 4.0$ & \code{app/core/data\_generator.py} & 23, 884 & \code{GATE\_THRESHOLD = 4.0}; sets \code{pass}/\code{fail} \\
+Default capacity $q = 2$ & \code{app/core/data\_generator.py} & 49, 1066--1076 & \code{DEFAULT\_CAPACITY = 2}; sheet 18 \code{Matching\_Capacities} \\
+AHP \& TOPSIS scoring & \code{app/core/matching/scores.py} & 25--27, 46--54, 79--149 & Unrounded crisp AHP weights, TOPSIS, clip $[10^{-4}, 1]$ \\
+Terminated pairs ($A$) & \code{app/core/gurobi\_matching/inputs.py} & 12--34 & \code{STREAM = 11}, \code{TERMINATED\_RATE = 0.05} \\
+Build matching inputs & \code{app/core/gurobi\_matching/inputs.py} & 37--99 & Reads \code{Matching\_Capacities}, calls 2023 TOPSIS \\
+Tie~A \& $w_{bs}$ blending & \code{app/core/gurobi\_matching/solver.py} & 41--50 & $\omega u + (1-\omega)v$, strict ranks \\
+Variables (213) & \code{app/core/gurobi\_matching/solver.py} & 97--99, 126 & $x, y, z \in \{0,1\}^{|A|}$ (\code{m.NumVars}) \\
+Constraints C1--C5 (233) & \code{app/core/gurobi\_matching/solver.py} & 101--112, 126 & Capacities, fullness, stability (\code{m.NumConstrs}) \\
+Tie~B \& uniqueness & \code{app/core/gurobi\_matching/solver.py} & 9--10, 145--156 & \code{keep\_Z}, \code{Z\_TOL = 1e-7}, \code{MAX\_TIED = 50} \\
+Independent auditor & \code{app/core/gurobi\_matching/solver.py} & 68--86 & \code{check\_matching}: capacities + blocking pairs \\
+Metrics \& rounding & \code{app/core/gurobi\_matching/runner.py} & 44--70 & Stores $Z$ (6 dp), quality measures, solver details \\
+UI display (4 dp) & \code{frontend/src/pages/GurobiMatchingPage.tsx} & 129 & Displays \code{result.Z.toFixed(4)} = \code{6.3362} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\end{document}

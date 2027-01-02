@@ -70,7 +70,7 @@ def _describe(market: Market, result: Result) -> tuple[dict, dict, dict]:
 
 
 def run_matching(request: dict, load_sheets: Callable[[], dict[str, pd.DataFrame]]) -> dict:
-    """`request` has the workbook settings, year, industry (or None), omega, q_b and q_s."""
+    """`request` has the workbook settings, year, industry (or None), omega, and optional uniform q_b/q_s overrides (None uses per-company capacities)."""
     now = datetime.now(timezone.utc)
     run = {
         "schema_version": history.SCHEMA_VERSION, "id": history.new_run_id(now), "created_at": now.isoformat(timespec="seconds"),
@@ -84,13 +84,30 @@ def run_matching(request: dict, load_sheets: Callable[[], dict[str, pd.DataFrame
             run["inputs"], run["input_hash"] = inputs, _hash(json.dumps(inputs, sort_keys=True))
             run["timing"]["input_seconds"] = round(time.perf_counter() - started, 3)
             stage = "settings"
-            for name, label in (("q_b", "Most suppliers per buyer"), ("q_s", "Most buyers per supplier")):
-                if request[name] < 1:
-                    raise ValueError(f"{label} must be at least 1 (got {request[name]}).")
-            open_pairs = [p for p in inputs["pairs"] if not p["terminated"]]
             buyers, suppliers = ([c["entity_id"] for c in inputs[side] if c["qualified"] and c["industry"] in inputs["industries"]] for side in ("buyers", "suppliers"))
+            cap_maps: dict[str, dict[str, int]] = {}
+            for name, side, members, label in (
+                ("q_b", "buyers", buyers, "Most suppliers per buyer"),
+                ("q_s", "suppliers", suppliers, "Most buyers per supplier"),
+            ):
+                override = request.get(name)
+                lookup = {c["entity_id"]: int(c["capacity"]) for c in inputs[side]}
+                if override is None:
+                    cap_maps[name] = {m: lookup[m] for m in sorted(members)}
+                elif isinstance(override, dict):
+                    for eid, val in override.items():
+                        if isinstance(val, bool) or val < 1:
+                            raise ValueError(f"{label} for {eid} must be at least 1 (got {val}).")
+                    cap_maps[name] = {m: int(override.get(m, lookup[m])) for m in sorted(members)}
+                else:
+                    if isinstance(override, bool) or override < 1:
+                        raise ValueError(f"{label} must be at least 1 (got {override}).")
+                    cap_maps[name] = dict.fromkeys(sorted(members), int(override))
+            # Stored after computing input_hash so uniform overrides share the same underlying workbook input fingerprint.
+            inputs["effective_capacities"] = {"buyer": cap_maps["q_b"], "supplier": cap_maps["q_s"]}
+            open_pairs = [p for p in inputs["pairs"] if not p["terminated"]]
             market = Market(
-                sorted(buyers), sorted(suppliers), dict.fromkeys(buyers, request["q_b"]), dict.fromkeys(suppliers, request["q_s"]),
+                sorted(buyers), sorted(suppliers), cap_maps["q_b"], cap_maps["q_s"],
                 {(p["buyer_id"], p["supplier_id"]): p["u"] for p in open_pairs}, {(p["buyer_id"], p["supplier_id"]): p["v"] for p in open_pairs},
                 request["omega"],
             )

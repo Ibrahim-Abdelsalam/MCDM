@@ -61,13 +61,23 @@ def test_different_seed_changes_values_but_not_structure(standard_sheets):
 
 
 def test_standard_workbook_has_15_suppliers_and_5_buyers_in_one_industry(standard_sheets):
-    assert len(standard_sheets) == 17
+    assert len(standard_sheets) == 18
     suppliers, buyers = standard_sheets["Suppliers"], standard_sheets["Buyers"]
     assert (len(suppliers), len(buyers)) == (15, 5)
     assert set(suppliers["industry"]) == set(buyers["industry"]) == {"Automotive"}
     assert len(standard_sheets["Events_Log"]) == 41
     config = standard_sheets["Config"].set_index("parameter")["value"]
     assert config.to_dict() == {"tfn_delta": 1, "seed": 42, "n_suppliers": 15, "n_buyers": 5, "industry": "Automotive"}
+
+
+def test_matching_capacities_sheet_defaults_to_two(standard_sheets):
+    assert data_generator.STREAMS == {"entities": 1, "events": 2, "raw": 3, "ahp": 5, "dematel": 6, "ratings": 7, "matrix": 10}
+    mc = standard_sheets["Matching_Capacities"]
+    assert list(mc.columns) == ["entity_id", "entity_type", "industry", "company_size", "capacity"]
+    assert len(mc) == len(standard_sheets["Buyers"]) + len(standard_sheets["Suppliers"]) == 20
+    assert (mc["capacity"] == data_generator.DEFAULT_CAPACITY).all() and (mc["capacity"] == 2).all()
+    assert list(mc["entity_id"]) == [*standard_sheets["Buyers"]["entity_id"], *standard_sheets["Suppliers"]["entity_id"]]
+    assert int(mc.loc[mc["entity_type"] == "buyer", "capacity"].sum()) == 10
 
 
 def test_every_company_has_its_own_expert_who_judges_the_other_side(standard_sheets):

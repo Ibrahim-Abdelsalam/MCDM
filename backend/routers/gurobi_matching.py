@@ -21,8 +21,8 @@ class MatchingRequest(WorkbookSettings):
     year: int = 2023
     industry: str | None = None
     omega: float = Field(0.5, allow_inf_nan=False)
-    q_b: int = 2
-    q_s: int = 2
+    q_b: int | dict[str, int] | None = None
+    q_s: int | dict[str, int] | None = None
 
 
 class NoteRequest(BaseModel):

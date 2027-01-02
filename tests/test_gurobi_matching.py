@@ -51,7 +51,12 @@ def test_solved_run_is_stored_in_full():
     done = run()
     assert done["status"] == "solved" and done["error"] is None
     assert done == client.get(f"{URL}/history/{done['id']}").json()
-    assert done["metrics"]["matched_pairs"] == len(done["result"]["pairs"]) == 10   # 5 buyers with 2 places each
+    assert done["metrics"]["matched_pairs"] == len(done["result"]["pairs"]) == 10   # default 2 per buyer
+    assert sum(done["inputs"]["effective_capacities"]["buyer"].values()) == 10
+    custom = run(q_b={"BUY-00001": 3, "BUY-00002": 1})
+    b_caps = custom["inputs"]["effective_capacities"]["buyer"]
+    assert b_caps["BUY-00001"] == 3 and b_caps["BUY-00002"] == 1
+    assert all(b_caps[bid] == 2 for bid in ("BUY-00003", "BUY-00004", "BUY-00005"))
     assert done["inputs"]["pairs"] and done["inputs"]["terminated_pairs"] and len(done["inputs"]["company_weights"]) == 20
     assert done["environment"]["gurobi_version"] and done["solver"]["variables"] == 3 * done["metrics"]["acceptable_pairs"]
     barred = {(p["buyer_id"], p["supplier_id"]) for p in done["inputs"]["pairs"] if p["terminated"]}

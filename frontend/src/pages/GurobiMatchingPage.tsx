@@ -3,9 +3,19 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Play } from "lucide-react";
 import { PageHeader } from "../components/PageHeader";
 import { MatchingHistoryPanel } from "../components/MatchingHistoryPanel";
+import {
+  BipartiteMatchingDiagram,
+  CapacityUsageVisual,
+  MatchedPairsScoreChart,
+  MatchingPipelineFlow,
+  PairScoresHeatmap,
+  QualityMeasuresVisual,
+  TimingBreakdownVisual,
+  UnmatchedVisual,
+} from "../components/matching/GurobiMatchingVisuals";
 import { useMCDM } from "../context/MCDMContext";
 import { api } from "../lib/api";
-import { MatchingRun } from "../types/gurobiMatching";
+import { CapacitySetting, MatchingRun } from "../types/gurobiMatching";
 import { WorkbookSettings } from "../types/api";
 import { NavTab } from "../components/Sidebar";
 
@@ -71,11 +81,48 @@ const Table: React.FC<{ head: string[]; rows: Array<Array<string | number>> }> =
   </table>
 );
 
+const formatSideCapacity = (v: CapacitySetting, label: string) => {
+  if (v == null) return `2 ${label} (default)`;
+  if (typeof v === "number") return `up to ${v} ${label}`;
+  const vals = Object.values(v);
+  if (vals.length === 0) return `2 ${label} (default)`;
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  return min === max ? `up to ${min} ${label}` : `custom per-company ${label} (${min}–${max})`;
+};
+
+const formatCapacitySummary = (q_b: CapacitySetting, q_s: CapacitySetting) =>
+  `${formatSideCapacity(q_b, "suppliers per buyer")} and ${formatSideCapacity(q_s, "buyers per supplier")}`;
+
 const RunDetail: React.FC<{ run: MatchingRun; onSaved: (run: MatchingRun) => void }> = ({ run, onSaved }) => {
   const [note, setNote] = useState(run.note);
   const [noteError, setNoteError] = useState<string | null>(null);
   const { result, inputs, error } = run;
   const industryOf = Object.fromEntries((inputs?.buyers ?? []).map((b) => [b.entity_id, b.industry]));
+  const capacityRows = inputs
+    ? [
+        ...inputs.buyers.map((c) => [
+          c.entity_id,
+          "Buyer",
+          c.company_size,
+          c.qualified ? "Yes" : "No",
+          inputs.effective_capacities?.buyer?.[c.entity_id] ??
+            inputs.capacities?.buyer?.[c.entity_id] ??
+            c.capacity ??
+            (typeof run.request.q_b === "number" ? run.request.q_b : run.request.q_b?.[c.entity_id] ?? 2),
+        ]),
+        ...inputs.suppliers.map((c) => [
+          c.entity_id,
+          "Supplier",
+          c.company_size,
+          c.qualified ? "Yes" : "No",
+          inputs.effective_capacities?.supplier?.[c.entity_id] ??
+            inputs.capacities?.supplier?.[c.entity_id] ??
+            c.capacity ??
+            (typeof run.request.q_s === "number" ? run.request.q_s : run.request.q_s?.[c.entity_id] ?? 2),
+        ]),
+      ]
+    : [];
 
   const saveNote = async () => {
     setNoteError(null);
@@ -93,8 +140,8 @@ const RunDetail: React.FC<{ run: MatchingRun; onSaved: (run: MatchingRun) => voi
           {run.status === "solved" && result ? `${result.pairs.length} pairs matched, Z = ${result.Z.toFixed(4)}` : "This matching failed"}
         </h3>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          {new Date(run.created_at).toLocaleString()} · {run.request.industry ?? "All industries"}, {run.request.year} · ω {run.request.omega} · up to{" "}
-          {run.request.q_b} suppliers per buyer and {run.request.q_s} buyers per supplier
+          {new Date(run.created_at).toLocaleString()} · {run.request.industry ?? "All industries"}, {run.request.year} · ω {run.request.omega} ·{" "}
+          {formatCapacitySummary(run.request.q_b, run.request.q_s)}
           <br />
           Workbook: seed {run.request.seed}, {run.request.n_suppliers} suppliers, {run.request.n_buyers} buyers, {run.request.market_industry}
         </p>
@@ -116,6 +163,7 @@ const RunDetail: React.FC<{ run: MatchingRun; onSaved: (run: MatchingRun) => voi
             {inputs && inputs.skipped_industries.length > 0 && ` Left out for having fewer than 2 qualified companies on a side: ${inputs.skipped_industries.join(", ")}.`}
           </p>
         )}
+        <MatchingPipelineFlow run={run} />
         <div className="mt-4">
           <label htmlFor="run-note" className={LABEL}>Your note on this matching</label>
           <div className="flex gap-2">
@@ -143,6 +191,8 @@ const RunDetail: React.FC<{ run: MatchingRun; onSaved: (run: MatchingRun) => voi
       {result && (
         <div className={`${CARD} overflow-x-auto`}>
           <h3 className={`${TITLE} mb-3`}>Matched pairs</h3>
+          <BipartiteMatchingDiagram run={run} />
+          <MatchedPairsScoreChart run={run} />
           <div className="max-h-96 overflow-y-auto">
           <Table
             head={["Industry", "Buyer", "Supplier", "u", "v", "w", "Buyer's choice", "Supplier's choice"]}
@@ -157,6 +207,7 @@ const RunDetail: React.FC<{ run: MatchingRun; onSaved: (run: MatchingRun) => voi
 
       {run.metrics && (
         <Section title="Quality measures">
+          <QualityMeasuresVisual metrics={run.metrics} />
           <Facts
             rows={Object.entries(run.metrics).map(([k, v]) => [METRIC_LABELS[k] ?? readable(k), k.endsWith("places_filled") ? `${(v * 100).toFixed(0)}%` : v])}
           />
@@ -164,6 +215,7 @@ const RunDetail: React.FC<{ run: MatchingRun; onSaved: (run: MatchingRun) => voi
       )}
       {result && (
         <Section title={`Unmatched companies (${result.unmatched_buyers.length + result.unmatched_suppliers.length})`}>
+          <UnmatchedVisual run={run} />
           <Facts rows={[["Buyers", result.unmatched_buyers.join(", ") || "None"], ["Suppliers", result.unmatched_suppliers.join(", ") || "None"]]} />
         </Section>
       )}
@@ -178,7 +230,16 @@ const RunDetail: React.FC<{ run: MatchingRun; onSaved: (run: MatchingRun) => voi
               ...Object.entries(inputs.assumptions).map(([k, v]): [string, React.ReactNode] => [readable(k), v]),
             ]}
           />
+          <h4 className="mt-5 mb-1 text-sm font-semibold text-slate-900 dark:text-white">Company capacities ({capacityRows.length})</h4>
+          <CapacityUsageVisual run={run} />
+          <div className="max-h-72 overflow-y-auto">
+            <Table
+              head={["Entity", "Side", "Size", "Qualified", "Capacity"]}
+              rows={capacityRows}
+            />
+          </div>
           <h4 className="mt-5 mb-1 text-sm font-semibold text-slate-900 dark:text-white">All pair scores ({inputs.pairs.length})</h4>
+          <PairScoresHeatmap run={run} />
           <div className="max-h-80 overflow-y-auto">
             <Table
               head={["Buyer", "Supplier", "u", "v", "Status"]}
@@ -188,6 +249,7 @@ const RunDetail: React.FC<{ run: MatchingRun; onSaved: (run: MatchingRun) => voi
         </Section>
       )}
       <Section title="Solver and run details">
+        <TimingBreakdownVisual timing={run.timing} />
         <Facts rows={[["Run ID", run.id], ...Object.entries({ ...run.solver, ...run.timing, ...run.environment }).map(([k, v]): [string, React.ReactNode] => [readable(k), v])]} />
       </Section>
       {error && (
@@ -210,13 +272,58 @@ export const GurobiMatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void
   };
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ year: 2023, industry: "", omega: "0.5", q_b: "2", q_s: "2" });
+  const [customBuyerCaps, setCustomBuyerCaps] = useState<Record<string, string>>({});
+  const [customSupplierCaps, setCustomSupplierCaps] = useState<Record<string, string>>({});
   const [run, setRun] = useState<MatchingRun | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const workbookKey = `${workbook.seed}|${workbook.tfn_delta}|${workbook.n_suppliers}|${workbook.n_buyers}|${workbook.market_industry}`;
+  useEffect(() => {
+    setCustomBuyerCaps({});
+    setCustomSupplierCaps({});
+  }, [workbookKey]);
+
   const industries = useQuery({ queryKey: ["gurobi-matching-industries", workbook], queryFn: () => api.getMatchingIndustries(workbook, 2023) });
+  const capacitiesPreview = useQuery({
+    queryKey: ["matching-capacities-preview", workbook],
+    queryFn: () =>
+      api.getGeneratorSheetPreview("Matching_Capacities", {
+        seed: workbook.seed,
+        tfn_delta: workbook.tfn_delta,
+        n_suppliers: workbook.n_suppliers,
+        n_buyers: workbook.n_buyers,
+        market_industry: workbook.market_industry,
+        page_size: 1000,
+      }),
+  });
   const history = useQuery({ queryKey: ["matching-history"], queryFn: api.getMatchingHistory });
   const newest = history.data?.runs[0]?.id;
+
+  const scopedRows = (capacitiesPreview.data?.rows ?? []).filter(
+    (r) => !form.industry || String(r.industry) === form.industry
+  );
+  const buyerCapRows = scopedRows.filter((r) => String(r.entity_type) === "buyer");
+  const supplierCapRows = scopedRows.filter((r) => String(r.entity_type) === "supplier");
+  const customBuyerCount = buyerCapRows.filter(
+    (r) => customBuyerCaps[String(r.entity_id)] !== undefined && customBuyerCaps[String(r.entity_id)] !== form.q_b
+  ).length;
+  const customSupplierCount = supplierCapRows.filter(
+    (r) => customSupplierCaps[String(r.entity_id)] !== undefined && customSupplierCaps[String(r.entity_id)] !== form.q_s
+  ).length;
+  const customCount = customBuyerCount + customSupplierCount;
+
+  const setCustomCap = (side: "buyer" | "supplier", entityId: string, value: string, sideDefault: string) => {
+    const updater = side === "buyer" ? setCustomBuyerCaps : setCustomSupplierCaps;
+    updater((prev) => {
+      if (value === "" || value === sideDefault) {
+        const next = { ...prev };
+        delete next[entityId];
+        return next;
+      }
+      return { ...prev, [entityId]: value };
+    });
+  };
 
   const open = async (id: string) => {
     setProblem(null);
@@ -240,8 +347,30 @@ export const GurobiMatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void
     e.preventDefault();
     setBusy(true);
     setProblem(null);
+    const buildSideCap = (
+      rows: Array<Record<string, unknown>>,
+      sideDefault: string,
+      custom: Record<string, string>
+    ): CapacitySetting => {
+      const hasCustom = rows.some((r) => {
+        const id = String(r.entity_id);
+        return custom[id] !== undefined && custom[id] !== sideDefault;
+      });
+      if (hasCustom) {
+        return Object.fromEntries(rows.map((r) => {
+          const id = String(r.entity_id);
+          return [id, Number(custom[id] ?? sideDefault)];
+        }));
+      }
+      return sideDefault === "2" ? null : Number(sideDefault);
+    };
     const settings = {
-      ...workbook, year: form.year, industry: form.industry || null, omega: Number(form.omega), q_b: Number(form.q_b), q_s: Number(form.q_s),
+      ...workbook,
+      year: form.year,
+      industry: form.industry || null,
+      omega: Number(form.omega),
+      q_b: buildSideCap(buyerCapRows, form.q_b, customBuyerCaps),
+      q_s: buildSideCap(supplierCapRows, form.q_s, customSupplierCaps),
     };
     try {
       setRun(await api.runMatching(settings));
@@ -284,9 +413,88 @@ export const GurobiMatchingPage: React.FC<{ onNavigateTab: (tab: NavTab) => void
                 </select>
               </div>
               {numberField("omega", "Buyer weight ω (0 to 1)", "any")}
-              {numberField("q_b", "Most suppliers per buyer", "1")}
-              {numberField("q_s", "Most buyers per supplier", "1")}
+              {numberField("q_b", "Default suppliers per buyer", "1")}
+              {numberField("q_s", "Default buyers per supplier", "1")}
             </div>
+            <details className="mt-4 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+              <summary className="cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Customize per-company capacities (optional){customCount > 0 ? ` · ${customCount} customized` : ""}
+              </summary>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <span>
+                  Defaults to <strong>2</strong> per company in{" "}
+                  <button type="button" onClick={() => onNavigateTab("generator")} className="font-semibold underline text-brand-600 dark:text-brand-300">
+                    Data Generation → Matching_Capacities
+                  </button>
+                  . Override any individual company below.
+                </span>
+                {customCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomBuyerCaps({});
+                      setCustomSupplierCaps({});
+                    }}
+                    className="font-semibold text-brand-600 dark:text-brand-300 hover:underline"
+                  >
+                    Reset custom values
+                  </button>
+                )}
+              </div>
+              {capacitiesPreview.isLoading && (
+                <p className="mt-3 text-xs text-slate-500">Loading companies…</p>
+              )}
+              {capacitiesPreview.error && (
+                <p className="mt-3 text-xs text-red-700 dark:text-red-400">
+                  Could not load Matching_Capacities: {(capacitiesPreview.error as Error).message}
+                </p>
+              )}
+              {!capacitiesPreview.isLoading && !capacitiesPreview.error && (
+                <div className="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {(
+                    [
+                      { side: "buyer" as const, title: "Buyers", rows: buyerCapRows, custom: customBuyerCaps, sideDefault: form.q_b },
+                      { side: "supplier" as const, title: "Suppliers", rows: supplierCapRows, custom: customSupplierCaps, sideDefault: form.q_s },
+                    ]
+                  ).map(({ side, title, rows, custom, sideDefault }) => (
+                    <div key={side} className="max-h-60 overflow-y-auto border border-slate-100 dark:border-slate-800 rounded-lg">
+                      <table className="w-full text-xs text-left">
+                        <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400">
+                          <tr>
+                            <th className="py-1.5 px-2 font-semibold">{title} ({rows.length})</th>
+                            <th className="py-1.5 px-2 font-semibold">Size</th>
+                            <th className="py-1.5 px-2 font-semibold w-24">Capacity</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((r) => {
+                            const id = String(r.entity_id);
+                            const val = custom[id] ?? sideDefault;
+                            return (
+                              <tr key={id} className="border-b border-slate-100 dark:border-slate-800 text-slate-800 dark:text-slate-200">
+                                <td className="py-1 px-2 font-mono whitespace-nowrap">{id}</td>
+                                <td className="py-1 px-2 whitespace-nowrap">{String(r.company_size)}</td>
+                                <td className="py-1 px-2">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    step={1}
+                                    aria-label={`Capacity for ${id}`}
+                                    value={val}
+                                    onChange={(e) => setCustomCap(side, id, e.target.value, sideDefault)}
+                                    className="w-20 px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded focus:outline-none focus:ring-2 focus:ring-brand-500 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
+                                  />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </details>
             <p className="mt-4 text-xs text-slate-600 dark:text-slate-400">
               Generated workbook: seed {workbook.seed}, {workbook.n_suppliers} suppliers, {workbook.n_buyers} buyers, {workbook.market_industry}.{" "}
               <button type="button" onClick={() => onNavigateTab("generator")} className="font-semibold underline text-brand-600 dark:text-brand-300">

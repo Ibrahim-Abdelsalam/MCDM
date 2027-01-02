@@ -15,6 +15,7 @@ ASSUMPTIONS = {
     "ranking_method": "TOPSIS, ratings of the matching year only",
     "weights": "AHP weights of each company's own expert, as on Partner Rankings",
     "scope": "same-industry pairs only",
+    "capacities": "default 2 per buyer and 2 per supplier from Matching_Capacities, editable per company or uniformly on Gurobi Matching",
     "terminated_rate": TERMINATED_RATE,
 }
 
@@ -42,6 +43,16 @@ def build_inputs(sheets: dict[str, pd.DataFrame], seed: int, year: int, industry
         raise ValueError(f"Unknown industry {industry!r}. Choose one of: {', '.join(known)}.")
     scope = [industry] if industry else known
 
+    cap_df = sheets.get("Matching_Capacities")
+    if cap_df is not None:
+        capacity_of = {r.entity_id: int(r.capacity) for r in cap_df[["entity_id", "capacity"]].itertuples(index=False)}
+    else:
+        capacity_of = {
+            r.entity_id: int(dg.DEFAULT_CAPACITY)
+            for table in ("Buyers", "Suppliers")
+            for r in sheets[table][["entity_id"]].itertuples(index=False)
+        }
+
     companies, qualified = {"buyer": [], "supplier": []}, {}
     for name in scope:
         found = qualified_companies(sheets, name, [year])
@@ -49,7 +60,11 @@ def build_inputs(sheets: dict[str, pd.DataFrame], seed: int, year: int, industry
         for side, table in (("buyer", "Buyers"), ("supplier", "Suppliers")):
             frame = sheets[table][["entity_id", "industry", "country", "company_size"]]
             frame = frame[frame.industry == name]
-            companies[side] += frame.assign(qualified=frame.entity_id.isin(qualified[name][side])).to_dict("records")
+            caps = [int(capacity_of.get(eid, dg.DEFAULT_CAPACITY)) for eid in frame.entity_id]
+            companies[side] += frame.assign(
+                qualified=frame.entity_id.isin(qualified[name][side]),
+                capacity=caps,
+            ).to_dict("records")
 
     skipped = [i for i in scope if min(map(len, qualified[i].values())) < MIN_COMPANIES]   # a ranking compares at least two
     if len(skipped) == len(scope):
@@ -74,6 +89,10 @@ def build_inputs(sheets: dict[str, pd.DataFrame], seed: int, year: int, industry
         "skipped_industries": skipped,
         "buyers": companies["buyer"],
         "suppliers": companies["supplier"],
+        "capacities": {
+            "buyer": {c["entity_id"]: int(c["capacity"]) for c in companies["buyer"]},
+            "supplier": {c["entity_id"]: int(c["capacity"]) for c in companies["supplier"]},
+        },
         "pairs": sorted(pairs, key=lambda p: (p["buyer_id"], p["supplier_id"])),
         "terminated_pairs": [t for t in ended if t["industry"] in scope],
         "company_weights": {c: dict(zip(g.criterion, g.avg_ahp_weight.astype(float))) for c, g in weights.groupby("company_id")},

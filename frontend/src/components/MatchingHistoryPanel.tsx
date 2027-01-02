@@ -2,7 +2,17 @@ import React, { useState } from "react";
 import { AlertTriangle, CheckCircle2, Download, History } from "lucide-react";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
-import { MatchingHistory } from "../types/gurobiMatching";
+import { CapacitySetting, MatchingHistory } from "../types/gurobiMatching";
+
+const formatCap = (v: CapacitySetting): string => {
+  if (v == null) return "2";
+  if (typeof v === "number") return String(v);
+  const vals = Object.values(v);
+  if (vals.length === 0) return "2";
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  return min === max ? String(min) : `custom (${min}–${max})`;
+};
 
 interface MatchingHistoryPanelProps {
   history: MatchingHistory | undefined;
@@ -90,7 +100,8 @@ export const MatchingHistoryPanel: React.FC<MatchingHistoryPanelProps> = ({ hist
               </span>
             </div>
             <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              {run.request.industry ?? "All industries"}, {run.request.year} · ω {run.request.omega} · capacity {run.request.q_b}/{run.request.q_s}
+              {run.request.industry ?? "All industries"}, {run.request.year} · ω {run.request.omega} · capacity{" "}
+              {formatCap(run.request.q_b)}/{formatCap(run.request.q_s)}
             </p>
             {run.error_message && <p className="mt-1 text-xs text-red-700 dark:text-red-400 line-clamp-2">{run.error_message}</p>}
             {run.note && <p className="mt-1 text-xs italic text-slate-600 dark:text-slate-400 line-clamp-2">{run.note}</p>}

@@ -115,6 +115,10 @@ SHEET_METADATA: dict[str, dict[str, str]] = {
         "category": "DEMATEL & Fuzzy TOPSIS",
         "description": "Linguistic and Triangular Fuzzy Number (l, m, u) ratings that each company's own expert gives every qualified company on the other side.",
     },
+    "Matching_Capacities": {
+        "category": "Matching Inputs",
+        "description": "Per-company matching capacities (places) for every buyer and supplier. Defaults to 2 for every company unless changed by the user on Gurobi Matching.",
+    },
 }
 
 FILTERABLE_CANDIDATES = (

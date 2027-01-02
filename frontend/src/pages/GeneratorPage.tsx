@@ -35,6 +35,7 @@ import {
   WorkbookOverview,
 } from "../types/api";
 import { PageHeader } from "../components/PageHeader";
+import { WorkbookVisualOverview } from "../components/WorkbookVisualOverview";
 
 const CATEGORY_COLORS: Record<string, string> = {
   "Entities & Criteria":
@@ -45,6 +46,8 @@ const CATEGORY_COLORS: Record<string, string> = {
     "bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950/50 dark:text-purple-300 dark:border-purple-800",
   "DEMATEL & Fuzzy TOPSIS":
     "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800",
+  "Matching Inputs":
+    "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800",
   Configuration:
     "bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
 };
@@ -687,6 +690,11 @@ export const GeneratorPage: React.FC<GeneratorPageProps> = ({ onNavigateTab }) =
             </div>
           </div>
         </div>
+      )}
+
+      {/* Workbook At a Glance Visuals */}
+      {overview && sheets.length > 0 && (
+        <WorkbookVisualOverview overview={overview} sheets={sheets} />
       )}
 
       {/* Load a Generated Scenario into the Pipeline */}
