@@ -7,6 +7,7 @@
 - Keep all numbers synced with post-cleanup pipeline outputs (17 sheets / 7 streams), **not** the old 20-sheet Drive snapshot.
 
 ## Open Report Tasks
+- [ ] **Chapter 1 Introduction (active next):** start from [[Introduction_Draft_Handoff_2027-01-02]] (handoff prompt + facts + stale-content warnings).
 - [ ] Migrate/rewrite `Draft_Grad1.tex` content into `Final_Draft.tex` section by section.
 - [ ] Rewrite **Data Generation** section to match cleaned 17-sheet / 7-stream code (incl. restored `Events_Log`, `country`, `organization_type`, 3% attrition note).
 - [ ] Rewrite §4.5: stale "Business Variables, Expert Judgments, and Relationships" title — `Business_Vars` / `Relationships` sheets no longer exist.

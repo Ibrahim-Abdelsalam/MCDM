@@ -3,6 +3,7 @@
 Updated: 2027-01-02
 
 ## Active Branch Switched Back to MCDM-MATCH (2027-01-02)
+- **Report work while matching is on hold:** preparing Chapter 1 Introduction in CorTeX `Graduation 2`. Handoff note with paste-ready prompt/context created: [[Introduction_Draft_Handoff_2027-01-02]].
 - Matching rebuild plan is **on hold**; local working copy switched from `matching-rebuild` back to `MCDM-MATCH`. The team said they will work on the matching layer to prepare it for the solver.
 - Checked for team changes since the 2027-01-01 21:00 discussion: no new commits on `MCDM-MATCH` or any remote branch (latest `origin/MCDM-MATCH` is `9b17680`, 2027-01-01 13:31). Existing `matching-rebuild` commits (`fae2b01` Step 1, `0543795` Step 2, `aa92803`/`a15fa0c` notes) remain preserved on that branch.
 

@@ -1,7 +1,7 @@
 ---
 title: CorTeX Writing Workspace Status
 tags: [cortex, latex, report, writing, progress]
-updated: 2026-12-30
+updated: 2027-01-02
 ---
 
 # CorTeX Writing Workspace Status
@@ -77,6 +77,8 @@ updated: 2026-12-30
 
 ## Next writing actions
 
+> **Introduction handoff (2027-01-02):** a paste-ready new-chat prompt and full project/writing context for drafting Chapter 1 is in [[Introduction_Draft_Handoff_2027-01-02]]. Start there; matching rebuild is paused and the team owns `MCDM-MATCH` matching work (no new commits as of 2027-01-02).
+
 - [ ] Port Introduction/Literature from `Draft_Grad1.tex` into `Final_Draft.tex` and remove ML/RL/blockchain framing.
 - [ ] Port/rewrite Methodology chapters (criteria, weighting, TOPSIS/Fuzzy TOPSIS/VIKOR).
 - [ ] Rewrite Data Generation chapter for the 17-sheet / 7-stream generator.
@@ -90,3 +92,4 @@ updated: 2026-12-30
 - [[Duplicates_And_Versions]]
 - [[Prism_LaTeX_Catalog]]
 - [[Agenda_And_Status]]
+- [[Introduction_Draft_Handoff_2027-01-02]]
