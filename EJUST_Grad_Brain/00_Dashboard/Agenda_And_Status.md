@@ -17,6 +17,7 @@ Updated: 2027-01-02
 - Academic year (`2026–2027` vs `2025–2026`) and final scope/citation choices still unconfirmed.
 
 ## Active Branch Switched Back to MCDM-MATCH (2027-01-02)
+- **Team reconsidering matching scope (2027-01-02):** after the simplicity-vs-shallow discussion, the team is reconsidering; Ibrahim requested a plain-language list of the cases/fixes for the discussion. Matching layer is still team-owned on `MCDM-MATCH`; `matching-rebuild` remains paused.
 - **Report work while matching is on hold:** preparing Chapter 1 Introduction in CorTeX `Graduation 2`. Handoff note with paste-ready prompt/context created: [[Introduction_Draft_Handoff_2027-01-02]].
 - Matching rebuild plan is **on hold**; local working copy switched from `matching-rebuild` back to `MCDM-MATCH`. The team said they will work on the matching layer to prepare it for the solver.
 - Checked for team changes since the 2027-01-01 21:00 discussion: no new commits on `MCDM-MATCH` or any remote branch (latest `origin/MCDM-MATCH` is `9b17680`, 2027-01-01 13:31). Existing `matching-rebuild` commits (`fae2b01` Step 1, `0543795` Step 2, `aa92803`/`a15fa0c` notes) remain preserved on that branch.
