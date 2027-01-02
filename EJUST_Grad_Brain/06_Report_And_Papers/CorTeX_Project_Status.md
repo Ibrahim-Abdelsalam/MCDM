@@ -14,6 +14,22 @@ updated: 2027-01-02
 - **Claude cloud sessions (2027-01-02):** they cannot sign in through the share link. CorTeX has an MCP server (`https://cortex.corca.ai/mcp`), but connecting was refused for the user's account: "Remote access requires Standard or Pro and an active account." Free route: **Project actions → Export ZIP**, attach the ZIP to the chat, then paste the edited text back into the live file (Import ZIP adds a new folder and replaces nothing).
 - **Last edited:** 2027-01-02 — Chapter 1 Introduction rewritten in natural scholarly prose and polished against the `academic-writing-style` skill (rev 36: tightened paragraphs/sentences, removed ML/RL/blockchain mention, corrected six→five MCDM methods, thematic contributions, compact outline); DEMATEL mentions removed; 19-entry References intact.
 
+## Draft vs repo check (2027-01-02, read only, no CorTeX edit made)
+
+Read `Final_Draft.tex` in the built-in browser against `MCDM-MATCH` at `d7794df`. Edits are **proposed and waiting for the user's approval**.
+
+- **State:** Chapter 1 written, 19 cited keys = 19 `\bibitem`; 52 `[Text Here]` placeholders left (front matter 4, Ch. 2 6, Ch. 3 12, Ch. 4 7, Ch. 5 7, Ch. 6 7, Ch. 7 4, appendices 5).
+- **Files:** the signed-in account sees only `Final_Draft.tex`. `Draft_Grad1.tex` and the images listed below are not visible, and the title page logo fails to compile (all 5 review items are `logo(2).png` not found). Cause unknown.
+- **Chapter 1 statements that no longer match the code:**
+  - Says the matching layer is still being completed: the Gurobi 0-1 IP, stability check, API, page and run history exist (`app/core/gurobi_matching/`). Gale-Shapley does not exist.
+  - Says failed years are renormalized: `app/core/matching/scores.py:140` scores them 0.
+  - Says a three-year window, Fuzzy AHP and all three ranking methods feed matching: `inputs.py:64-65` uses the matching year, crisp AHP and TOPSIS only.
+  - Says capacities are company-registered: one `q_b` and one `q_s` per run, default 2.
+  - Says pairs need explicit mutual consent: every qualified same-industry pair is acceptable except generated 5% terminated pairs.
+  - Says weights were "elicited" from experts: they are generated.
+  - Says the 28-study corpus covers MCDM evaluation research: the screening workbook covers two-sided matching literature.
+- **For Chapters 4 and 6:** the default workbook (seed 42, 15 suppliers / 5 Automotive buyers) has no failed gate and no inactive supplier (3% of 15 rounds to 0). The 100/25 all-industry workbook has 74 failed company-years and 3 inactive suppliers.
+
 ## Project files
 
 - `Final_Draft.tex` — active document (new report skeleton)
