@@ -32,6 +32,7 @@ import {
   WorkspaceTopsisCompareResponse,
   WorkspaceVikorCompareResponse,
 } from "../types/api";
+import { GurobiMatchingRequest, MatchingHistory, MatchingRun } from "../types/gurobiMatching";
 
 const API_BASE = "/api";
 
@@ -320,4 +321,32 @@ export const api = {
     });
     return handleResponse<MatchingScoresResponse>(res);
   },
+
+  runMatching: async (data: GurobiMatchingRequest): Promise<MatchingRun> => {
+    const res = await fetch(`${API_BASE}/gurobi-matching/solve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return handleResponse<MatchingRun>(res);
+  },
+
+  getMatchingHistory: async (): Promise<MatchingHistory> => {
+    return handleResponse(await fetch(`${API_BASE}/gurobi-matching/history`));
+  },
+
+  getMatchingRun: async (id: string): Promise<MatchingRun> => {
+    return handleResponse(await fetch(`${API_BASE}/gurobi-matching/history/${encodeURIComponent(id)}`));
+  },
+
+  saveMatchingNote: async (id: string, note: string): Promise<MatchingRun> => {
+    const res = await fetch(`${API_BASE}/gurobi-matching/history/${encodeURIComponent(id)}/note`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note }),
+    });
+    return handleResponse<MatchingRun>(res);
+  },
+
+  matchingHistoryExportUrl: `${API_BASE}/gurobi-matching/history/export`,
 };

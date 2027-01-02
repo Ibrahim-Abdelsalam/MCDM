@@ -12,7 +12,7 @@ If you are new to the repository, start with the setup steps below, then open th
 
 - Python 3.11 or newer
 - Node.js 20 or newer with npm
-- `gurobipy` and a working Gurobi license only if you want to run the Gurobi runtime checks; the application and the matching layer do not need them
+- `gurobipy` and a working Gurobi license only for the Gurobi Matching page and the Gurobi runtime checks; the rest of the application does not need them
 
 ### Setup
 
@@ -72,6 +72,7 @@ The sidebar switches between evaluating suppliers and evaluating buyers. The two
 - **MCDM Ranking** runs TOPSIS, Fuzzy TOPSIS, and VIKOR on the current decision matrix. TOPSIS and VIKOR can be viewed with crisp AHP versus Fuzzy AHP weights; VIKOR exposes the `v` parameter. Results include tables, charts, and a radar chart for comparing alternatives across criteria.
 - **Method Compare** runs several ranking methods together and shows how the alternatives move between them. It also includes rank-correlation analysis and a weight comparison view for AHP versus Fuzzy AHP.
 - **Partner Rankings** shows how every buyer ranks all suppliers and how every supplier ranks all buyers using its own expert's AHP or Fuzzy AHP weights across TOPSIS, VIKOR, and Fuzzy TOPSIS over three weighted years.
+- **Gurobi Matching** matches buyers with suppliers using the 0-1 stable matching model. Every run, solved or failed, is kept in the **Matching history** panel with its inputs, settings, result or error, and your note.
 
 With a generated scenario loaded, the Weights, DEMATEL, Ranking and Compare pages have a **Judged by** selector: the average of all companies' experts, or one company's own expert.
 
@@ -123,6 +124,18 @@ The web generator and the CLI share the same raw-score model. The older `Dataset
 
 Each company ranks the qualified companies on the other side of its industry with its own expert's Fuzzy AHP (or AHP) weights, by TOPSIS, VIKOR, and Fuzzy TOPSIS, separately for the target year and the two years before it. The three years are weighted 0.2 / 0.3 / 0.5 by default. An earlier year in which the partner failed a gate counts as 0; a company that fails in the target year is excluded.
 
+## Gurobi Matching
+
+`app/core/gurobi_matching/` solves the many-to-many stable matching model (C1-C6) on the generated workbook. It needs `gurobipy`; without it the rest of the app still works and a run is stored as failed with the reason. The free license that comes with `gurobipy` allows 2,000 variables (3 per acceptable pair).
+
+- **Scores `u` and `v`:** TOPSIS in the matching year, with each company's own AHP weights. They equal Partner Rankings with AHP weights and year weights 0 / 0 / 1.
+- **Capacities:** the same for every company, 2 on both sides by default, editable on the page.
+- **Terminated pairs:** an assumption, not data: about 5% of same-industry pairs are drawn from the seed and barred from their end year onward.
+- **Equal scores** go to the partner that scores the company higher, then to the lower ID. **Equal best `Z`** goes to the matching with the highest total buyer satisfaction, and the others are reported.
+- **Check:** capacities and blocking pairs are checked again without the solver.
+
+Runs are stored as JSON files in `app/data/matching_runs/`, which Git ignores. **Download all** on the page exports them.
+
 ## MCDM methods
 
 The ranking pipeline is:
@@ -171,6 +184,9 @@ All API routes are under `/api`. The table lists the main endpoints; the OpenAPI
 | POST | `/api/generator/load-into-pipeline` | Load a generated scenario into the active pipeline, judged by every company's experts or one company's |
 | GET | `/api/matching/industries` | Industries of a workbook, and which have enough companies to score in a year |
 | POST | `/api/matching/scores` | Every company's scores for its possible partners by TOPSIS, VIKOR, and Fuzzy TOPSIS |
+| POST | `/api/gurobi-matching/solve` | Solve the stable matching model with Gurobi and store the run, solved or failed |
+| GET | `/api/gurobi-matching/history` | List stored runs; add `/{id}` for one in full, or `/export` for all as JSON lines |
+| PUT | `/api/gurobi-matching/history/{id}/note` | Save a note on a stored run |
 
 CORS is configured for the local development origins on ports 5173, 3000, and 8000.
 
@@ -195,6 +211,7 @@ app/
     gurobi_runtime.py         managed Gurobi environment/model context managers and status check
     workbook_inputs.py        expert matrices and combined ratings read from a generated workbook
     matching/                 per-company partner scores across TOPSIS, VIKOR, and Fuzzy TOPSIS
+    gurobi_matching/          stable matching model, its inputs, and the run history
     exceptions.py             custom exceptions
   export/
     excel_exporter.py         formatted Excel result exports
@@ -212,7 +229,7 @@ backend/
 frontend/
   src/
     App.tsx                   page navigation
-    pages/                    Criteria, Generator, Weights, Dematel, Ranking, Compare, Matching
+    pages/                    Criteria, Generator, Weights, Dematel, Ranking, Compare, Matching, Gurobi Matching
     components/               matrix manager, expert/weights cards, charts, layout components
     context/                  shared MCDM state and theme context
     lib/api.ts                typed API client
@@ -272,7 +289,7 @@ A saved company record has this shape:
 
 ## Current scope and limitations
 
-- Phase 1 MCDM and per-company partner rankings are implemented; the two-sided stable matching solver layer is pending redesign.
+- Phase 1 MCDM and per-company partner rankings are implemented; a Gurobi stable matching page is included, with assumed capacities and terminated pairs that the team has not confirmed.
 - The generated workbook currently uses fixed 3% supplier attrition and 1 expert per company.
 - There is no authentication, user accounts, or database.
 - The sample criteria and data are fixed to the project's supplier and buyer definitions; criteria can be edited through the UI and API, but the workbook generator's canonical layout assumes the nine project criteria.
