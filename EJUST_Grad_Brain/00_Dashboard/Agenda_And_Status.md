@@ -8,6 +8,7 @@ Updated: 2027-01-02
 - Replaced the placeholder bibliography with **19 verified `\bibitem` entries** matching 19 unique in-text `\cite` keys; verified no missing/unused keys and no remaining `ref1`/Introduction placeholders. Browser preview resolves citations; CorTeX's undefined-citation review items still belong to old `Draft_Grad1.tex`.
 - Report direction kept: Phase 1 implemented on `MCDM-MATCH`; Phase 2 matching planned/team-owned; no stale ML/RL/blockchain or 20-sheet claims. Academic year on title page (`2026–2027` vs `2025–2026`) still unconfirmed.
 - **Team wording preference (2027-01-02):** avoid the **PRISMA** label in the report; use "structured literature search and screening" instead. Applied to `Final_Draft.tex` (rev 33): both Chapter 1 mentions removed and Chapter 2 heading changed to **"Review Methodology and Screening"**.
+- **DEMATEL omitted at this stage (2027-01-02):** user noted DEMATEL is still not integrated and asked not to mention it now. Removed all 5 Chapter 1 mentions and 2 skeleton headings in `Final_Draft.tex` (rev 35: "Criteria Weighting (AHP and Fuzzy AHP)" and "Criteria Weights and Consistency"); 19 citations ↔ 19 bib entries remain verified.
 - Next report task: Chapter 2 Literature Review (screening counts 299 screened / 28 included / 14 core / 2 maybe / 269 excluded / 11 full-text reviewed; no PRISMA label).
 
 ## Literature Source Cleanup & Chapter 1 Direction (2027-01-02)
