@@ -87,6 +87,7 @@ EJUST_Grad_Brain/
 │   ├── matching_implementation_plan.pdf
 │   ├── Gurobi_vs_GaleShapley.md
 │   ├── Matching_Replan_Open_Decisions.md
+│   ├── Matching_Test_Suite_Prompt.md
 │   └── Matching_Model_Methodological_Review_2026-12-31.md
 ├── 04_Frontend_UI/
 │   └── UI_Pages_And_Components.md
@@ -324,6 +325,7 @@ Paste this short prompt when starting a new OpenCode session:
 
 ## Additional Linked Notes
 - [[GitHub_Project_Status]]
+- [[Matching_Test_Suite_Prompt]] (prompt for Ibrahim to build and run the matching model test suite on his machine; 2027-01-02)
 - [[Paper_Catalog]]
 - [[Graduation_Papers_Index]] (clean source guide for Downloads Graduation Papers; 2027-01-02)
 - [[Consolidated_Literature_Synthesis]] (synthesis of 126 non-ML PDFs / 125 unique works across Grad 1, rank validation, and matching; 2027-01-02; search/summary aid — verify before citing)
