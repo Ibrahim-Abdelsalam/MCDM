@@ -99,6 +99,11 @@ EJUST_Grad_Brain/
 │   └── Quirks_Checklist.md
 └── 08_Papers/
     ├── Paper_Catalog.md
+    ├── Consolidated_Literature_Synthesis.md
+    ├── Graduation_Papers_Index.md
+    ├── Graduation_Papers_Reference/ (2025 thesis, Search.pdf, PRISMA workbook)
+    ├── Grad1_Papers/ (72 PDFs)
+    ├── Rank_Validation_Papers/ (23 PDFs)
     └── 32 reference PDFs (9.pdf ... 297.pdf, including 295.pdf)
 ```
 
@@ -321,6 +326,7 @@ Paste this short prompt when starting a new OpenCode session:
 - [[GitHub_Project_Status]]
 - [[Paper_Catalog]]
 - [[Graduation_Papers_Index]] (clean source guide for Downloads Graduation Papers; 2027-01-02)
+- [[Consolidated_Literature_Synthesis]] (synthesis of 126 non-ML PDFs / 125 unique works across Grad 1, rank validation, and matching; 2027-01-02; search/summary aid — verify before citing)
 - [[Elicit_Paper_Summaries]] (Elicit Problem / Methodology / Results summaries for all 32 PDFs; citation metadata unverified — review before referencing in writing)
 - [[Attrition_Research_Notes]]
 - [[Literature_Matrix]]

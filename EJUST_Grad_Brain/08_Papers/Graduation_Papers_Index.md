@@ -51,6 +51,7 @@ Snapshot of `/Users/ibrahim/Downloads/Graduation Papers` inspected on **2027-01-
 ## Related notes
 
 - [[Paper_Catalog]] — canonical 32-PDF matching/MCDM library
+- [[Consolidated_Literature_Synthesis]] — consolidated synthesis of the 126 non-ML PDFs / 125 unique works (2027-01-02; search/summary aid, verify before citing)
 - [[Elicit_Paper_Summaries]] — unverified summaries (review before citing)
 - [[Literature_Matrix]]
 - [[Duplicates_And_Versions]]

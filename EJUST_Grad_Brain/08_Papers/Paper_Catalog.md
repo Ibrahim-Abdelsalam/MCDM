@@ -62,6 +62,7 @@ This folder holds **32 matching/MCDM reference PDFs** — the canonical matching
 ## Related Notes
 
 - [[Graduation_Papers_Index]] — clean source guide for the Downloads `Graduation Papers` archive (2027-01-02)
+- [[Consolidated_Literature_Synthesis]] — consolidated synthesis of 126 non-ML PDFs / 125 unique works (`Grad1_Papers` + `Rank_Validation_Papers` + matching library; search/summary aid — verify before citing)
 - [[Elicit_Paper_Summaries]] — **metadata unverified; review citation details before referencing in writing**: Problem / Methodology / Results summaries for all 32 local PDFs keyed by `PDF Name` (Elicit export)
 - [[PROJECT_BRAIN_OBSIDIAN]]
 - [[Literature_Matrix]]
