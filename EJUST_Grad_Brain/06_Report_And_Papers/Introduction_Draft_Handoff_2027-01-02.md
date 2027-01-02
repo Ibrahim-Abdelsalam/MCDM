@@ -8,6 +8,8 @@ updated: 2027-01-02
 
 Purpose: hand off everything a new OpenCode chat needs to help Ibrahim draft **Chapter 1 — Introduction** of the graduation report while the matching-layer rebuild is paused and the team works on `MCDM-MATCH`.
 
+> **Status update (2027-01-02):** Chapter 1 and its 19-entry bibliography have been written into CorTeX `Final_Draft.tex` (contentRevision 32). See [[CorTeX_Project_Status]] for the applied draft and current next task (Chapter 2 Literature Review).
+
 Companion notes: [[CorTeX_Project_Status]], [[Report_Outline]], [[Duplicates_And_Versions]], [[Matching_Replan_Open_Decisions]], [[PROJECT_BRAIN_OBSIDIAN]].
 
 ## Copy-paste prompt for the new chat

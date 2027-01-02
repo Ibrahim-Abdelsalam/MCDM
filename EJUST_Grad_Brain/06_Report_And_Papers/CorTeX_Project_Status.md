@@ -11,7 +11,7 @@ updated: 2027-01-02
 - **Project ID:** `prj_8fa28e409c00416aa4b7ff85d2488b6c`
 - **Share link:** <https://cortex.corca.ai/share#TX-RDBevADOi11fT52rINzRcWRXqLYLiH-rT0sMdAW4>
 - **Access:** link redirects to Google sign-in; the user signs in in the OpenCode in-app browser, then the project is visible. No credentials/tokens should be stored in this vault.
-- **Last inspected:** 2026-12-30 (read-only; no edits made in CorTeX).
+- **Last edited:** 2027-01-02 — Chapter 1 Introduction and 19-entry References applied to `Final_Draft.tex` (contentRevision 32).
 
 ## Project files
 
@@ -19,14 +19,16 @@ updated: 2027-01-02
 - `Draft_Grad1.tex` — previous full Grad 1 draft (source content; review diagnostics target this file)
 - Images: `AHP_Figure.png.jpeg`, `Fuzzy_AHP_Figure.png.jpeg`, `Arch.png`, `Mckinsey Report Figure 1.jpg`, `Mckinsey Report Figure 2.jpg`, `TOPSIS.drawio.png`, `VIKOR Diagram.drawio.png`, `logo(2).png`
 
-## Current writing state (2026-12-30)
+## Current writing state (2027-01-02)
 
-- **`Final_Draft.tex` is a restructured skeleton, not a completed draft.**
+- **`Final_Draft.tex` is a restructured skeleton with Chapter 1 now drafted** (contentRevision 32).
   - Title updated to: **"A Two-Sided Supplier–Buyer Decision Support System Integrating Fuzzy MCDM and Stable Many-to-Many Matching"**
   - Title page, front matter, 7 main chapters, references, and Appendices A–E are defined.
-  - Virtually all sections currently contain `[Text Here]` placeholders; body has not yet been migrated from `Draft_Grad1.tex`.
-  - Bibliography currently only has `\bibitem{ref1} [Text Here]`.
-  - Academic year on title page is `2026–2027` with a source comment to change back to `2025–2026` if required — **needs confirmation**.
+  - **Chapter 1 — Introduction is written** across the six existing subsections (Background and Motivation; Problem Context; Problem Statement; Research Objectives; Scope and Main Contributions; Report Outline): disruption → bilateral selection → MCDM/matching gap; illustrative automotive assembler explicitly marked as a constructed composite grounded in public 2021 events; Phase 1 implemented vs Phase 2 planned/team-owned wording; six subsections contain no `[Text Here]`.
+  - Chapters 2–7 and appendices still contain `[Text Here]` placeholders.
+  - **References rebuilt for Chapter 1:** 19 `\cite` commands ↔ 19 `\bibitem` entries, no missing/unused keys, placeholder `ref1` removed. Additional chapters will need new verified entries.
+  - Academic year on title page is `2026–2027` with a source comment to change back to `2025–2026` if required — **still needs confirmation**.
+  - Browser preview shows the Introduction rendered with resolved numeric citations; CorTeX review diagnostics still showing undefined citations belong to `Draft_Grad1.tex`, not `Final_Draft.tex`.
 - **`Draft_Grad1.tex` still holds the old full draft content** (pre-cleanup framing: includes ML/RL/blockchain and removed `Business_Vars` / `Relationships` material).
 
 ## Final_Draft.tex outline
@@ -68,9 +70,9 @@ updated: 2027-01-02
 
 ## Issues to fix in the writing
 
-1. **Migrate content** from `Draft_Grad1.tex` into `Final_Draft.tex` section by section (still mostly `[Text Here]`).
+1. **Migrate content** from `Draft_Grad1.tex` into `Final_Draft.tex` section by section — Chapter 1 is done; Chapters 2–7 still mostly `[Text Here]`.
 2. **Rewrite §4.5** — still titled "Business Variables, Expert Judgments, and Relationships", but `Business_Vars` / `Relationships` sheets were removed from the cleaned repo. Replace with actual 17-sheet generator content (entities, ratings, Events_Log, experts, AHP/DEMATEL/fuzzy ratings).
-3. **Fix bibliography** — add missing keys / rebuild references; final `Final_Draft.tex` bibliography is placeholder-only.
+3. **Extend bibliography** — Chapter 1 bibliography is in place (19 verified entries); add/verify entries as Chapters 2–7 are written. Old `Draft_Grad1.tex` still has its own 20 undefined-citation review items.
 4. **Confirm academic year** (`2026–2027` vs `2025–2026`) on title page.
 5. **Sync Phase 2 sections after implementation** — §3.7–3.10, §4.6, §5.3, §6.3 depend on matching builder/IP/Gale–Shapley (#28, #7, #34, #36, #39); write methodology now but results only after code/tests exist.
 6. Keep all numbers consistent with cleaned repo (**17 sheets / 7 RNG streams**), not old Drive 20-sheet snapshot or old ML content.
@@ -79,10 +81,11 @@ updated: 2027-01-02
 
 > **Introduction handoff (2027-01-02):** a paste-ready new-chat prompt and full project/writing context for drafting Chapter 1 is in [[Introduction_Draft_Handoff_2027-01-02]]. Start there; matching rebuild is paused and the team owns `MCDM-MATCH` matching work (no new commits as of 2027-01-02).
 
-- [ ] Port Introduction/Literature from `Draft_Grad1.tex` into `Final_Draft.tex` and remove ML/RL/blockchain framing. **Chapter 1 direction (2027-01-02):** fresh concrete real disruption story → bilateral selection → MCDM/matching gap; six subsections kept; detailed technical style; see [[Graduation_Papers_Index]] for clean sources.
+- [x] Port/rewrite **Chapter 1 Introduction** in `Final_Draft.tex` (2027-01-02): concrete disruption story → bilateral selection → MCDM/matching gap; illustrative composite disclosed; Phase 1 vs Phase 2 status; 19 verified citations.
+- [ ] **Chapter 2 Literature Review (next):** PRISMA methodology (299 screened, 28 included, 14 core, 2 maybe, 269 excluded, 11 full-text reviewed), supplier/buyer evaluation, MCDM, two-sided/stable matching, comparative matrix, consolidated gaps; strip ML/RL/blockchain framing.
 - [ ] Port/rewrite Methodology chapters (criteria, weighting, TOPSIS/Fuzzy TOPSIS/VIKOR).
 - [ ] Rewrite Data Generation chapter for the 17-sheet / 7-stream generator.
-- [ ] Rebuild bibliography and eliminate the 20 undefined citations.
+- [ ] Extend verified bibliography beyond Chapter 1; old `Draft_Grad1.tex` undefined citations remain unresolved in that file.
 - [ ] Fill System Architecture and implementation sections from actual repo modules/routes/pages.
 - [ ] Leave Results/Phase 2 sections ready for real matching outputs.
 
