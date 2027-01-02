@@ -1,6 +1,11 @@
 # Agenda & Status
 
-Updated: 2027-01-01
+Updated: 2027-01-02
+
+## Matching Rebuild Progress (`matching-rebuild`)
+- **Step 2 DONE 2027-01-02 (`0543795`):** `app/core/matching/builder.py` builds frozen `MatchingInstance` objects from the 18-sheet workbook for TOPSIS/VIKOR/Fuzzy TOPSIS separately: O3a acceptable-set scoring both sides, D1 qualified-year renormalisation without zero-fill, capacities, strict preference orders/ranks, `S_b+(s)`/`B_s+(b)`, R8-1 data-driven tie-break + `TieDiagnostics`, consent validation, and L2 `LOW_DEGREE_ACCEPTABLE_SET` with dynamic recommended fixes. `tests/test_matching_builder.py` added. Verification: full `pytest -q` **678 passed, 5 xfailed, 12 warnings**; frontend `tsc --noEmit` and `npm run build` passed.
+- **Step 1 DONE 2027-01-01 (`fae2b01`):** `STREAMS["matching"] = 11`, capacity columns on `Buyers`/`Suppliers`, 18th sheet `Matching_Acceptable_Pairs`; 18 sheets / 8 streams; seed 42 default `p=0.85` = 47/75 accepted pairs.
+- **Next:** Step 3 Gurobi 0–1 IP (C1–C6), three-stage `Z → M → D` tie solve, HiGHS fallback, shared stability verifier, worked example per [[Matching_Worked_Example_Plan]].
 
 ## Matching Layer Rollback to Partner Rankings (`34bebe5` on `MCDM-MATCH`, 2026-12-31)
 - **Current state (2027-01-01, `86d0a2e` + `e342acc`):** `scores.py` remains for Partner Rankings; **1 expert per organization** with company-level AHP/Fuzzy AHP weights and ratings; no solver layer, `Terminated_Pairs`, or matching history; 17 sheets / 7 streams. The replan open-decisions note now reflects that company-level weights already exist (decision 5 updated).
@@ -48,7 +53,7 @@ Brain maintenance protocol: [[Brain_Update_Protocol]] · log: [[Brain_Update_Log
 - `app/core/data_generator.py`: 18 sheets, 8 RNG streams (7 legacy `entities, events, raw, ahp, dematel, ratings, matrix` + new isolated `matching=11`); Step 1 matching inputs implemented 2027-01-01 (`fae2b01`): capacity columns on Buyers/Suppliers and `Matching_Acceptable_Pairs` sheet.
 - Attrition is fixed **3%** (restored in commit `f5f6af1`, rewritten from old `6897091`, alongside `country`, `organization_type`, `Events_Log`).
 - `app/core/gurobi_runtime.py` + `tests/test_gurobi_runtime.py`: done.
-- No matching modules (`matching_ip.py`, `matching_gs.py`, `MatchingInstance`) and no matching backend router/UI page yet.
+- Step 2 matching input builder exists (`app/core/matching/builder.py`, `MatchingInstance`); no IP/Gale–Shapley solvers, matching backend router, or matching solver UI page yet.
 - Frozen Excel validation fixtures in `tests/` are untouched.
 
 ## Completed

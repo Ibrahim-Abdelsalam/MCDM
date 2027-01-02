@@ -1,7 +1,7 @@
 ---
 title: Matching Replan Open Decisions (2026-12-31)
 tags: [matching, replan, open-decisions, todo]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Matching Replan Open Decisions (2026-12-31)
@@ -204,7 +204,7 @@ Supplier-side top choice is `BUY-00003` for all suppliers under all three method
 ## Implementation roadmap (steps 1–8)
 
 1. **Data generator inputs — DONE 2027-01-01 (`fae2b01`):** added `capacity` columns to `Buyers` (2–5) / `Suppliers` (1–4), added `Matching_Acceptable_Pairs` (G1, stream 11, default `p=0.85`; 18th sheet), updated validator/API metadata/tests to 18 sheets; seed 42 default gives 47/75 accepted, `p=0.75` gives 36/75; frozen Excel untouched. Verified full suite 641 passed, 5 xfailed; validator seeds 1/42/123 passed.
-2. **Matching input builder:** O3a acceptable-set scoring, D1 multi-year qualified-year averaging/no zero-fill, dynamic L2 low-degree validation with recommended fixes, frozen `MatchingInstance`.
+2. **Matching input builder — DONE 2027-01-02 (`0543795`):** implemented `app/core/matching/builder.py` (exported from `app/core/matching/__init__.py`) with O3a per-judge acceptable-set scoring on both sides, D1 qualified-year renormalisation with no zero-fill, workbook capacities, frozen `MatchingInstance` including `u,v,w,q_b,q_s`, strict preference orders/ranks, `S_b+(s)`/`B_s+(b)`, R8-1 data-driven tie-break + `TieDiagnostics`, consent-flag validation, and structured `LOW_DEGREE_ACCEPTABLE_SET` errors with dynamic `recommended_fixes` (p-grid search on the current market/qualification state + concrete consent edits). All three methods build separately. Added `tests/test_matching_builder.py`; seed 42 default `p=0.85` builds 47-pair instance, `p=0.75` raises the structured low-degree error (36/75, `SUP-00008/11/13`). Verified full `pytest -q` **678 passed, 5 xfailed, 12 warnings**; frontend `tsc --noEmit` and `npm run build` passed.
 3. **IP solver:** managed Gurobi 0–1 IP (C1–C6) + automatic HiGHS fallback + distinct `MODEL_INFEASIBLE`/`SOLVER_ERROR` + shared stability verifier + three-stage tie handling (`Z` → S1 matched pairs → S2 distinct companies) + detailed system-generated worked example per [[Matching_Worked_Example_Plan]].
 4. **Gale–Shapley baseline:** shared `MatchingSolver` interface, capacity clones, both proposing sides, stability verification, comparison with IP.
 5. **API:** endpoints/schemas for acceptable-pairs preview, scores, solve, 3-method comparison, structured errors and recommendation fixes; consistent cache keys.

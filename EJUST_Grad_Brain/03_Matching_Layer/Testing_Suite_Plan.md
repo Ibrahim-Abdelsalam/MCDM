@@ -1,7 +1,7 @@
 ---
 title: Whole-Project Testing Suite Plan (Step 8)
 tags: [testing, matching, quality, defence, step-8]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Step 8 — Whole-Project Testing Suite Plan
@@ -34,6 +34,8 @@ updated: 2027-01-01
 - Numeric invariants: weights sum to 1; satisfactions finite/in `(0,1]`; VIKOR `v` behavior; handling of zero norms/degenerate inputs; deterministic outputs.
 
 ## 3. Matching input builder tests (Phase 2 Step 1–2)
+
+> **Implemented 2027-01-02 (`0543795`):** `tests/test_matching_builder.py` covers O3a (all 3 methods, both sides), D1 renormalisation and historical-year gaps, low-degree structured errors (seed-42 `p=0.75`, buyer-side and historical-year synthetic cases, dynamic p recommendation/repair), capacities, multi-year settings, VIKOR `v`/`omega`, R8-1 tie-break and diagnostics, frozen-instance/validation checks. Full suite **678 passed, 5 xfailed, 12 warnings**.
 
 - O3a scoring: each buyer's matrix includes only mutually acceptable qualified suppliers; each supplier's matrix includes only mutually acceptable qualified buyers; non-consenting partners excluded from normalisation/ideal points; both sides compare against owned weights/ratings.
 - Three methods (`TOPSIS`, `VIKOR`, `FUZZY_TOPSIS`), `weight_source` (`fuzzy_ahp` default / `crisp_ahp`), VIKOR `v` default 0.5, `score_floor=1e-4`; P7 M1 native inputs primary; **M2 harmonised sensitivity required in Step 8** (TOPSIS/VIKOR also on defuzzified fuzzy ratings) and must be tested.

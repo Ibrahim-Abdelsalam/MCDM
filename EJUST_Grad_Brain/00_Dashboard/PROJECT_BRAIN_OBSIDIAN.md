@@ -23,7 +23,7 @@ Every graduation-project file across your Mac (**325 local files** total, plus *
 
 | Storage Root | Files | Vault Catalog Note | Key Contents |
 | :--- | ---: | :--- | :--- |
-| `/Users/ibrahim/Documents/GitHub/MCDM` | **126** | [[Local_Repo_Catalog]] | Live codebase now 18-sheet / 8-stream on `matching-rebuild` (Step 1 matching inputs added), `gurobi_runtime.py`, FastAPI, React, tests, frozen `.xlsx` fixtures, `chat_history/` |
+| `/Users/ibrahim/Documents/GitHub/MCDM` | **126** | [[Local_Repo_Catalog]] | Live codebase now 18-sheet / 8-stream on `matching-rebuild` (Steps 1–2 matching inputs + builder added), `gurobi_runtime.py`, FastAPI, React, tests, frozen `.xlsx` fixtures, `chat_history/` |
 | `/Users/ibrahim/Desktop/Uni/Graduation` | **129** | [[Graduation_Folder_Catalog]] | `Thesis.pdf`, 3 plan PDFs, DrawIO/Mermaid diagrams, 29 Matching Papers, 23 ML Papers, 43 NotebookLM files (PDFs, `.m4a` podcasts, transcripts), Final Paper / Final Touches / Project Reports |
 | `/Users/ibrahim/Desktop/My Stuff/Prism` | **70** | [[Prism_LaTeX_Catalog]] | `MCDM/` LaTeX audit & manuscript files, `Grad 1/`, `Copy of Grad 1/`, `Niles Conference/`, `Supplier Focus Papers.docx` (excludes unrelated `CV/`, `NSS/`, `Niles Conference NSP/`) |
 | **Google Drive** | archive | [[Drive_Links_Master]] | Pre-cleanup 20-sheet `MCDM/` snapshot, `Grad 1/` PDFs, `Rank Validation Papers/`, `supply_chain_matching_final_v2` |
@@ -49,7 +49,7 @@ This document is the single source of truth for organizing the **Two-Sided Suppl
 | State | Source | `data_generator.py` Structure | Gurobi / Matching Status |
 | :--- | :--- | :--- | :--- |
 | **Google Drive Snapshot** | `Graduation Papers/MCDM/` (uploaded Dec 18, 2026; code modified Oct–Nov 2026) | **Pre-cleanup (20 sheets)** — still contains ML-era sheets | Pre-Phase 2 (no matching solver yet) |
-| **Local GitHub Repo** | Active development branch `matching-rebuild` | **18 sheets / 8 RNG streams** — Phase 1 cleaned + Step 1 matching inputs | Gurobi license reclaimed & installed; Phase 2 IP implementation next |
+| **Local GitHub Repo** | Active development branch `matching-rebuild` | **18 sheets / 8 RNG streams** — Phase 1 cleaned + Step 1 matching inputs + Step 2 builder (`0543795`) | Gurobi license reclaimed & installed; Phase 2 IP implementation next |
 
 Whenever editing code, **always inspect the live local GitHub repo first** and treat the Google Drive links below as the complete reference archive (plus thesis PDFs, frozen validation workbooks, and literature papers).
 
