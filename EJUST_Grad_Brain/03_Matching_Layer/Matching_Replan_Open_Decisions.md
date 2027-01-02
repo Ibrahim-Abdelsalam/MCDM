@@ -1,7 +1,7 @@
 ---
 title: Matching Replan Open Decisions (2026-12-31)
 tags: [matching, replan, open-decisions, todo]
-updated: 2027-01-01
+updated: 2027-01-02
 ---
 
 # Matching Replan Open Decisions (2026-12-31)
@@ -10,6 +10,9 @@ updated: 2027-01-01
 > These decisions assume the matching layer from `133ed2b` is absent and we rebuild from Phase 1 only. Fill in each answer/date below before implementing. Companion LaTeX document: repo-root `matching_input_parameters.tex`; parameter tables: [[Matching_Model_Notes#Replan input contract — treat matching layer as absent (2026-12-31)]].
 >
 > **Current repo check (2027-01-01, `MCDM-MATCH` at `86d0a2e` + `e342acc`):** after the peer rollback (`34bebe5`), `Experts` has **1 expert per organization** and `AHP_Weights` / `Fuzzy_TOPSIS_Ratings` are **company-level**, so `app/core/matching/scores.py` computes pair-specific `u` and `v` for Partner Rankings using each company's own expert weights. The solver layer (`market.py`, `solvers.py`, `/api/matching/solve`, `Terminated_Pairs`) is absent. The earlier "Phase 1 experts are industry-level" caveat applies only to pre-`133ed2b` code if cleanup reverts further.
+
+> [!note] Repo check 2027-01-02 (`c2c366c`)
+> The solver layer exists again in `app/core/gurobi_matching/` (PR #40). Provisional answers in the code, not team decisions: 1 = year `T` only; 2 = 2 places for every company, set per run; 3 = all qualified same-industry pairs except terminated; 4 = generated 5% terminated pairs, permanent ban, no workbook sheet; 5 = company-level scores; 6 = `omega`, `q_b`, `q_s` selectable, TOPSIS and crisp AHP fixed.
 
 ## Status checklist
 

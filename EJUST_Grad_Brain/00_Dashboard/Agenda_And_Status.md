@@ -2,6 +2,12 @@
 
 Updated: 2027-01-02
 
+## Gurobi Matching Layer Is on `MCDM-MATCH` (2027-01-02)
+- PR #40 merged `aca747b` into `MCDM-MATCH` (`ff7620c`), so the solver layer is back: `app/core/gurobi_matching/` (`inputs.py`, `solver.py`, `runner.py`, `history.py`), its router and `GurobiMatchingPage.tsx`. Sections below saying the solver layer is absent are historical.
+- Its modelling choices are still **provisional**: matching year only, TOPSIS + crisp AHP company scores, `q_b = q_s = 2`, `omega = 0.5`, every non-terminated same-industry pair acceptable, generated 5% terminated pairs (permanent). The six decisions in [[Matching_Replan_Open_Decisions]] are still unanswered.
+- Matching and Gurobi tests in a clean cloud container: **27 passed, 2 failed**; both failures are `test_gurobi_runtime.py` scale tests hitting the size-limited Gurobi license there.
+- `EJUST_Grad_Brain/blocking_pairs.md` was committed empty (0 bytes) in `c2c366c`.
+
 ## Chapter 1 Introduction Applied to CorTeX (2027-01-02)
 - Wrote **Chapter 1 — Introduction** into `Final_Draft.tex` (`prj_8fa28e409c00416aa4b7ff85d2488b6c`; now contentRevision **36**) using the six existing subsections and a concrete disruption → bilateral selection → MCDM/matching gap narrative. **Tone rewrite (rev 34):** replaced robotic/meta phrasing with natural research-paper prose modeled on introductions in `08_Papers/` (concrete opening, flowing transitions, less checklist repetition); 19 citations ↔ 19 bib entries remain verified.
 - **Skill-based polish (rev 36):** applied the new `academic-writing-style` skill to Chapter 1 in `Final_Draft.tex`: split overlong sentences/paragraphs, removed ML/RL/blockchain mention to satisfy the skill guardrail, fixed "six MCDM methods" → "five MCDM methods", made contribution narrative thematic, compacted the Report Outline, and sharpened the literature-gap synthesis; still 19 citations ↔ 19 bib entries, no DEMATEL/PRISMA.
